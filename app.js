@@ -31,8 +31,9 @@ const KEYS = {
 // =========================================================================
 const STARTER_RECIPES = [
   {
-    id: "starter_salmon_bowl", source: "starter", category: "Seafood", area: "ים-תיכוני",
+    id: "starter_salmon_bowl", source: "starter", category: "Seafood", area: "Mediterranean",
     title: "פילה סלמון צרוב בדבש, שום ולימון עם אורז ובטטה",
+    originalTitle: "Honey Garlic Lemon Pan-Seared Salmon Bowl",
     description: "מנה ביתית עסיסית, עשירה בחלבון ואומגה 3, שמוכנה במחבת או בתנור בפחות מחצי שעה.",
     image: "https://images.unsplash.com/photo-1467003909585-2f8a72700288?auto=format&fit=crop&w=900&q=80",
     servings: 2, prepTime: 10, cookTime: 18, calories: 540,
@@ -63,8 +64,9 @@ const STARTER_RECIPES = [
     tips: "אל תבשלו את הסלמון יתר על המידה — כשהמרכז ורוד בהיר ומתפרק קלות במזלג, הוא מוכן ועסיסי."
   },
   {
-    id: "starter_lentil_soup", source: "starter", category: "Soup", area: "ביתי ישראלי",
+    id: "starter_lentil_soup", source: "starter", category: "Soup", area: "Israeli",
     title: "מרק עדשים כתומות וירקות שורש עשיר בסיר אחד",
+    originalTitle: "One-Pot Red Lentil & Root Vegetable Soup",
     description: "מרק משביע, מחמם ומזין במיוחד, מלא בחלבון צמחי וסיבים תזונתיים.",
     image: "https://images.unsplash.com/photo-1547592166-23ac45744acd?auto=format&fit=crop&w=900&q=80",
     servings: 4, prepTime: 10, cookTime: 30, calories: 290,
@@ -95,8 +97,9 @@ const STARTER_RECIPES = [
     tips: "המרק מסמיך במקרר — בחימום חוזר מוסיפים מעט מים רותחים ומערבבים."
   },
   {
-    id: "starter_shakshuka", source: "starter", category: "Breakfast", area: "ישראלי",
+    id: "starter_shakshuka", source: "starter", category: "Breakfast", area: "Israeli",
     title: "שקשוקה עגבניות צלויות, פלפל קלוי ושום",
+    originalTitle: "Classic Roasted Tomato & Pepper Shakshuka",
     description: "שקשוקה קלאסית ברוטב סמיך ומרוכז עם חלמונים נוזליים לניגוב מושלם.",
     image: "https://images.unsplash.com/photo-1590412200988-a436970781fa?auto=format&fit=crop&w=900&q=80",
     servings: 2, prepTime: 8, cookTime: 18, calories: 380,
@@ -121,8 +124,9 @@ const STARTER_RECIPES = [
     tips: "פזרו פטרוזיליה קצוצה או מעט גבינה בולגרית מפוררת ממש לפני ההגשה."
   },
   {
-    id: "starter_chicken_pasta", source: "starter", category: "Pasta", area: "איטלקי",
+    id: "starter_chicken_pasta", source: "starter", category: "Pasta", area: "Italian",
     title: "פסטה חזה עוף ופטריות ברוטב שום-שמנת קליל",
+    originalTitle: "Creamy Garlic Chicken & Mushroom Pasta",
     description: "מנה מהירה ומשביעה שמשלבת פחמימה איכותית וחזה עוף עסיסי במחבת אחת.",
     image: "https://images.unsplash.com/photo-1621996346565-e3dbc646d9a9?auto=format&fit=crop&w=900&q=80",
     servings: 3, prepTime: 10, cookTime: 20, calories: 590,
@@ -424,8 +428,39 @@ const AREA_LABELS = {
   French: { he: "🇫🇷 צרפתי", en: "🇫🇷 French" },
   Greek: { he: "🇬🇷 יווני", en: "🇬🇷 Greek" },
   Thai: { he: "🇹🇭 תאילנדי", en: "🇹🇭 Thai" },
-  Moroccan: { he: "🇲🇦 מרוקאי", en: "🇲🇦 Moroccan" }
+  Moroccan: { he: "🇲🇦 מרוקאי", en: "🇲🇦 Moroccan" },
+  Spanish: { he: "🇪🇸 ספרדי", en: "🇪🇸 Spanish" },
+  British: { he: "🇬🇧 בריטי", en: "🇬🇧 British" },
+  Canadian: { he: "🇨🇦 קנדי", en: "🇨🇦 Canadian" },
+  Chinese: { he: "🇨🇳 סיני", en: "🇨🇳 Chinese" },
+  Croatian: { he: "🇭🇷 קרואטי", en: "🇭🇷 Croatian" },
+  Dutch: { he: "🇳🇱 הולנדי", en: "🇳🇱 Dutch" },
+  Egyptian: { he: "🇪🇬 מצרי", en: "🇪🇬 Egyptian" },
+  Filipino: { he: "🇵🇭 פיליפיני", en: "🇵🇭 Filipino" },
+  Irish: { he: "🇮🇪 אירי", en: "🇮🇪 Irish" },
+  Jamaican: { he: "🇯🇲 ג׳מייקני", en: "🇯🇲 Jamaican" },
+  Kenyan: { he: "🇰🇪 קנייתי", en: "🇰🇪 Kenyan" },
+  Malaysian: { he: "🇲🇾 מלזי", en: "🇲🇾 Malaysian" },
+  Polish: { he: "🇵🇱 פולני", en: "🇵🇱 Polish" },
+  Portuguese: { he: "🇵🇹 פורטוגלי", en: "🇵🇹 Portuguese" },
+  Russian: { he: "🇷🇺 רוסי", en: "🇷🇺 Russian" },
+  Tunisian: { he: "🇹🇳 תוניסאי", en: "🇹🇳 Tunisian" },
+  Turkish: { he: "🇹🇷 טורקי", en: "🇹🇷 Turkish" },
+  Ukrainian: { he: "🇺🇦 אוקראיני", en: "🇺🇦 Ukrainian" },
+  Vietnamese: { he: "🇻🇳 וייטנאמי", en: "🇻🇳 Vietnamese" },
+  Mediterranean: { he: "🌊 ים-תיכוני", en: "🌊 Mediterranean" },
+  Israeli: { he: "🇮🇱 ישראלי", en: "🇮🇱 Israeli" },
+  International: { he: "🌍 בינלאומי", en: "🌍 International" }
 };
+
+function getEnglishSubtitle(r) {
+  if (state.settings.lang === "en" || !r) return "";
+  const candidates = [r.originalTitle, r._origCard?.title, r._orig?.title, r.enTitle];
+  const en = candidates.find(s => s && /[A-Za-z]{2,}/.test(s) && !/[\u0590-\u05FF]/.test(s));
+  if (!en) return "";
+  if (en.trim().toLowerCase() === String(r.title || "").trim().toLowerCase()) return "";
+  return en.trim();
+}
 
 function t(key, ...args) {
   const dict = I18N[state.settings.lang] || I18N.he;
@@ -630,20 +665,76 @@ function esc(s = "") {
 function setBusy(on) {
   document.getElementById("globalTopLoader")?.classList.toggle("hidden", !on);
 }
+function attachSwipeToDismiss(el, onDismiss) {
+  if (!el) return;
+  let startX = 0, startY = 0, startTs = 0, dx = 0, active = false, captured = false;
+
+  el.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 && e.pointerType === "mouse") return;
+    if (e.target.closest("button, a")) return;
+    startX = e.clientX; startY = e.clientY; startTs = Date.now();
+    dx = 0; active = true; captured = false;
+    el.style.transition = "none";
+  });
+
+  el.addEventListener("pointermove", (e) => {
+    if (!active) return;
+    dx = e.clientX - startX;
+    const dy = e.clientY - startY;
+    if (!captured) {
+      if (Math.abs(dx) > 6 && Math.abs(dx) >= Math.abs(dy) * 0.8) {
+        captured = true;
+        try { el.setPointerCapture(e.pointerId); } catch {}
+      } else if (Math.abs(dy) > 18) {
+        active = false;
+        return;
+      } else return;
+    }
+    el.style.transform = `translate3d(${dx}px, 0, 0)`;
+    el.style.opacity = String(Math.max(0.12, 1 - Math.abs(dx) / 160));
+  });
+
+  const finish = (e) => {
+    if (!active) return;
+    active = false;
+    try { if (captured && e?.pointerId !== undefined) el.releasePointerCapture(e.pointerId); } catch {}
+    if (!captured) { el.style.transition = ""; return; }
+    captured = false;
+    const velocity = Math.abs(dx) / Math.max(1, Date.now() - startTs);
+    if (Math.abs(dx) >= 36 || velocity >= 0.3) {
+      const dir = dx >= 0 ? 1 : -1;
+      el.style.transition = "transform 0.16s ease-out, opacity 0.14s ease-out";
+      el.style.transform = `translate3d(${dir * 135}%, 0, 0)`;
+      el.style.opacity = "0";
+      setTimeout(onDismiss, 160);
+    } else {
+      el.style.transition = "transform 0.18s ease, opacity 0.18s ease";
+      el.style.transform = ""; el.style.opacity = "";
+    }
+  };
+
+  el.addEventListener("pointerup", finish);
+  el.addEventListener("pointercancel", finish);
+}
+
 function showToast(msg, undoFn = null) {
   const host = document.getElementById("toastContainer");
   const el = document.createElement("div");
   el.className = "toast";
-  el.innerHTML = `<span>${esc(msg)}</span>`;
+  el.innerHTML = `<span style="flex:1;word-break:break-word;">${esc(msg)}</span>`;
+  let removed = false;
+  const dismiss = () => { if (!removed) { removed = true; el.remove(); } };
+
   if (undoFn) {
     const b = document.createElement("button");
     b.className = "btn btn-xs btn-accent";
-    b.textContent = "↩️ בטל";
-    b.onclick = () => { undoFn(); el.remove(); };
+    b.textContent = t("undo");
+    b.onclick = () => { undoFn(); dismiss(); };
     el.appendChild(b);
   }
+  attachSwipeToDismiss(el, dismiss);
   host.appendChild(el);
-  setTimeout(() => el.remove(), undoFn ? 5500 : 3400);
+  setTimeout(dismiss, undoFn ? 5500 : 3600);
 }
 
 // =========================================================================
@@ -786,25 +877,131 @@ function needsTranslationTo(text = "", targetLang = "he") {
   return heCount >= 2 && (enCount === 0 || heCount > enCount * 0.35);
 }
 
+function stripHebrewNiqqud(str = "") {
+  return String(str || "").replace(/[\u0591-\u05C7]/g, "").replace(/\s{2,}/g, " ").trim();
+}
+
+function fixCommonCulinaryHebrew(text = "") {
+  return stripHebrewNiqqud(text)
+    .replace(/מטיגון אוויר|מטגן אוויר/g, "באייר-פרייר")
+    .replace(/ספרדית\b/g, "ספרדי")
+    .replace(/איטלקית\b/g, "איטלקי")
+    .replace(/צרפתית\b/g, "צרפתי")
+    .replace(/יוונית\b/g, "יווני")
+    .replace(/יפנית\b/g, "יפני")
+    .replace(/סינית\b/g, "סיני")
+    .replace(/הודית\b/g, "הודי")
+    .replace(/מקסיקנית\b/g, "מקסיקני");
+}
+
 async function translateTextSmart(text, targetLang = state.settings.lang) {
   const s = String(text || "").trim();
-  if (!s || !needsTranslationTo(s, targetLang)) return s;
-  const cacheKey = `${targetLang}::${s.slice(0, 140)}::${s.length}`;
+  if (!s) return "";
+  if (!needsTranslationTo(s, targetLang)) return targetLang === "he" ? stripHebrewNiqqud(s) : s;
+  const cacheKey = `v2::${targetLang}::${s.slice(0, 140)}::${s.length}`;
   if (transCache[cacheKey]) return transCache[cacheKey];
 
   try {
     const res = await fetch(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${encodeURIComponent(targetLang)}&dt=t&q=${encodeURIComponent(s.slice(0, 1800))}`);
     const data = await res.json();
-    const out = Array.isArray(data?.[0]) ? data[0].map(x => x?.[0] || "").join("").trim() : "";
+    let out = Array.isArray(data?.[0]) ? data[0].map(x => x?.[0] || "").join("").trim() : "";
     if (out) {
+      if (targetLang === "he") out = fixCommonCulinaryHebrew(out);
       transCache[cacheKey] = out;
       const ks = Object.keys(transCache);
-      if (ks.length > 600) ks.slice(0, 150).forEach(k => delete transCache[k]);
+      if (ks.length > 700) ks.slice(0, 150).forEach(k => delete transCache[k]);
       saveLocal(KEYS.TRANS, transCache);
       return out;
     }
   } catch {}
   return s;
+}
+
+// תרגום קולינרי חכם ומרוכז לכרטיסים באמצעות AI (מונע תרגומים מילוליים שגויים וניקוד)
+async function translateCardsBatchSmart(cards, targetLang = state.settings.lang) {
+  if (!cards?.length) return;
+  const toTranslate = [];
+
+  for (const c of cards) {
+    if (!c._origCard) c._origCard = { title: c.originalTitle || c.title, description: c.description || "", area: c.area || "" };
+    if (!c.originalTitle && /[A-Za-z]{2,}/.test(c._origCard.title) && !/[\u0590-\u05FF]/.test(c._origCard.title)) {
+      c.originalTitle = c._origCard.title;
+    }
+    const cacheKey = `v2_card::${c.id}::${targetLang}`;
+    if (transCache[cacheKey]) {
+      try {
+        const hit = JSON.parse(transCache[cacheKey]);
+        c.title = hit.title || c.title;
+        c.description = hit.description || c.description;
+        if (Array.isArray(hit.ingNames) && c.ingredients?.length) {
+          hit.ingNames.forEach((nm, idx) => { if (nm && c.ingredients[idx]) c.ingredients[idx].name = nm; });
+        }
+        continue;
+      } catch {}
+    }
+    const ingSample = (c.ingredients || []).slice(0, 4).map(i => i.name).join(" ");
+    if (needsTranslationTo(c._origCard.title, targetLang) || needsTranslationTo(c._origCard.description, targetLang) || needsTranslationTo(ingSample, targetLang)) {
+      toTranslate.push(c);
+    } else {
+      c.title = targetLang === "he" ? stripHebrewNiqqud(c._origCard.title) : c._origCard.title;
+      c.description = targetLang === "he" ? stripHebrewNiqqud(c._origCard.description) : c._origCard.description;
+    }
+  }
+
+  if (!toTranslate.length) return;
+
+  // 1) תרגום קולינרי איכותי בבקשה אחת דרך AI (אם מוגדר מפתח)
+  if (state.settings.aiTranslate !== false && hasAnyAiKey()) {
+    try {
+      const langDesc = targetLang === "en"
+        ? "natural culinary English"
+        : "natural, appetizing Israeli culinary Hebrew WITHOUT any niqqud (ללא ניקוד בכלל!). Translate dish names idiomatically like an Israeli chef (e.g. 'Air Fryer Patatas Bravas' -> 'פטאטאס בראבס באייר-פרייר', NOT literal word-by-word nonsense)";
+      const payload = toTranslate.map(c => ({
+        id: c.id,
+        title: c._origCard.title,
+        description: c._origCard.description,
+        ingNames: (c.ingredients || []).slice(0, 4).map(i => i.name || "")
+      }));
+      const sys = `Translate these recipe cards accurately into ${langDesc}. Return ONLY valid JSON: {"items":[{"id":"","title":"","description":"","ingNames":[""]}]}`;
+      const { text } = await runAI(sys, JSON.stringify(payload));
+      const parsed = extractJson(text);
+      const map = new Map((parsed.items || []).map(x => [x.id, x]));
+
+      for (const c of toTranslate) {
+        const tr = map.get(c.id);
+        if (!tr) continue;
+        c.title = targetLang === "he" ? stripHebrewNiqqud(tr.title || c.title) : (tr.title || c.title);
+        c.description = targetLang === "he" ? stripHebrewNiqqud(tr.description || c.description) : (tr.description || c.description);
+        if (Array.isArray(tr.ingNames) && c.ingredients?.length) {
+          tr.ingNames.forEach((nm, idx) => {
+            if (nm && c.ingredients[idx]) c.ingredients[idx].name = targetLang === "he" ? stripHebrewNiqqud(nm) : nm;
+          });
+        }
+        transCache[`v2_card::${c.id}::${targetLang}`] = JSON.stringify({
+          title: c.title, description: c.description, ingNames: (c.ingredients || []).slice(0, 4).map(i => i.name)
+        });
+      }
+      saveLocal(KEYS.TRANS, transCache);
+      return;
+    } catch (err) {
+      console.warn("AI batch card translation fallback:", err);
+    }
+  }
+
+  // 2) גיבוי אוטומטי נקי (ללא ניקוד)
+  await Promise.all(toTranslate.map(async (c) => {
+    if (needsTranslationTo(c._origCard.title, targetLang)) c.title = await translateTextSmart(c._origCard.title, targetLang);
+    if (needsTranslationTo(c._origCard.description, targetLang)) c.description = await translateTextSmart(c._origCard.description, targetLang);
+    if (c.ingredients?.length) {
+      await Promise.all(c.ingredients.slice(0, 4).map(async (ing) => {
+        if (needsTranslationTo(ing.name, targetLang)) ing.name = await translateTextSmart(ing.name, targetLang);
+      }));
+    }
+    transCache[`v2_card::${c.id}::${targetLang}`] = JSON.stringify({
+      title: c.title, description: c.description, ingNames: (c.ingredients || []).slice(0, 4).map(i => i.name)
+    });
+  }));
+  saveLocal(KEYS.TRANS, transCache);
 }
 
 function hasAnyAiKey() {
@@ -833,26 +1030,28 @@ Rules:
   const { text, engine } = await runAI(sys, JSON.stringify(payload));
   const parsed = extractJson(text);
 
+  const cleanOut = (v) => targetLang === "he" ? stripHebrewNiqqud(v) : String(v || "").trim();
   return {
     ...baseRecipe,
-    title: parsed.title || baseRecipe.title,
-    description: parsed.description || baseRecipe.description,
-    area: parsed.area || baseRecipe.area,
-    prepAhead: Array.isArray(parsed.prepAhead) && parsed.prepAhead.length ? parsed.prepAhead : baseRecipe.prepAhead,
+    originalTitle: baseRecipe.originalTitle || (/[A-Za-z]{2,}/.test(baseRecipe.title || "") && !/[\u0590-\u05FF]/.test(baseRecipe.title || "") ? baseRecipe.title : ""),
+    title: cleanOut(parsed.title || baseRecipe.title),
+    description: cleanOut(parsed.description || baseRecipe.description),
+    area: baseRecipe.area || cleanOut(parsed.area || ""),
+    prepAhead: Array.isArray(parsed.prepAhead) && parsed.prepAhead.length ? parsed.prepAhead.map(cleanOut) : baseRecipe.prepAhead,
     ingredients: Array.isArray(parsed.ingredients) && parsed.ingredients.length
       ? parsed.ingredients.map((ing, idx) => ({
           amount: parseFractionValue(ing.amount ?? baseRecipe.ingredients?.[idx]?.amount ?? 0),
-          unit: translateCulinaryUnit(ing.unit || "", targetLang),
-          name: ing.name || baseRecipe.ingredients?.[idx]?.name || ""
+          unit: translateCulinaryUnit(cleanOut(ing.unit || ""), targetLang),
+          name: cleanOut(ing.name || baseRecipe.ingredients?.[idx]?.name || "")
         }))
       : baseRecipe.ingredients,
     steps: Array.isArray(parsed.steps) && parsed.steps.length
       ? parsed.steps.map((txt, idx) => ({
           ...(baseRecipe.steps?.[idx] || {}),
-          text: typeof txt === "string" ? txt : (txt?.text || baseRecipe.steps?.[idx]?.text || "")
+          text: cleanOut(typeof txt === "string" ? txt : (txt?.text || baseRecipe.steps?.[idx]?.text || ""))
         }))
       : baseRecipe.steps,
-    tips: parsed.tips ?? baseRecipe.tips,
+    tips: cleanOut(parsed.tips ?? baseRecipe.tips),
     _translatedLang: targetLang,
     _translatedBy: engine
   };
@@ -978,16 +1177,8 @@ async function fetchGlobalRecipes({ query = "", category = "all", area = "" } = 
     state.discoverList = results;
     renderDiscoverGrid();
 
-    // תרגום אוטומטי מלא של כל כרטיסי המאגר לשפת האתר הנבחרת
-    await Promise.all(results.map(async (r) => {
-      if (!r._origCard) r._origCard = { title: r.title, description: r.description, area: r.area };
-      if (needsTranslationTo(r._origCard.title, lang)) r.title = await translateTextSmart(r._origCard.title, lang);
-      else r.title = r._origCard.title;
-      if (needsTranslationTo(r._origCard.description, lang)) r.description = await translateTextSmart(r._origCard.description, lang);
-      else r.description = r._origCard.description;
-      if (r._origCard.area && needsTranslationTo(r._origCard.area, lang)) r.area = await translateTextSmart(r._origCard.area, lang);
-      else if (r._origCard.area) r.area = r._origCard.area;
-    }));
+    // תרגום קולינרי חכם ומדויק לכל הכרטיסים לשפת האתר הנבחרת
+    await translateCardsBatchSmart(results, lang);
     renderDiscoverGrid();
     statusEl.textContent = t("showingCount", results.length);
   } finally {
@@ -1192,9 +1383,10 @@ function getRecipeJsonSchema(lang = state.settings.lang) {
   "tips": "Chef tip for guaranteed success"
 }`;
   }
-  return `החזר JSON תקין בלבד (ללא טקסט מסביב) בעברית קולינרית טבעית, מקצועית ומדויקת במבנה:
+  return `החזר JSON תקין בלבד (ללא טקסט מסביב) בעברית קולינרית טבעית, מקצועית ומדויקת ללא ניקוד במבנה:
 {
-  "title": "שם מתכון ברור ומגרה",
+  "title": "שם מתכון ברור ומגרה בעברית",
+  "originalTitle": "Exact natural English dish name",
   "category": "Seafood|Chicken|Beef|Pasta|Soup|Vegetarian|Breakfast|Dessert",
   "area": "סגנון מטבח",
   "description": "תיאור קצר של המנה",
@@ -1593,25 +1785,13 @@ async function refillSwipeDeck() {
     const chosen = candidates.slice(0, 8);
     const lang = state.settings.lang;
 
-    const translateSwipeCardPreview = async (c) => {
-      if (!c._origCard) c._origCard = { title: c.title, description: c.description, area: c.area };
-      if (needsTranslationTo(c._origCard.title, lang)) c.title = await translateTextSmart(c._origCard.title, lang);
-      if (needsTranslationTo(c._origCard.description, lang)) c.description = await translateTextSmart(c._origCard.description, lang);
-      if (c._origCard.area && needsTranslationTo(c._origCard.area, lang)) c.area = await translateTextSmart(c._origCard.area, lang);
-      if (c.ingredients?.length) {
-        await Promise.all(c.ingredients.slice(0, 4).map(async (ing) => {
-          if (needsTranslationTo(ing.name, lang)) ing.name = await translateTextSmart(ing.name, lang);
-        }));
-      }
-    };
-
-    // תרגום אוטומטי מלא לכרטיסים הראשונים לפני ההצגה
-    await Promise.all(chosen.slice(0, 3).map(translateSwipeCardPreview));
+    // תרגום קולינרי חכם ומדויק לכרטיסים הראשונים לפני ההצגה
+    await translateCardsBatchSmart(chosen.slice(0, 3), lang);
     state.deck.push(...chosen);
     renderSwipeDeck();
 
-    // תרגום אוטומטי ברקע לשאר הכרטיסים ועדכון חלק של הכרטיס העליון אם לא נגרר
-    Promise.all(chosen.slice(3).map(translateSwipeCardPreview)).then(() => {
+    // תרגום ברקע לשאר הכרטיסים בחפיסה
+    translateCardsBatchSmart(chosen.slice(3), lang).then(() => {
       if (state.activeView === "swipe" && !document.querySelector(".tinder-card.dragging")) {
         renderSwipeDeck();
       }
@@ -1645,6 +1825,7 @@ function buildSwipeCardHtml(r) {
 
     <div class="card-bottom-info">
       <div class="card-big-title">${esc(r.title)}</div>
+      ${getEnglishSubtitle(r) ? `<div class="swipe-en-sub" dir="ltr">${esc(getEnglishSubtitle(r))}</div>` : ""}
       <div class="card-meta-row">
         <span>⏱️ ${totalMins} ${t("mins")}</span>
         <span>🍽️ ${r.servings || 4} ${t("servingsLbl")}</span>
@@ -1868,6 +2049,7 @@ function renderRecipeModalContent() {
           ${r._translatedBy ? `<span class="badge">🌐 ${esc(r._translatedBy)}</span>` : ""}
         </div>
         <h2 style="font-size:1.6rem;font-weight:900;word-break:break-word;">${esc(r.title)}</h2>
+        ${getEnglishSubtitle(r) ? `<div id="modalEnSub" class="modal-en-sub" dir="ltr" title="לחץ להעתקת השם באנגלית">${esc(getEnglishSubtitle(r))}</div>` : ""}
         ${r.description ? `<p class="muted-text" style="margin-top:4px;">${esc(r.description)}</p>` : ""}
       </div>
 
@@ -1993,6 +2175,10 @@ function renderRecipeModalContent() {
     </div>
   `;
 
+  document.getElementById("modalEnSub")?.addEventListener("click", () => {
+    const en = getEnglishSubtitle(r);
+    if (en) navigator.clipboard.writeText(en).then(() => showToast(`📋 הועתק: ${en}`));
+  });
   document.getElementById("btnModeServings").onclick = () => { state.scaleMode = "servings"; renderRecipeModalContent(); };
   document.getElementById("btnModePeople").onclick = () => { state.scaleMode = "people"; renderRecipeModalContent(); };
   document.getElementById("btnScaleMinus")?.addEventListener("click", () => { state.scaleServings = Math.max(1, state.scaleServings - 1); renderRecipeModalContent(); });
@@ -2265,8 +2451,9 @@ function renderRecipeCardHtml(r) {
           ${r.videoUrl ? `<span class="badge badge-blue">${t("videoBadge")}</span>` : ""}
         </div>
       </div>
-      <div class="recipe-body">
+     <div class="recipe-body">
         <h3 class="recipe-title" data-open-rec="${esc(r.id)}">${esc(r.title)}</h3>
+        ${getEnglishSubtitle(r) ? `<div class="recipe-en-sub" dir="ltr">${esc(getEnglishSubtitle(r))}</div>` : ""}
         ${r.description ? `<p class="recipe-desc">${esc(r.description)}</p>` : ""}
         <div class="recipe-meta-row">
           ${totalMins ? `<span>⏱️ ${totalMins} ${t("mins")}</span>` : ""}
@@ -2386,6 +2573,7 @@ function renderFavoritesGrid() {
       </div>
       <div class="recipe-body">
         <h3 class="recipe-title" data-open-rec="${esc(r.id)}">${esc(r.title)}</h3>
+        ${getEnglishSubtitle(r) ? `<div class="recipe-en-sub" dir="ltr">${esc(getEnglishSubtitle(r))}</div>` : ""}
         ${r.description ? `<p class="recipe-desc">${esc(r.description)}</p>` : ""}
         <div class="recipe-meta-row">
           ${totalMins ? `<span>⏱️ ${totalMins} ${t("mins")}</span>` : ""}
