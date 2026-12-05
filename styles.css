@@ -179,7 +179,7 @@ body {
   border-radius: 26px; overflow: hidden; display: flex; flex-direction: column;
 }
 .modal-close-btn {
-  position: absolute; top: 12px; left: 12px; z-index: 30;
+  position: absolute; top: 12px; inset-inline-end: 12px; z-index: 30;
   width: 38px; height: 38px; border-radius: 50%; border: 1px solid rgba(255,255,255,0.25);
   background: rgba(9,13,22,0.86); color: #fff; font-size: 1.05rem; font-weight: 900; cursor: pointer;
 }
@@ -218,7 +218,7 @@ body {
 .check-item.is-done .item-txt { text-decoration: line-through; }
 .item-txt { flex: 1; word-break: break-word; font-size: 0.92rem; }
 .qty-pill {
-  display: inline-block; padding: 1px 8px; border-radius: 7px; margin-left: 6px;
+  display: inline-block; padding: 1px 8px; border-radius: 7px; margin-inline-end: 6px;
   background: rgba(245,158,11,0.2); border: 1px solid rgba(245,158,11,0.4);
   color: #fde68a; font-weight: 800; font-size: 0.84rem;
 }
@@ -246,7 +246,7 @@ body {
 
 /* Floating Cooking Timer Dock */
 .timer-dock {
-  position: fixed; bottom: 82px; left: 14px; z-index: 190;
+  position: fixed; bottom: 82px; inset-inline-end: 14px; z-index: 190;
   padding: 10px 14px; border-radius: 16px; background: rgba(15,23,42,0.96);
   border: 1.5px solid var(--accent); box-shadow: var(--shadow);
   display: flex; align-items: center; gap: 12px;
@@ -255,7 +255,7 @@ body {
 
 /* Smart Scroll Dock */
 .scroll-dock {
-  position: fixed; bottom: 82px; right: 14px; z-index: 90;
+  position: fixed; bottom: 82px; inset-inline-start: 14px; z-index: 90;
   display: flex; flex-direction: column; align-items: center;
   background: rgba(15, 23, 42, 0.92); backdrop-filter: blur(10px);
   border: 1.5px solid var(--border-gold); border-radius: 999px; padding: 5px; gap: 3px;
