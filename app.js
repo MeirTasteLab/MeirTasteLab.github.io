@@ -190,6 +190,9 @@ const state = {
   timerAudioCtx: null,
   pendingScrollY: 0,
   scrollRestoreGuardUntil: 0,
+ // Dietary Filter Runtime Helpers
+  customExclusionsEn: [],
+  bypassSavedDietary: false,
   // Firebase
   fbApp: null, auth: null, db: null, user: null, isApproved: false, isAdmin: false,
   unsubUser: null, unsubRecipes: null, unsubAdmin: null, cloudLoaded: false
@@ -205,10 +208,15 @@ function saveLocal(key, val) {
 }
 function loadSettings() {
   const raw = loadLocal(KEYS.SETTINGS, {});
+  const validKosher = ["none", "kosher", "kosher_parve", "kosher_dairy", "kosher_meat"];
   return {
     lang: raw.lang === "en" ? "en" : "he",
     aiTranslate: raw.aiTranslate !== false,
-   geminiKey: raw.geminiKey || "",
+    kosherMode: validKosher.includes(raw.kosherMode) ? raw.kosherMode : "none",
+    allergies: Array.isArray(raw.allergies) ? raw.allergies : [],
+    customExclusions: typeof raw.customExclusions === "string" ? raw.customExclusions : "",
+    filterSaved: raw.filterSaved !== false,
+    geminiKey: raw.geminiKey || "",
     groqKey: raw.groqKey || "",
     openrouterKey: raw.openrouterKey || "",
     spoonacularKey: raw.spoonacularKey || "",
@@ -662,6 +670,42 @@ function applyLanguage() {
   if (legalPs[1]) legalPs[1].textContent = t("legalBody2");
   setText("#btnAcceptLegal", t("legalAccept"));
 
+  // Dietary & Kosher Settings Localization
+  setText("#accDietaryHeading", isHe ? "✡️ כשרות, אלרגיות ורגישויות (חל על כל האתר)" : "✡️ Kosher, Allergies & Dietary Filters (Site-Wide)");
+  setText("#accDietaryDesc", isHe
+    ? "סינון גלובלי שמסונכרן לענן וחל אוטומטית על ההחלקות, המאגר העולמי, \"תפתיע אותי\", שף AI, תחליפי רכיבים והבחירות שלי."
+    : "Cloud-synced global filter applied across Swipe, Catalog, Surprise Me, AI Chef, ingredient substitutes & My Choices.");
+  setText("#lblKosherMode", isHe ? "✡️ רמת כשרות" : "✡️ Kosher Mode");
+  setText("#lblCustomExclusions", isHe ? "🚫 רכיבים נוספים להחרגה (מופרדים בפסיק)" : "🚫 Extra Excluded Ingredients (comma-separated)");
+  setPh("#settingCustomExclusions", isHe ? "למשל: כוסברה, פטריות, בצל, חריף..." : "e.g. cilantro, mushrooms, onion, spicy...");
+  setText("#lblAllergies", isHe ? "⚠️ אלרגיות ורגישויות (לחץ לסימון)" : "⚠️ Allergies & Intolerances (click to toggle)");
+  setText("#lblFilterSaved", isHe
+    ? "🛡️ החל את הסינון גם על \"הבחירות והספר שלי\" (מסתיר זמנית מתכונים חורגים בלי למחוק אותם)"
+    : "🛡️ Also apply filter to \"My Choices\" (temporarily hides conflicting recipes without deleting them)");
+  setText("#btnResetDietary", isHe ? "↩️ נקה סינון" : "↩️ Clear Filters");
+
+  const kosherLabels = isHe ? {
+    none: "ללא הגבלת כשרות",
+    kosher: "✡️ כשר (ללא לא-כשר וללא ערבוב בשר וחלב)",
+    kosher_parve: "🌿 כשר פרווה (ללא בשר וללא חלב)",
+    kosher_dairy: "🧀 כשר חלבי (ללא בשר וללא לא-כשר)",
+    kosher_meat: "🥩 כשר בשרי (ללא חלב וללא לא-כשר)"
+  } : {
+    none: "No Kosher Restriction",
+    kosher: "✡️ Kosher (No non-kosher & no meat+dairy)",
+    kosher_parve: "🌿 Kosher Parve (No meat & no dairy)",
+    kosher_dairy: "🧀 Kosher Dairy (No meat & no non-kosher)",
+    kosher_meat: "🥩 Kosher Meat (No dairy & no non-kosher)"
+  };
+  document.querySelectorAll("#settingKosherMode option").forEach(o => {
+    if (kosherLabels[o.value]) o.textContent = kosherLabels[o.value];
+  });
+  document.querySelectorAll("#settingAllergiesGrid .allergy-chip").forEach(btn => {
+    const meta = ALLERGY_DEFS[btn.dataset.allergy];
+    if (meta) btn.textContent = `${meta.icon} ${isHe ? meta.he : meta.en}`;
+  });
+
+  renderActiveDietaryBanner();
   renderAccountUI();
   renderShoppingList();
 }
@@ -840,6 +884,231 @@ function getScaleFactor(recipe) {
     return (Math.max(1, state.scalePeople) * state.scaleAppetite) / baseServ;
   }
   return Math.max(0.5, state.scaleServings) / baseServ;
+}
+
+// =========================================================================
+// ✡️ מנוע סינון כשרות, אלרגיות ורכיבים מוחרגים (חל על כל האתר במלואו)
+// =========================================================================
+const ALLERGY_DEFS = {
+  gluten: {
+    icon: "🌾", he: "גלוטן", en: "Gluten", spoonacular: "gluten",
+    strip: /\b(gluten[- ]?free|rice flour|almond flour|coconut flour|chickpea flour|corn ?flour|cornstarch|oat flour|potato flour|buckwheat|tapioca|rice noodles?|glass noodles?)\b|ללא גלוטן|קמח שקדים|קמח תירס|קמח אורז|קמח חומוס|קמח קוקוס|קמח תפוחי אדמה|אטריות אורז|אטריות שעועית/gi,
+    rx: /\b(wheat|flour|barley|rye|spelt|semolina|couscous|bulgur|bread|breadcrumbs?|panko|pasta|spaghetti|penne|macaroni|fusilli|fettuccine|linguine|tagliatelle|noodles?|lasagn[ae]|tortilla|pita|brioche|baguette|croissant|pastry|puff pastry|pie crust|biscuit|cracker|soy sauce|seitan|malt|beer|orzo|gnocchi|ramen|udon|dumpling|wonton|noodle)\b|גלוטן|קמח|חיטה|שעורה|שיפון|כוסמין|סולת|קוסקוס|בורגול|לחם|פירורי לחם|פנקו|פסטה|ספגטי|פנה|מקרוני|פטוצ׳יני|אטריות|לזניה|פיתה|לאפה|טורטייה|בצק|עוגיות|רוטב סויה|בירה|ניוקי/i
+  },
+  dairy: {
+    icon: "🥛", he: "חלב / לקטוז", en: "Dairy / Lactose", spoonacular: "dairy",
+    strip: /\b(coconut milk|coconut cream|almond milk|oat milk|soy milk|soya milk|rice milk|cashew milk|peanut butter|almond butter|cashew butter|cocoa butter|shea butter|butternut|cream of tartar|vegan cheese|vegan butter|dairy[- ]?free|plant[- ]?based cream)\b|חלב קוקוס|קרם קוקוס|חלב שקדים|חלב שיבולת שועל|חלב סויה|חמאת בוטנים|חמאת שקדים|חמאת קקאו|דלורית|שמנת צמחית|שמנת פרווה|חמאה טבעונית|גבינה טבעונית|ללא חלב|ללא לקטוז/gi,
+    rx: /\b(milk|cream|heavy cream|double cream|single cream|sour cream|whipping cream|cr[eè]me fra[iî]che|butter|ghee|cheese|cheddar|mozzarella|parmesan|parmigiano|feta|ricotta|mascarpone|brie|gouda|pecorino|gruy[eè]re|halloumi|paneer|yogurt|yoghurt|kefir|buttermilk|whey|casein|ice cream|custard|b[eé]chamel|condensed milk|evaporated milk|half[- ]and[- ]half|clotted cream|cottage cheese|cream cheese)\b|חלב|שמנת|חמאה|גבינה|גבינת|פרמזן|מוצרלה|צ׳דר|פטה|בולגרית|ריקוטה|מסקרפונה|חלומי|יוגורט|קוטג׳|לבנה|גלידה|בשמל|שמנת חמוצה|שמנת מתוקה|שמנת לבישול/i
+  },
+  eggs: {
+    icon: "🥚", he: "ביצים", en: "Eggs", spoonacular: "egg",
+    strip: /\b(eggplant|aubergine|egg[- ]?free)\b|חציל|ללא ביצים/gi,
+    rx: /\b(eggs?|egg yolks?|egg whites?|mayonnaise|mayo|aioli|meringue|hollandaise|carbonara|omelette|omelet|frittata|shakshuka|quiche)\b|ביצה|ביצים|חלמון|חלבון ביצה|מיונז|איולי|מרנג|חביתה|שקשוקה/i
+  },
+  peanuts: {
+    icon: "🥜", he: "בוטנים", en: "Peanuts", spoonacular: "peanut",
+    strip: null,
+    rx: /\b(peanuts?|peanut butter|peanut oil|groundnuts?|satay)\b|בוטן|בוטנים|חמאת בוטנים|שמן בוטנים/i
+  },
+  tree_nuts: {
+    icon: "🌰", he: "אגוזים ושקדים", en: "Tree Nuts", spoonacular: "tree nut",
+    strip: /\b(nutmeg|coconut|butternut|peanuts?|water chestnut)\b|אגוז מוסקט|קוקוס|דלורית|בוטן|בוטנים/gi,
+    rx: /\b(almonds?|walnuts?|cashews?|pistachios?|pecans?|hazelnuts?|macadamia|pine nuts?|brazil nuts?|chestnuts?|marzipan|praline|nutella|pesto|mixed nuts)\b|שקד|שקדים|אגוז|אגוזי|קשיו|פיסטוק|פקאן|אגוזי לוז|מקדמיה|צנובר|צנוברים|ערמונים|מרציפן|נוטלה|פסטו/i
+  },
+  soy: {
+    icon: "🫘", he: "סויה", en: "Soy", spoonacular: "soy",
+    strip: null,
+    rx: /\b(soy|soya|soy sauce|tofu|tempeh|edamame|miso|tamari|teriyaki|hoisin)\b|סויה|טופו|טמפה|אדממה|מיסו|טריאקי/i
+  },
+  sesame: {
+    icon: "🫓", he: "שומשום / טחינה", en: "Sesame / Tahini", spoonacular: "sesame",
+    strip: null,
+    rx: /\b(sesame|tahini|halva|hummus|za'?atar|gomashio)\b|שומשום|טחינה|חלווה|חומוס|זעתר/i
+  },
+  fish: {
+    icon: "🐟", he: "דגים", en: "Fish", spoonacular: "seafood",
+    strip: /\b(shellfish|crawfish|crayfish|starfish)\b/gi,
+    rx: /\b(salmon|tuna|cod|haddock|trout|mackerel|sardines?|anchov(y|ies)|halibut|tilapia|sea bass|herring|pollock|snapper|tilapia|fish|fish sauce|worcestershire)\b|סלמון|טונה|בקלה|פורל|מקרל|סרדין|סרדינים|אנשובי|אמנון|דניס|לברק|דג|דגים|רוטב דגים/i
+  },
+  shellfish: {
+    icon: "🦐", he: "פירות ים ורכיכות", en: "Shellfish", spoonacular: "shellfish",
+    strip: null,
+    rx: /\b(shrimps?|prawns?|crabs?|lobsters?|clams?|mussels?|oysters?|scallops?|squids?|calamari|octopus|crawfish|crayfish|langoustine|oyster sauce|shellfish|seafood mix|cockles?|whelks?)\b|שרימפס|חסילון|חסילונים|סרטן|סרטנים|לובסטר|צדפות|מולים|קלמארי|דיונון|תמנון|פירות ים|רוטב צדפות/i
+  }
+};
+
+const KOSHER_RX = {
+  nonKosher: /\b(pork|bacon|ham|prosciutto|pancetta|salami|pepperoni|chorizo|lard|gammon|spareribs|baby back ribs|pulled pork|kielbasa|bratwurst|mortadella|jam[oó]n|guanciale|shrimps?|prawns?|crabs?|lobsters?|clams?|mussels?|oysters?|scallops?|squids?|calamari|octopus|crawfish|crayfish|langoustine|escargot|snails?|eel|catfish|shark|monkfish|swordfish|sturgeon|caviar|oyster sauce|shellfish|rabbit|frog|alligator|black pudding)\b|חזיר|בייקון|שינקן|פנצ׳טה|פרושוטו|פפרוני|צ׳וריסו|שרימפס|חסילון|סרטן|לובסטר|צדפות|מולים|קלמארי|דיונון|תמנון|פירות ים|רוטב צדפות|צלופח|ארנב|ארנבת/i,
+  meatStrip: /\b(chickpea|chickpeas|coconut meat|eggplant|vegan beef|vegan chicken|plant[- ]?based meat|meatless|vegetarian|vegetable stock|vegetable broth)\b|גרגירי חומוס|ציר ירקות|טבעוני|צמחוני/gi,
+  meat: /\b(beef|steak|veal|lamb|mutton|chicken|turkey|duck|goose|poultry|goat|venison|minced? beef|ground beef|beef stock|chicken stock|beef broth|chicken broth|brisket|sirloin|ribeye|oxtail|liver|sausages?|meatballs?|burgers?|bolognese|pastrami|corned beef|roast beef|schnitzel|shawarma|kebab|kofta|meat)\b|בשר|בקר|עגל|כבש|טלה|עוף|חזה עוף|פרגית|פרגיות|כרעיים|שוקיים|הודו|ברווז|סטייק|אנטריקוט|קציצות בשר|ציר בקר|ציר עוף|מרק עוף|נקניק|נקניקיות|קבב|המבורגר|בולונז|כבד|שניצל עוף|שווארמה/i
+};
+
+function hasActiveDietaryFilters() {
+  return (state.settings.kosherMode && state.settings.kosherMode !== "none") ||
+    (Array.isArray(state.settings.allergies) && state.settings.allergies.length > 0) ||
+    Boolean((state.settings.customExclusions || "").trim());
+}
+
+function getRecipeSearchableDietaryText(r) {
+  if (!r) return "";
+  const parts = [
+    r.title || "",
+    r.originalTitle || "",
+    r._origCard?.title || "",
+    r._orig?.title || "",
+    r.category || ""
+  ];
+  const ings = [...(r.ingredients || []), ...(r._orig?.ingredients || [])];
+  if (ings.length) {
+    ings.forEach(i => parts.push(`${i.unit || ""} ${i.name || ""}`));
+  } else {
+    parts.push(r.description || "", r._origCard?.description || "");
+  }
+  return parts.join(" , ");
+}
+
+function testAllergyPattern(text, allergyKey) {
+  const def = ALLERGY_DEFS[allergyKey];
+  if (!def) return false;
+  const cleaned = def.strip ? text.replace(def.strip, " ") : text;
+  return def.rx.test(cleaned);
+}
+
+function checkRecipeDietaryCompliance(recipe) {
+  const reasons = [];
+  if (!hasActiveDietaryFilters() || !recipe) return { allowed: true, reasons };
+
+  const isHe = state.settings.lang !== "en";
+  const text = getRecipeSearchableDietaryText(recipe);
+  const catLow = String(recipe.category || "").toLowerCase();
+
+  // 1) בדיקת כשרות
+  const kMode = state.settings.kosherMode || "none";
+  if (kMode !== "none") {
+    const isNonKosher = catLow === "pork" || KOSHER_RX.nonKosher.test(text);
+    const meatClean = text.replace(KOSHER_RX.meatStrip, " ");
+    const hasMeat = ["beef", "chicken", "lamb", "goat"].includes(catLow) || KOSHER_RX.meat.test(meatClean);
+    const hasDairy = testAllergyPattern(text, "dairy");
+
+    if (isNonKosher) reasons.push(isHe ? "רכיב לא כשר" : "Non-kosher ingredient");
+    if (kMode === "kosher" && hasMeat && hasDairy) reasons.push(isHe ? "ערבוב בשר וחלב" : "Meat & dairy mix");
+    if (kMode === "kosher_parve" && (hasMeat || hasDairy)) reasons.push(isHe ? "לא פרווה (בשרי/חלבי)" : "Not Parve (meat/dairy)");
+    if (kMode === "kosher_dairy" && hasMeat) reasons.push(isHe ? "בשרי (הוגדר חלבי)" : "Contains meat (Dairy mode)");
+    if (kMode === "kosher_meat" && hasDairy) reasons.push(isHe ? "חלבי (הוגדר בשרי)" : "Contains dairy (Meat mode)");
+  }
+
+  // 2) בדיקת אלרגיות ורגישויות
+  const allergies = Array.isArray(state.settings.allergies) ? state.settings.allergies : [];
+  allergies.forEach(aKey => {
+    if (testAllergyPattern(text, aKey)) {
+      const def = ALLERGY_DEFS[aKey];
+      reasons.push(isHe ? `אלרגן: ${def?.he || aKey}` : `Allergen: ${def?.en || aKey}`);
+    }
+  });
+
+  // 3) בדיקת רכיבים מוחרגים מותאמים אישית (עברית + תרגום אוטומטי לאנגלית)
+  const rawTerms = String(state.settings.customExclusions || "")
+    .split(/[,\n;]+/).map(s => s.trim().toLowerCase()).filter(s => s.length >= 2);
+  const allTerms = [...new Set([...rawTerms, ...(state.customExclusionsEn || [])])];
+  const textLow = text.toLowerCase();
+  for (const term of allTerms) {
+    if (textLow.includes(term)) {
+      reasons.push(isHe ? `מכיל רכיב מוחרג: ${term}` : `Excluded: ${term}`);
+      break;
+    }
+  }
+
+  return { allowed: reasons.length === 0, reasons };
+}
+
+function isRecipeAllowedByDietary(recipe) {
+  return checkRecipeDietaryCompliance(recipe).allowed;
+}
+
+async function refreshCustomExclusionsEn() {
+  const raw = String(state.settings.customExclusions || "").trim();
+  if (!raw) { state.customExclusionsEn = []; return; }
+  const terms = raw.split(/[,\n;]+/).map(s => s.trim()).filter(s => s.length >= 2);
+  const out = [];
+  await Promise.all(terms.map(async (term) => {
+    if (/[\u0590-\u05FF]/.test(term)) {
+      const en = await translateTextSmart(term, "en");
+      if (en && en.length >= 2) out.push(en.toLowerCase());
+    }
+  }));
+  state.customExclusionsEn = [...new Set(out)];
+}
+
+function buildDietarySummaryList() {
+  const isHe = state.settings.lang !== "en";
+  const parts = [];
+  const kMap = {
+    kosher: isHe ? "✡️ כשר" : "✡️ Kosher",
+    kosher_parve: isHe ? "🌿 כשר פרווה" : "🌿 Kosher Parve",
+    kosher_dairy: isHe ? "🧀 כשר חלבי" : "🧀 Kosher Dairy",
+    kosher_meat: isHe ? "🥩 כשר בשרי" : "🥩 Kosher Meat"
+  };
+  if (kMap[state.settings.kosherMode]) parts.push(kMap[state.settings.kosherMode]);
+  (state.settings.allergies || []).forEach(k => {
+    const def = ALLERGY_DEFS[k];
+    if (def) parts.push(`${def.icon} ${isHe ? "ללא " + def.he : "No " + def.en}`);
+  });
+  const cust = String(state.settings.customExclusions || "").trim();
+  if (cust) parts.push(`🚫 ${cust}`);
+  return parts;
+}
+
+function buildDietaryAiRulesText() {
+  if (!hasActiveDietaryFilters()) return "";
+  const lines = [];
+  const k = state.settings.kosherMode;
+  if (k === "kosher") lines.push("STRICTLY KOSHER: No pork, no shellfish/seafood without fins & scales, and NEVER mix meat/poultry with dairy.");
+  else if (k === "kosher_parve") lines.push("STRICTLY KOSHER PARVE: No meat/poultry, no dairy, no pork, no shellfish.");
+  else if (k === "kosher_dairy") lines.push("STRICTLY KOSHER DAIRY: No meat/poultry, no pork, no shellfish.");
+  else if (k === "kosher_meat") lines.push("STRICTLY KOSHER MEAT: No dairy/milk/butter/cheese/cream, no pork, no shellfish.");
+
+  const allergies = (state.settings.allergies || []).map(k => ALLERGY_DEFS[k]?.en || k);
+  if (allergies.length) lines.push(`STRICT ALLERGIES (100% FREE OF): ${allergies.join(", ")}.`);
+
+  const cust = String(state.settings.customExclusions || "").trim();
+  if (cust) lines.push(`USER EXCLUDED INGREDIENTS (DO NOT USE): ${cust}.`);
+
+  return `\nMANDATORY DIETARY & SAFETY RESTRICTIONS:\n- ${lines.join("\n- ")}\n`;
+}
+
+function renderActiveDietaryBanner() {
+  const isHe = state.settings.lang !== "en";
+  const parts = buildDietarySummaryList();
+  const badge = document.getElementById("dietarySummaryBadge");
+  const resetBtn = document.getElementById("btnResetDietary");
+  const banner = document.getElementById("activeDietaryBanner");
+
+  if (badge) {
+    badge.className = parts.length ? "badge badge-green" : "badge";
+    badge.textContent = parts.length
+      ? (isHe ? `🛡️ ${parts.length} מסננים פעילים` : `🛡️ ${parts.length} active filters`)
+      : (isHe ? "ללא סינון פעיל" : "No active filters");
+  }
+  if (resetBtn) resetBtn.classList.toggle("hidden", parts.length === 0);
+
+  if (!banner) return;
+  if (!parts.length) {
+    banner.classList.add("hidden");
+    banner.innerHTML = "";
+    return;
+  }
+  banner.classList.remove("hidden");
+  banner.innerHTML = `
+    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+      <span>🛡️ ${isHe ? "סינון פעיל בכל האתר:" : "Active site-wide filter:"}</span>
+      ${parts.map(p => `<span class="badge badge-green">${esc(p)}</span>`).join("")}
+    </div>
+    <button type="button" id="btnEditDietaryFromBar" class="btn btn-xs btn-glass">⚙️ ${isHe ? "שנה" : "Edit"}</button>
+  `;
+  document.getElementById("btnEditDietaryFromBar")?.addEventListener("click", () => {
+    switchView("account");
+    setTimeout(() => document.getElementById("dietarySettingsCard")?.scrollIntoView({ behavior: "smooth", block: "center" }), 120);
+  });
 }
 
 // =========================================================================
@@ -1145,10 +1414,23 @@ async function fetchGlobalRecipes({ query = "", category = "all", area = "" } = 
       meals = (r.meals || []).slice(0, 14);
     }
 
+    // כשסינון כשרות/אלרגיות פעיל — שולף רכיבים מלאים גם לתוצאות מקוצרות כדי לסנן ב-100% דיוק
+    const filterActive = hasActiveDietaryFilters();
+    const stubsToLookup = filterActive ? meals.filter(m => !m.strInstructions).slice(0, 14) : [];
+    const lookedUpMap = new Map();
+    if (stubsToLookup.length) {
+      const fullMeals = await Promise.all(stubsToLookup.map(m =>
+        fetch(`https://www.themealdb.com/api/json/v1/1/lookup.php?i=${encodeURIComponent(m.idMeal)}`)
+          .then(x => x.json()).then(j => j.meals?.[0]).catch(() => null)
+      ));
+      fullMeals.filter(Boolean).forEach(fm => lookedUpMap.set(fm.idMeal, fm));
+    }
+
     for (const m of meals) {
-      if (m.strInstructions) {
-        results.push(parseMealDbRecipe(m));
-      } else {
+      const fullM = m.strInstructions ? m : lookedUpMap.get(m.idMeal);
+      if (fullM) {
+        results.push(parseMealDbRecipe(fullM));
+      } else if (!filterActive) {
         results.push({
           id: `mdb_${m.idMeal}`, idMeal: m.idMeal, source: "themealdb_stub",
           category: category !== "all" ? category : "Beef", area: area || "International",
@@ -1160,9 +1442,22 @@ async function fetchGlobalRecipes({ query = "", category = "all", area = "" } = 
       }
     }
 
-    // 3) Optional Spoonacular API (360,000+ recipes)
+    // 3) Optional Spoonacular API (360,000+ recipes) — עם סינון כשרות ואלרגיות מובנה בבקשה!
     if (state.settings.spoonacularKey && (qEn || category !== "all")) {
-      const spUrl = `https://api.spoonacular.com/recipes/complexSearch?apiKey=${encodeURIComponent(state.settings.spoonacularKey)}&query=${encodeURIComponent(qEn || category)}&addRecipeInformation=true&fillIngredients=true&number=8`;
+      const intolerances = (state.settings.allergies || []).map(k => ALLERGY_DEFS[k]?.spoonacular).filter(Boolean);
+      const excludeList = [];
+      if (state.settings.kosherMode && state.settings.kosherMode !== "none") {
+        excludeList.push("pork", "bacon", "ham", "shrimp", "prawns", "crab", "lobster", "clams", "mussels", "oysters", "squid");
+        if (state.settings.kosherMode === "kosher_parve" || state.settings.kosherMode === "kosher_meat") intolerances.push("dairy");
+        if (state.settings.kosherMode === "kosher_parve" || state.settings.kosherMode === "kosher_dairy") excludeList.push("beef", "chicken", "lamb", "turkey");
+      }
+      if (state.customExclusionsEn?.length) excludeList.push(...state.customExclusionsEn);
+      const extraSp = [
+        intolerances.length ? `&intolerances=${encodeURIComponent([...new Set(intolerances)].join(","))}` : "",
+        excludeList.length ? `&excludeIngredients=${encodeURIComponent([...new Set(excludeList)].join(","))}` : ""
+      ].join("");
+
+      const spUrl = `https://api.spoonacular.com/recipes/complexSearch?apiKey=${encodeURIComponent(state.settings.spoonacularKey)}&query=${encodeURIComponent(qEn || category)}${extraSp}&addRecipeInformation=true&fillIngredients=true&number=8`;
       const spRes = await fetch(spUrl).then(r => r.json()).catch(() => ({}));
       (spRes.results || []).forEach(r => {
         results.push({
@@ -1180,13 +1475,24 @@ async function fetchGlobalRecipes({ query = "", category = "all", area = "" } = 
       });
     }
 
+    // סינון סופי קפדני לפי כשרות, אלרגיות והחרגות
+    if (filterActive) {
+      results = results.filter(isRecipeAllowedByDietary);
+    }
+
     state.discoverList = results;
     renderDiscoverGrid();
 
     // תרגום קולינרי חכם ומדויק לכל הכרטיסים לשפת האתר הנבחרת
     await translateCardsBatchSmart(results, lang);
+    if (filterActive) {
+      results = results.filter(isRecipeAllowedByDietary);
+      state.discoverList = results;
+    }
     renderDiscoverGrid();
-    statusEl.textContent = t("showingCount", results.length);
+    statusEl.textContent = filterActive
+      ? `${t("showingCount", results.length)} • 🛡️ ${lang === "en" ? "Dietary filter active" : "מסונן לפי כשרות/אלרגיות"}`
+      : t("showingCount", results.length);
   } finally {
     setBusy(false);
   }
