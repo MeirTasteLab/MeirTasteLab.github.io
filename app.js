@@ -1081,7 +1081,6 @@ function renderActiveDietaryBanner() {
   const parts = buildDietarySummaryList();
   const badge = document.getElementById("dietarySummaryBadge");
   const resetBtn = document.getElementById("btnResetDietary");
-  const banner = document.getElementById("activeDietaryBanner");
 
   if (badge) {
     badge.className = parts.length ? "badge badge-green" : "badge";
@@ -1090,27 +1089,7 @@ function renderActiveDietaryBanner() {
       : (isHe ? "ללא סינון פעיל" : "No active filters");
   }
   if (resetBtn) resetBtn.classList.toggle("hidden", parts.length === 0);
-
-  if (!banner) return;
-  if (!parts.length) {
-    banner.classList.add("hidden");
-    banner.innerHTML = "";
-    return;
-  }
-  banner.classList.remove("hidden");
-  banner.innerHTML = `
-    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-      <span>🛡️ ${isHe ? "סינון פעיל בכל האתר:" : "Active site-wide filter:"}</span>
-      ${parts.map(p => `<span class="badge badge-green">${esc(p)}</span>`).join("")}
-    </div>
-    <button type="button" id="btnEditDietaryFromBar" class="btn btn-xs btn-glass">⚙️ ${isHe ? "שנה" : "Edit"}</button>
-  `;
-  document.getElementById("btnEditDietaryFromBar")?.addEventListener("click", () => {
-    switchView("account");
-    setTimeout(() => document.getElementById("dietarySettingsCard")?.scrollIntoView({ behavior: "smooth", block: "center" }), 120);
-  });
 }
-
 // =========================================================================
 // 🌐 מנוע תרגום קולינרי חכם (AI קולינרי + מילון יחידות + Google Translate + מטמון)
 // =========================================================================
