@@ -2092,7 +2092,9 @@ async function openRecipeModal(rawRecipe, restoreOpts = null) {
   const isHe = state.settings.lang !== "en";
   const overlay = document.getElementById("recipeModalOverlay");
   const content = document.getElementById("recipeModalContent");
+  const wasHidden = overlay.classList.contains("hidden");
   overlay.classList.remove("hidden");
+  if (wasHidden && !restoreOpts) pushNavHistoryEntry("modal", "recipeModalOverlay");
   content.innerHTML = `<div style="padding:40px;text-align:center;" class="muted-text">${isHe ? "⏳ טוען ומתרגם את פרטי המתכון בצורה מדויקת..." : "⏳ Loading & translating recipe accurately..."}</div>`;
 
   const saved = state.savedRecipes[rawRecipe.id];
@@ -2358,7 +2360,7 @@ function renderRecipeModalContent() {
   document.getElementById("btnOpenCookingMode").onclick = () => openCookingMode(r);
   document.getElementById("btnDownloadSingleTxt").onclick = () => exportSingleRecipeTxt(r, factor);
   document.getElementById("btnEditRecipeInForm").onclick = () => {
-    closeModal("recipeModalOverlay");
+    closeModal("recipeModalOverlay", { skipHistoryBack: true });
     switchView("upload");
     populateEditorForm(r);
   };
@@ -2530,10 +2532,13 @@ function renderRecipeModalContent() {
   });
 }
 
-async function openCookingMode(r, startIdx = 0) {
+async function openCookingMode(r, startIdx = 0, fromRestore = false) {
   state.cookStepIdx = Math.max(0, Math.min(startIdx, (r?.steps?.length || 1) - 1));
   document.getElementById("cookModeTitle").textContent = `👨‍🍳 ${r.title}`;
-  document.getElementById("cookingModeOverlay").classList.remove("hidden");
+  const overlay = document.getElementById("cookingModeOverlay");
+  const wasHidden = overlay.classList.contains("hidden");
+  overlay.classList.remove("hidden");
+  if (wasHidden && !fromRestore) pushNavHistoryEntry("modal", "cookingModeOverlay");
   renderCookStep();
   saveRecipeModalSession();
   try { if ("wakeLock" in navigator) state.wakeLock = await navigator.wakeLock.request("screen"); } catch {}
@@ -3181,7 +3186,170 @@ function populateSettingsUI() {
 // =========================================================================
 // 🧭 Navigation, Backup, Events & Boot
 // =========================================================================
-function switchView(name, { preserveScroll = false, skipSave = false } = {}) {
+// =========================================================================
+// 🔙 מנוע כפתור "חזור" למובייל ולמחשב (חוזר עד "גלה" ← לחיצה כפולה ליציאה)
+// =========================================================================
+let navViewStack = ["swipe"];
+let backExitArmedUntil = 0;
+let backRearmTimer = null;
+let backNavSeq = 1;
+let hasUserActivatedGuard = false;
+let suppressNextPopstate = 0;
+
+function ensureBackGuardOnUserGesture() {
+  if (Date.now() < backExitArmedUntil) {
+    backExitArmedUntil = 0;
+    clearTimeout(backRearmTimer);
+  }
+  if (hasUserActivatedGuard) return;
+  hasUserActivatedGuard = true;
+  try {
+    history.pushState({ mccGuard: true, seq: ++backNavSeq }, "", location.href);
+    if (state.activeView !== "swipe") {
+      history.pushState({ mccView: state.activeView, seq: ++backNavSeq }, "", location.href);
+    }
+    if (!document.getElementById("recipeModalOverlay")?.classList.contains("hidden")) {
+      history.pushState({ mccModal: "recipeModalOverlay", seq: ++backNavSeq }, "", location.href);
+    }
+    if (!document.getElementById("cookingModeOverlay")?.classList.contains("hidden")) {
+      history.pushState({ mccModal: "cookingModeOverlay", seq: ++backNavSeq }, "", location.href);
+    }
+  } catch {}
+}
+
+function pushNavHistoryEntry(kind, value) {
+  if (!hasUserActivatedGuard) ensureBackGuardOnUserGesture();
+  try {
+    if (kind === "view" && history.state?.mccModal) {
+      history.replaceState({ mccView: value, seq: ++backNavSeq }, "", location.href);
+      return;
+    }
+    const payload = kind === "modal"
+      ? { mccModal: value, seq: ++backNavSeq }
+      : { mccView: value, seq: ++backNavSeq };
+    history.pushState(payload, "", location.href);
+  } catch {}
+}
+
+function popModalHistoryIfTop(modalId) {
+  if (history.state?.mccModal === modalId) {
+    suppressNextPopstate++;
+    try { history.back(); } catch { suppressNextPopstate = Math.max(0, suppressNextPopstate - 1); }
+  }
+}
+
+function keepBackGuardAliveIfRoot() {
+  if (history.state?.mccRoot) {
+    hasUserActivatedGuard = false;
+    try {
+      history.pushState({ mccGuard: true, seq: ++backNavSeq }, "", location.href);
+      hasUserActivatedGuard = true;
+    } catch {}
+  }
+}
+
+function initAppBackNavigation() {
+  try { history.replaceState({ mccRoot: true }, "", location.href); } catch {}
+
+  window.addEventListener("pointerdown", ensureBackGuardOnUserGesture, { passive: true });
+  window.addEventListener("touchend", ensureBackGuardOnUserGesture, { passive: true });
+  window.addEventListener("click", ensureBackGuardOnUserGesture, { passive: true });
+  window.addEventListener("keydown", ensureBackGuardOnUserGesture, { passive: true });
+
+  window.addEventListener("popstate", () => {
+    if (suppressNextPopstate > 0) {
+      suppressNextPopstate--;
+      return;
+    }
+
+    // לחיצה שנייה צמודה על "חזור" מתוך לשונית "גלה" ← יציאה מהאתר/אפליקציה
+    if (Date.now() < backExitArmedUntil) {
+      clearTimeout(backRearmTimer);
+      backExitArmedUntil = 0;
+      if (history.state && !history.state.mccRoot) {
+        try { history.back(); } catch {}
+      }
+      return;
+    }
+
+    clearTimeout(backRearmTimer);
+    backExitArmedUntil = 0;
+
+    // 1) סגירת חלוניות פתוחות לפי סדר שכבות
+    const legalEl = document.getElementById("legalModalOverlay");
+    if (legalEl && !legalEl.classList.contains("hidden")) {
+      if (localStorage.getItem(KEYS.LEGAL) === "1") closeModal("legalModalOverlay", { fromBack: true });
+      keepBackGuardAliveIfRoot();
+      return;
+    }
+
+    const cookEl = document.getElementById("cookingModeOverlay");
+    if (cookEl && !cookEl.classList.contains("hidden")) {
+      closeModal("cookingModeOverlay", { fromBack: true });
+      keepBackGuardAliveIfRoot();
+      return;
+    }
+
+    const recipeEl = document.getElementById("recipeModalOverlay");
+    if (recipeEl && !recipeEl.classList.contains("hidden")) {
+      closeModal("recipeModalOverlay", { fromBack: true });
+      keepBackGuardAliveIfRoot();
+      return;
+    }
+
+    // 2) חזרה אחורה בלשוניות שביקרת בהן עד ללשונית הראשית "גלה"
+    if (navViewStack.length > 1) {
+      navViewStack.pop();
+      const prevView = navViewStack[navViewStack.length - 1] || "swipe";
+      switchView(prevView, { fromBack: true });
+      keepBackGuardAliveIfRoot();
+      return;
+    }
+
+    if (state.activeView !== "swipe") {
+      navViewStack = ["swipe"];
+      switchView("swipe", { fromBack: true });
+      keepBackGuardAliveIfRoot();
+      return;
+    }
+
+    // 3) כבר בלשונית "גלה" ← דורש לחיצה שנייה צמודה ליציאה (2.2 שניות)
+    hasUserActivatedGuard = false;
+    backExitArmedUntil = Date.now() + 2200;
+    const isHe = state.settings.lang !== "en";
+    showToast(isHe ? "לחץ שוב על 'חזור' כדי לצאת מהאפליקציה" : "Press Back again to exit");
+    backRearmTimer = setTimeout(() => {
+      backExitArmedUntil = 0;
+      if (history.state?.mccRoot) {
+        try {
+          history.pushState({ mccGuard: true, seq: ++backNavSeq }, "", location.href);
+          hasUserActivatedGuard = true;
+        } catch {}
+      }
+    }, 2300);
+  });
+}
+
+function switchView(name, { preserveScroll = false, skipSave = false, fromBack = false } = {}) {
+  const viewChanged = name !== state.activeView;
+  if (!fromBack && viewChanged) {
+    if (name === "swipe") {
+      navViewStack = ["swipe"];
+    } else {
+      if (navViewStack[navViewStack.length - 1] !== name) {
+        navViewStack.push(name);
+        if (navViewStack.length > 25) navViewStack.shift();
+      }
+    }
+    if (!skipSave) {
+      if (name === "swipe") {
+        if (!hasUserActivatedGuard) ensureBackGuardOnUserGesture();
+      } else {
+        pushNavHistoryEntry("view", name);
+      }
+    }
+  }
+
   state.activeView = name;
   if (!preserveScroll) {
     state.pendingScrollY = 0;
@@ -3206,8 +3374,10 @@ function switchView(name, { preserveScroll = false, skipSave = false } = {}) {
   if (name === "account") { populateSettingsUI(); renderAccountUI(); }
 }
 
-function closeModal(id) {
-  document.getElementById(id)?.classList.add("hidden");
+function closeModal(id, { fromBack = false, skipHistoryBack = false } = {}) {
+  const el = document.getElementById(id);
+  const wasOpen = el && !el.classList.contains("hidden");
+  el?.classList.add("hidden");
   if (id === "recipeModalOverlay") {
     document.getElementById("recipeModalContent").innerHTML = "";
     state.currentRecipe = null;
@@ -3217,11 +3387,15 @@ function closeModal(id) {
     if (state.wakeLock) { state.wakeLock.release().catch(() => {}); state.wakeLock = null; }
     saveRecipeModalSession();
   }
+  if (wasOpen && !fromBack && !skipHistoryBack) popModalHistoryIfTop(id);
 }
-
 function bindEvents() {
   document.getElementById("copyrightYear").textContent = new Date().getFullYear();
-  document.getElementById("btnHeaderHome").onclick = () => switchView("swipe");
+  document.getElementById("btnHeaderHome").onclick = () => {
+    closeModal("cookingModeOverlay", { skipHistoryBack: true });
+    closeModal("recipeModalOverlay", { skipHistoryBack: true });
+    switchView("swipe");
+  };
   document.getElementById("btnHeaderAccount").onclick = () => switchView("account");
   document.getElementById("btnQuickShopping").onclick = () => switchView("shopping");
   document.querySelectorAll(".nav-item").forEach(b => b.onclick = () => switchView(b.dataset.view));
@@ -3245,8 +3419,13 @@ function bindEvents() {
 
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
-      closeModal("recipeModalOverlay");
-      closeModal("cookingModeOverlay");
+      if (!document.getElementById("legalModalOverlay")?.classList.contains("hidden")) {
+        if (localStorage.getItem(KEYS.LEGAL) === "1") closeModal("legalModalOverlay");
+      } else if (!document.getElementById("cookingModeOverlay")?.classList.contains("hidden")) {
+        closeModal("cookingModeOverlay");
+      } else if (!document.getElementById("recipeModalOverlay")?.classList.contains("hidden")) {
+        closeModal("recipeModalOverlay");
+      }
       return;
     }
     if (["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)) return;
@@ -3715,7 +3894,13 @@ function bindEvents() {
   down.onclick = () => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "smooth" });
   window.addEventListener("scroll", updateDock, { passive: true });
 
-  document.getElementById("btnOpenLegal").onclick = () => { document.getElementById("btnCloseLegal").classList.remove("hidden"); document.getElementById("legalModalOverlay").classList.remove("hidden"); };
+  document.getElementById("btnOpenLegal").onclick = () => {
+    document.getElementById("btnCloseLegal").classList.remove("hidden");
+    const el = document.getElementById("legalModalOverlay");
+    const wasHidden = el.classList.contains("hidden");
+    el.classList.remove("hidden");
+    if (wasHidden) pushNavHistoryEntry("modal", "legalModalOverlay");
+  };
   document.getElementById("btnCloseLegal").onclick = () => closeModal("legalModalOverlay");
   document.getElementById("btnAcceptLegal").onclick = () => { localStorage.setItem(KEYS.LEGAL, "1"); closeModal("legalModalOverlay"); };
 
@@ -3760,6 +3945,9 @@ function bindEvents() {
   renderShoppingList();
   initFirebase();
 
+  navViewStack = sess.view === "swipe" ? ["swipe"] : ["swipe", sess.view];
+  initAppBackNavigation();
+
   switchView(sess.view, { preserveScroll: true, skipSave: true });
   fetchGlobalRecipes({ query: sess.discoverQuery, category: state.activeDiscoverCat, area: sess.discoverArea });
 
@@ -3767,7 +3955,7 @@ function bindEvents() {
   if (sess.openRecipeModal?.recipe) {
     openRecipeModal(sess.openRecipeModal.recipe, sess.openRecipeModal).then(() => {
       if (sess.cookingMode?.open && state.currentRecipe) {
-        openCookingMode(state.currentRecipe, sess.cookingMode.stepIdx || 0);
+        openCookingMode(state.currentRecipe, sess.cookingMode.stepIdx || 0, true);
       }
     });
   }
