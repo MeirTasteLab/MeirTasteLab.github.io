@@ -38,27 +38,32 @@ body {
 /* Header */
 .top-header {
   position: sticky; top: 0; z-index: 60;
-  display: flex; align-items: center; justify-content: space-between; gap: 10px;
-  padding: 10px 16px; border-inline: none; border-top: none;
+  width: 100%; max-width: 100%;
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 10px 14px; border-inline: none; border-top: none;
 }
-.header-left { display: flex; align-items: center; gap: 10px; cursor: pointer; }
-.header-logo { width: 42px; height: 42px; border-radius: 12px; border: 1px solid var(--border-gold); object-fit: cover; }
+.header-left { display: flex; align-items: center; gap: 9px; cursor: pointer; min-width: 0; flex: 1 1 auto; }
+.header-left > div { min-width: 0; }
+.header-logo { width: 40px; height: 40px; flex-shrink: 0; border-radius: 12px; border: 1px solid var(--border-gold); object-fit: cover; }
 .brand-cut-pill {
-  font-family: "Outfit", sans-serif; font-size: 0.85rem; font-weight: 900; letter-spacing: 1.4px;
+  font-family: "Outfit", sans-serif; font-size: 0.84rem; font-weight: 900; letter-spacing: 1.2px;
   color: #fde68a; background: linear-gradient(135deg, rgba(245,158,11,0.24), rgba(217,119,6,0.14));
-  border: 1px solid var(--border-gold); padding: 4px 10px; border-radius: 9px; display: inline-block;
+  border: 1px solid var(--border-gold); padding: 4px 10px; border-radius: 9px;
+  display: inline-block; white-space: nowrap; max-width: 100%;
 }
-.sync-badge { font-size: 0.72rem; color: var(--text-muted); margin-top: 3px; }
+.sync-badge { font-size: 0.72rem; color: var(--text-muted); margin-top: 3px; white-space: nowrap; }
 .sync-badge.synced { color: #34d399; }
 .sync-badge.pending { color: #fbbf24; }
 .sync-badge.error { color: #fb7185; }
 
-.header-actions { display: flex; align-items: center; gap: 8px; }
+.header-actions { display: flex; align-items: center; gap: 7px; flex-shrink: 0; }
 .icon-btn, .avatar-btn {
-  width: 38px; height: 38px; border-radius: 50%; border: 1px solid var(--border);
+  width: 38px; height: 38px; flex-shrink: 0; border-radius: 50%; border: 1px solid var(--border);
   background: rgba(255,255,255,0.06); color: var(--text); display: grid; place-items: center;
-  cursor: pointer; position: relative; overflow: hidden; transition: 0.18s;
+  cursor: pointer; position: relative; transition: 0.18s;
 }
+.icon-btn { overflow: visible; }
+.avatar-btn { overflow: hidden; }
 .icon-btn:hover, .avatar-btn:hover { background: rgba(255,255,255,0.14); transform: translateY(-1px); }
 .avatar-btn img { width: 100%; height: 100%; object-fit: cover; }
 .cart-badge {
@@ -563,10 +568,24 @@ body.is-swipe-view .main-container {
 .rate-pill.active { background: var(--accent); color: #090d16; border-color: transparent; box-shadow: 0 0 12px rgba(245,158,11,0.5); }
 
 @media (max-width: 640px) {
+  .top-header { padding: 8px 10px; gap: 6px; }
+  .header-left { gap: 7px; }
+  .header-logo { width: 34px; height: 34px; border-radius: 10px; }
+  .brand-cut-pill { font-size: 0.72rem; letter-spacing: 0.7px; padding: 3px 8px; }
+  .sync-badge { font-size: 0.68rem; }
+  .header-actions { gap: 5px; }
+  .icon-btn, .avatar-btn { width: 34px; height: 34px; font-size: 0.92rem; }
+
   #view-swipe.active { height: calc(100dvh - 130px - env(safe-area-inset-bottom)); min-height: 410px; }
   .swipe-hints { display: none; }
   .rating-pills { grid-template-columns: repeat(5, 1fr); }
   .modal-overlay { padding: 0; align-items: flex-end; }
   .modal-bubble { max-height: 94dvh; border-radius: 22px 22px 0 0; }
   .recipe-grid { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 375px) {
+  .header-logo { width: 30px; height: 30px; }
+  .brand-cut-pill { font-size: 0.65rem; letter-spacing: 0.4px; padding: 3px 6px; }
+  .icon-btn, .avatar-btn { width: 31px; height: 31px; font-size: 0.85rem; }
 }
