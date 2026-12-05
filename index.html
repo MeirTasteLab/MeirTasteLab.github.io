@@ -40,6 +40,7 @@
       </div>
     </div>
     <div class="header-actions">
+      <button id="btnQuickLang" class="icon-btn" title="החלף שפה / Switch Language" style="font-size:0.74rem;font-weight:900;">EN</button>
       <button id="btnQuickRandom" class="icon-btn" title="מה לבשל היום? (הפתעה)">🎲</button>
       <button id="btnQuickShopping" class="icon-btn" title="רשימת קניות">
         🛒<span id="headerCartBadge" class="cart-badge hidden">0</span>
@@ -303,13 +304,26 @@
 
       <div class="settings-grid">
         <div class="glass panel-box">
-          <h3>☁️ חשבון Google וסנכרון ענן</h3>
+          <h3 id="accCloudHeading">☁️ חשבון Google וסנכרון ענן</h3>
           <div id="accountUserBox" class="muted-text"></div>
           <div class="btn-row">
             <button id="btnGoogleSignIn" class="btn btn-primary">🔐 התחבר עם Google</button>
             <button id="btnGoogleSignOut" class="btn btn-danger hidden">🚪 התנתק ונקה מטמון</button>
             <button id="btnForceSync" class="btn btn-glass hidden">🔄 סנכרן עכשיו</button>
           </div>
+        </div>
+
+        <div class="glass panel-box">
+          <h3 id="accLangHeading">🌐 שפת האתר ותרגום מתכונים חכם</h3>
+          <p id="accLangDesc" class="muted-text">מתרגם אוטומטית את כל הממשק, הרכיבים, יחידות המידה ושלבי ההכנה לשפה שבחרת (מסונכרן לענן).</p>
+          <select id="settingLang" class="input-glass">
+            <option value="he">🇮🇱 עברית (RTL)</option>
+            <option value="en">🇺🇸 English (LTR)</option>
+          </select>
+          <label class="check-item" style="cursor:pointer;">
+            <input id="settingAiTranslate" type="checkbox" checked />
+            <span id="accAiTransLabel" class="item-txt">✨ תרגום קולינרי מקצועי עם AI (כשמוזן מפתח AI — מדויק בהרבה מתרגום מילולי)</span>
+          </label>
         </div>
 
         <div class="glass panel-box">
