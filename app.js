@@ -288,7 +288,7 @@ const I18N = {
     noRecipesFound: "לא נמצאו מתכונים.",
     openRecipe: "📖 פתח מתכון", openShort: "📖 פתח", mins: "דק׳", servingsLbl: "מנות",
     prep: "הכנה", cook: "בישול", kcalPerServing: "קק״ל למנה", videoBadge: "🎥 וידאו",
-    inFavs: "מועדפים", addFav: "מועדפים", tagCooked: "👨‍🍳 הכנתי", tagMine: "📝 המתכונים שלי", tagNope: "❌ לא בשבילי", tagHide: "🚫 מוסתר",
+    tagStarred: "⭐ מועדפים", tagLike: "💚 אהבתי", tagCooked: "👨‍🍳 הכנתי", tagMine: "📝 המתכונים שלי", tagNope: "❌ לא בשבילי", tagHide: "🚫 מוסתר",
     cookModeBtn: "👨‍🍳 מצב בישול (מסך דלוק)", editRecipeBtn: "✏️ ערוך מתכון", retranslateAiBtn: "🌐 תרגם מחדש עם AI",
     scalerTitle: "📐 חישוב כמויות חכם (מנות / מספר אנשים)",
     scalerTotal: (s, f) => `סה״כ כעת: ${s} מנות (${f === 1 ? "מתכון מקורי" : `×${Number(f.toFixed(2))}`})`,
@@ -384,7 +384,7 @@ const I18N = {
     noRecipesFound: "No recipes found.",
     openRecipe: "📖 Open Recipe", openShort: "📖 Open", mins: "min", servingsLbl: "servings",
     prep: "Prep", cook: "Cook", kcalPerServing: "kcal/serving", videoBadge: "🎥 Video",
-    inFavs: "Favorites", addFav: "Favorites", tagCooked: "👨‍🍳 Cooked", tagMine: "📝 My Recipes", tagNope: "❌ Nope", tagHide: "🚫 Hidden",
+    tagStarred: "⭐ Favorites", tagLike: "💚 Liked", tagCooked: "👨‍🍳 Cooked", tagMine: "📝 My Recipes", tagNope: "❌ Nope", tagHide: "🚫 Hidden",
     cookModeBtn: "👨‍🍳 Cooking Mode (Keep Awake)", editRecipeBtn: "✏️ Edit Recipe", retranslateAiBtn: "🌐 Re-translate with AI",
     scalerTitle: "📐 Smart Quantity Scaler (Servings / People)",
     scalerTotal: (s, f) => `Current total: ${s} servings (${f === 1 ? "Original" : `×${Number(f.toFixed(2))}`})`,
@@ -602,7 +602,8 @@ function applyLanguage() {
 
   const favTabs = {
     allChoices: isHe ? "📋 הכל" : "📋 All",
-    favorite: isHe ? "❤️ מועדפים" : "❤️ Favorites",
+    starred: isHe ? "⭐ מועדפים" : "⭐ Favorites",
+    like: isHe ? "💚 אהבתי" : "💚 Liked",
     cooked: isHe ? "👨‍🍳 הכנתי" : "👨‍🍳 Cooked",
     mine: isHe ? "📝 המתכונים שלי" : "📝 My Recipes",
     nope: isHe ? "❌ לא בשבילי" : "❌ Nope",
@@ -1684,13 +1685,14 @@ function buildRecipeTasteProfile() {
   const areaScores = {};
   Object.values(state.savedRecipes).forEach(r => {
     let w = 0;
+    const tag = normalizeChoiceTag(r.favTag);
     const ur = Number(r.userRating || 0);
     if (ur >= 1 && ur <= 10) w = ur >= 8 ? 4 : (ur >= 6 ? 1.5 : -3);
-    else if (r.favTag === "favorite") w = 3.2;
-    else if (r.favTag === "cooked") w = 3.6;
-    else if (r.favTag === "want") w = 2.0;
-    else if (r.favTag === "nope") w = -2.8;
-    else if (r.favTag === "hide") w = -4.5;
+    else if (tag === "like") w = 3.2;
+    else if (tag === "cooked") w = 3.6;
+    else if (tag === "nope") w = -2.8;
+    else if (tag === "hide") w = -4.5;
+    if (r.isFavorite) w += 2.5;
 
     if (r.category) catScores[r.category] = (catScores[r.category] || 0) + w;
     if (r.area) areaScores[r.area] = (areaScores[r.area] || 0) + w * 0.7;
@@ -2000,7 +2002,7 @@ function attachRecipeSwipePhysics(card, recipe) {
     }
     const threshold = 85;
     if (Math.abs(dx) >= Math.abs(dy)) {
-      if (dx > threshold) return commitRecipeSwipe("favorite", card, recipe);
+      if (dx > threshold) return commitRecipeSwipe("like", card, recipe);
       if (dx < -threshold) return commitRecipeSwipe("nope", card, recipe);
     } else {
       if (dy < -threshold) return commitRecipeSwipe("cooked", card, recipe);
@@ -2015,6 +2017,7 @@ function attachRecipeSwipePhysics(card, recipe) {
 async function commitRecipeSwipe(action, cardEl = null, recObj = null) {
   const recipe = recObj || state.deck[0];
   if (!recipe) return;
+  const cleanAction = action === "favorite" ? "like" : action;
   if (navigator.vibrate) navigator.vibrate(14);
 
   const stack = document.getElementById("cardStack");
@@ -2022,17 +2025,17 @@ async function commitRecipeSwipe(action, cardEl = null, recObj = null) {
   if (card) {
     card.classList.remove("top-card", "dragging");
     card.classList.add("exiting-card");
-    const stampSel = { favorite: ".stamp-like", nope: ".stamp-nope", cooked: ".stamp-cooked", hide: ".stamp-hide" }[action];
+    const stampSel = { like: ".stamp-like", nope: ".stamp-nope", cooked: ".stamp-cooked", hide: ".stamp-hide" }[cleanAction];
     const st = card.querySelector(stampSel);
     if (st) st.style.opacity = "1";
     const vectors = {
-      favorite: "translate3d(520px, -40px, 0) rotate(24deg)",
+      like: "translate3d(520px, -40px, 0) rotate(24deg)",
       nope: "translate3d(-520px, -40px, 0) rotate(-24deg)",
       cooked: "translate3d(0, -620px, 0) scale(0.95)",
       hide: "translate3d(0, 620px, 0) scale(0.92)"
     };
     card.style.transition = "transform 0.3s cubic-bezier(.22,.61,.36,1), opacity 0.26s ease";
-    card.style.transform = vectors[action];
+    card.style.transform = vectors[cleanAction];
     card.style.opacity = "0";
     setTimeout(() => card.remove(), 320);
   }
@@ -2055,9 +2058,8 @@ async function commitRecipeSwipe(action, cardEl = null, recObj = null) {
   saveSwipeMemory();
   refillSwipeDeck();
 
-  await saveRecipeToLibrary({ ...recipe, favTag: action });
+  await saveRecipeToLibrary({ ...recipe, favTag: cleanAction, isFavorite: Boolean(state.savedRecipes[recipe.id]?.isFavorite) });
 }
-
 async function undoLastSwipe() {
   const last = state.swipeHistory.pop();
   if (!last) return;
@@ -2139,9 +2141,10 @@ function renderRecipeModalContent() {
         ${r.description ? `<p class="muted-text" style="margin-top:4px;">${esc(r.description)}</p>` : ""}
       </div>
 
-      <!-- סרגל שיוך מלא לכל הנושאים מתוך כל כרטיסייה -->
+      <!-- סרגל שיוך מלא לכל הנושאים (מועדפים מופיע וניתן לסימון אך ורק כאן בתוך הכרטיסייה) -->
       <div class="modal-choice-bar">
-        <button id="btnToggleFav" class="btn btn-sm ${(saved?.favTag === 'favorite' || saved?.favTag === 'want') ? 'btn-success' : 'btn-glass'}">❤️ ${t("addFav")}</button>
+        <button id="btnToggleStarred" class="btn btn-sm ${saved?.isFavorite ? 'btn-starred-active' : 'btn-glass'}">${t("tagStarred")}</button>
+        <button id="btnToggleLike" class="btn btn-sm ${normalizeChoiceTag(saved?.favTag) === 'like' ? 'btn-success' : 'btn-glass'}">${t("tagLike")}</button>
         <button id="btnTagCooked" class="btn btn-sm ${saved?.favTag === 'cooked' ? 'btn-cooked-active' : 'btn-glass'}">${t("tagCooked")}</button>
         <button id="btnTagMine" class="btn btn-sm ${(saved?.isMine || saved?.source === 'mine' || saved?.source === 'ai') ? 'btn-accent' : 'btn-glass'}">${t("tagMine")}</button>
         <button id="btnTagNope" class="btn btn-sm ${saved?.favTag === 'nope' ? 'btn-danger' : 'btn-glass'}">${t("tagNope")}</button>
@@ -2293,10 +2296,11 @@ function renderRecipeModalContent() {
 
   const saveWithTag = async (tag) => {
     const prev = state.savedRecipes[r.id];
-    const currentTag = prev?.favTag === "want" ? "favorite" : prev?.favTag;
+    const currentTag = normalizeChoiceTag(prev?.favTag);
     const nextTag = currentTag === tag ? "saved" : tag;
     await saveRecipeToLibrary({
       ...r,
+      isFavorite: Boolean(prev?.isFavorite || r.isFavorite),
       isMine: Boolean(prev?.isMine || r.isMine),
       userRating: prev?.userRating || r.userRating || null,
       favTag: nextTag
@@ -2312,13 +2316,27 @@ function renderRecipeModalContent() {
       const prev = state.savedRecipes[r.id];
       const nextRate = Number(prev?.userRating) === val ? null : val;
       r.userRating = nextRate;
-      const curTag = prev?.favTag || (nextRate && nextRate >= 7 ? "cooked" : "favorite");
-      await saveRecipeToLibrary({ ...r, isMine: Boolean(prev?.isMine || r.isMine), favTag: curTag, userRating: nextRate });
+      const curTag = normalizeChoiceTag(prev?.favTag) !== "saved" ? normalizeChoiceTag(prev?.favTag) : (nextRate && nextRate >= 7 ? "cooked" : "like");
+      await saveRecipeToLibrary({ ...r, isFavorite: Boolean(prev?.isFavorite || r.isFavorite), isMine: Boolean(prev?.isMine || r.isMine), favTag: curTag, userRating: nextRate });
       renderRecipeModalContent();
       showToast(nextRate ? `⭐ ${isHe ? `דירגת ${nextRate}/10 — מנוע הטעם עודכן!` : `Rated ${nextRate}/10 — Taste engine updated!`}` : (isHe ? "הדירוג הוסר" : "Rating cleared"));
     };
   });
-  document.getElementById("btnToggleFav").onclick = () => saveWithTag("favorite");
+  document.getElementById("btnToggleStarred").onclick = async () => {
+    const prev = state.savedRecipes[r.id];
+    const nextStar = !Boolean(prev?.isFavorite);
+    r.isFavorite = nextStar;
+    await saveRecipeToLibrary({
+      ...r,
+      isFavorite: nextStar,
+      isMine: Boolean(prev?.isMine || r.isMine),
+      favTag: prev?.favTag || "saved",
+      userRating: prev?.userRating || r.userRating || null
+    });
+    renderRecipeModalContent();
+    showToast(nextStar ? (isHe ? "⭐ נוסף למועדפים!" : "⭐ Added to Favorites!") : (isHe ? "הוסר מהמועדפים" : "Removed from Favorites"));
+  };
+  document.getElementById("btnToggleLike").onclick = () => saveWithTag("like");
   document.getElementById("btnTagCooked").onclick = () => saveWithTag("cooked");
   document.getElementById("btnTagNope").onclick = () => saveWithTag("nope");
   document.getElementById("btnTagHide").onclick = () => saveWithTag("hide");
@@ -2329,8 +2347,9 @@ function renderRecipeModalContent() {
     await saveRecipeToLibrary({
       ...r,
       source: nextMine ? (r.source || "mine") : (r.source === "mine" || r.source === "ai" ? "saved" : r.source),
+      isFavorite: Boolean(prev?.isFavorite || r.isFavorite),
       isMine: nextMine,
-      favTag: prev?.favTag || "favorite",
+      favTag: prev?.favTag || "saved",
       userRating: prev?.userRating || r.userRating || null
     });
     renderRecipeModalContent();
@@ -2675,7 +2694,7 @@ function startTimer(sec, label, existingEndAt = null) {
 // 🃏 Rendering Cards, Favorites & Shopping List
 // =========================================================================
 function renderRecipeCardHtml(r) {
-  const isFav = state.savedRecipes[r.id]?.favTag === "favorite";
+  const isLiked = normalizeChoiceTag(state.savedRecipes[r.id]?.favTag) === "like";
   const totalMins = (Number(r.prepTime) || 0) + (Number(r.cookTime) || 0);
   return `
     <article class="recipe-card">
@@ -2686,7 +2705,7 @@ function renderRecipeCardHtml(r) {
           ${r.videoUrl ? `<span class="badge badge-blue">${t("videoBadge")}</span>` : ""}
         </div>
       </div>
-     <div class="recipe-body">
+      <div class="recipe-body">
         <h3 class="recipe-title" data-open-rec="${esc(r.id)}">${esc(r.title)}</h3>
         ${getEnglishSubtitle(r) ? `<div class="recipe-en-sub" dir="ltr">${esc(getEnglishSubtitle(r))}</div>` : ""}
         ${r.description ? `<p class="recipe-desc">${esc(r.description)}</p>` : ""}
@@ -2697,7 +2716,7 @@ function renderRecipeCardHtml(r) {
         </div>
         <div class="recipe-card-actions">
           <button class="btn btn-xs btn-primary" data-open-rec="${esc(r.id)}">${t("openRecipe")}</button>
-          <button class="btn btn-xs ${isFav ? 'btn-danger' : 'btn-glass'}" data-quick-fav="${esc(r.id)}" style="flex:0 0 auto;">${isFav ? '❤️' : '🤍'}</button>
+          <button class="btn btn-xs ${isLiked ? 'btn-success' : 'btn-glass'}" data-quick-like="${esc(r.id)}" title="${t("tagLike")}" style="flex:0 0 auto;">${isLiked ? '💚' : '🤍'}</button>
         </div>
       </div>
     </article>
@@ -2709,18 +2728,20 @@ function bindCardButtons(container, list) {
   container.querySelectorAll("[data-open-rec]").forEach(el => {
     el.onclick = () => { const r = map.get(el.dataset.openRec); if (r) openRecipeModal(r); };
   });
-  container.querySelectorAll("[data-quick-fav]").forEach(btn => {
+  container.querySelectorAll("[data-quick-like]").forEach(btn => {
     btn.onclick = async () => {
-      const raw = map.get(btn.dataset.quickFav);
+      const raw = map.get(btn.dataset.quickLike);
       if (!raw) return;
-      if (state.savedRecipes[raw.id]?.favTag === "favorite") {
-        state.savedRecipes[raw.id].favTag = "saved";
-        await saveRecipeToLibrary(state.savedRecipes[raw.id]);
-        showToast("הוסר מהמועדפים");
+      const isHe = state.settings.lang !== "en";
+      const existing = state.savedRecipes[raw.id];
+      if (normalizeChoiceTag(existing?.favTag) === "like") {
+        existing.favTag = "saved";
+        await saveRecipeToLibrary(existing);
+        showToast(isHe ? "הוסר מ'אהבתי'" : "Removed from Liked");
       } else {
         const full = await ensureFullRecipeLoaded(raw);
-        await saveRecipeToLibrary({ ...full, favTag: "favorite" });
-        showToast("❤️ נשמר במועדפים!");
+        await saveRecipeToLibrary({ ...full, isFavorite: Boolean(existing?.isFavorite), favTag: "like" });
+        showToast(isHe ? "💚 נשמר ב'אהבתי'!" : "💚 Saved to Liked!");
       }
       renderDiscoverGrid(); renderFavoritesGrid();
     };
@@ -2739,13 +2760,14 @@ function renderDiscoverGrid() {
 }
 
 function normalizeChoiceTag(tag) {
-  return tag === "want" ? "favorite" : (tag || "saved");
+  if (tag === "favorite" || tag === "want") return "like";
+  return tag || "saved";
 }
 
 function getChoiceBadgeMeta(tag, isHe) {
   const clean = normalizeChoiceTag(tag);
   const map = {
-    favorite: { cls: "badge-fav", label: isHe ? "❤️ מועדפים" : "❤️ Favorites" },
+    like: { cls: "badge-fav", label: isHe ? "💚 אהבתי" : "💚 Liked" },
     cooked: { cls: "badge-cooked", label: isHe ? "👨‍🍳 הכנתי" : "👨‍🍳 Cooked" },
     nope: { cls: "badge-nope", label: isHe ? "❌ לא בשבילי" : "❌ Nope" },
     hide: { cls: "badge-hide", label: isHe ? "🚫 מוסתר" : "🚫 Hidden" }
@@ -2758,10 +2780,11 @@ function renderFavoritesGrid() {
   const all = Object.values(state.savedRecipes);
   const isMineRec = (r) => Boolean(r.isMine || r.source === "mine" || r.source === "ai");
 
-  const counts = { allChoices: all.length, favorite: 0, cooked: 0, mine: 0, nope: 0, hide: 0 };
+  const counts = { allChoices: all.length, starred: 0, like: 0, cooked: 0, mine: 0, nope: 0, hide: 0 };
   all.forEach(r => {
     const tag = normalizeChoiceTag(r.favTag);
-    if (tag === "favorite") counts.favorite++;
+    if (r.isFavorite) counts.starred++;
+    if (tag === "like") counts.like++;
     if (tag === "cooked") counts.cooked++;
     if (tag === "nope") counts.nope++;
     if (tag === "hide") counts.hide++;
@@ -2772,8 +2795,9 @@ function renderFavoritesGrid() {
   const statsHost = document.getElementById("choicesStatsPills");
   if (statsHost) {
     statsHost.innerHTML = `
-      <span class="badge badge-gold">📋 ${isHe ? "הכל" : "Total"}: ${counts.allChoices}</span>
-      <span class="badge badge-fav">❤️ ${counts.favorite}</span>
+      <span class="badge">📋 ${isHe ? "הכל" : "Total"}: ${counts.allChoices}</span>
+      <span class="badge badge-gold">⭐ ${counts.starred}</span>
+      <span class="badge badge-fav">💚 ${counts.like}</span>
       <span class="badge badge-cooked">👨‍🍳 ${counts.cooked}</span>
       <span class="badge">📝 ${counts.mine}</span>
       <span class="badge badge-nope">❌ ${counts.nope}</span>
@@ -2786,8 +2810,9 @@ function renderFavoritesGrid() {
 
   let filtered = all.filter(r => {
     const tag = normalizeChoiceTag(r.favTag);
+    if (state.activeFavCat === "starred" && !r.isFavorite) return false;
     if (state.activeFavCat === "mine" && !isMineRec(r)) return false;
-    if (["favorite", "cooked", "nope", "hide"].includes(state.activeFavCat) && tag !== state.activeFavCat) return false;
+    if (["like", "cooked", "nope", "hide"].includes(state.activeFavCat) && tag !== state.activeFavCat) return false;
     if (!q) return true;
     return (r.title + " " + (r.originalTitle || "") + " " + (r.description || "") + " " + (r.area || "") + " " + (r.ingredients || []).map(i => i.name).join(" ")).toLowerCase().includes(q);
   });
@@ -2809,8 +2834,11 @@ function renderFavoritesGrid() {
       <div class="recipe-img-wrap" data-open-rec="${esc(r.id)}">
         <img src="${esc(r.image || './icon.png')}" alt="${esc(r.title)}" loading="lazy" />
         <div class="recipe-badges-top">
-          <span class="badge ${statusBadge.cls}">${statusBadge.label}</span>
-          ${r.userRating ? `<span class="badge badge-gold">⭐ ${r.userRating}/10</span>` : `<span class="badge">${esc(catLabel(r.category))}</span>`}
+          <div style="display:flex;gap:4px;flex-wrap:wrap;">
+            ${r.isFavorite ? `<span class="badge badge-gold">⭐ ${isHe ? "מועדף" : "Fav"}</span>` : ""}
+            <span class="badge ${statusBadge.cls}">${statusBadge.label}</span>
+          </div>
+          ${r.userRating ? `<span class="badge badge-gold">★ ${r.userRating}/10</span>` : `<span class="badge">${esc(catLabel(r.category))}</span>`}
         </div>
       </div>
       <div class="recipe-body">
@@ -2824,7 +2852,7 @@ function renderFavoritesGrid() {
         </div>
         <div class="recipe-card-actions">
           <select class="input-glass" style="padding:4px 6px;font-size:0.75rem;flex:1;" data-move-tag="${esc(r.id)}">
-            <option value="favorite" ${tag === "favorite" ? "selected" : ""}>❤️ ${isHe ? "מועדפים" : "Favorites"}</option>
+            <option value="like" ${tag === "like" ? "selected" : ""}>💚 ${isHe ? "אהבתי" : "Liked"}</option>
             <option value="cooked" ${tag === "cooked" ? "selected" : ""}>👨‍🍳 ${isHe ? "הכנתי" : "Cooked"}</option>
             <option value="nope" ${tag === "nope" ? "selected" : ""}>❌ ${isHe ? "לא בשבילי" : "Nope"}</option>
             <option value="hide" ${tag === "hide" ? "selected" : ""}>🚫 ${isHe ? "מוסתר" : "Hidden"}</option>
@@ -3224,7 +3252,7 @@ function bindEvents() {
     if (["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)) return;
     if (state.activeView !== "swipe") return;
     if (!document.getElementById("recipeModalOverlay").classList.contains("hidden")) return;
-    if (e.key === "ArrowRight") commitRecipeSwipe("favorite");
+    if (e.key === "ArrowRight") commitRecipeSwipe("like");
     else if (e.key === "ArrowLeft") commitRecipeSwipe("nope");
     else if (e.key === "ArrowUp") { e.preventDefault(); commitRecipeSwipe("cooked"); }
     else if (e.key === "ArrowDown") { e.preventDefault(); commitRecipeSwipe("hide"); }
@@ -3306,7 +3334,9 @@ function bindEvents() {
     const id = document.getElementById("edRecipeId").value || `mine_${Date.now()}`;
     const existing = state.savedRecipes[id];
     const rec = {
-      id, source: existing?.source || "mine", favTag: existing?.favTag || "favorite",
+      id, source: existing?.source || "mine", isMine: true,
+      isFavorite: Boolean(existing?.isFavorite),
+      favTag: existing?.favTag || "like",
       title: document.getElementById("edTitle").value.trim(),
       category: document.getElementById("edCategory").value,
       description: document.getElementById("edDesc").value.trim(),
@@ -3591,11 +3621,12 @@ function bindEvents() {
     const isHe = state.settings.lang !== "en";
     const all = Object.values(state.savedRecipes);
     const groups = [
-      { key: "favorite", title: isHe ? "❤️ מועדפים" : "❤️ FAVORITES" },
-      { key: "cooked", title: isHe ? "👨‍🍳 הכנתי" : "👨‍🍳 COOKED" },
-      { key: "saved", title: isHe ? "📚 שמורים נוספים" : "📚 OTHER SAVED" },
-      { key: "nope", title: isHe ? "❌ לא בשבילי" : "❌ NOPE" },
-      { key: "hide", title: isHe ? "🚫 מוסתרים" : "🚫 HIDDEN" }
+      { key: "starred", title: isHe ? "⭐ מועדפים" : "⭐ FAVORITES", match: (r) => Boolean(r.isFavorite) },
+      { key: "like", title: isHe ? "💚 אהבתי" : "💚 LIKED", match: (r) => normalizeChoiceTag(r.favTag) === "like" },
+      { key: "cooked", title: isHe ? "👨‍🍳 הכנתי" : "👨‍🍳 COOKED", match: (r) => normalizeChoiceTag(r.favTag) === "cooked" },
+      { key: "saved", title: isHe ? "📚 שמורים נוספים" : "📚 OTHER SAVED", match: (r) => normalizeChoiceTag(r.favTag) === "saved" && !r.isFavorite },
+      { key: "nope", title: isHe ? "❌ לא בשבילי" : "❌ NOPE", match: (r) => normalizeChoiceTag(r.favTag) === "nope" },
+      { key: "hide", title: isHe ? "🚫 מוסתרים" : "🚫 HIDDEN", match: (r) => normalizeChoiceTag(r.favTag) === "hide" }
     ];
 
     const out = [
@@ -3609,7 +3640,7 @@ function bindEvents() {
     ];
 
     groups.forEach(g => {
-      const items = all.filter(r => normalizeChoiceTag(r.favTag) === g.key);
+      const items = all.filter(g.match);
       if (!items.length) return;
       out.push("============================================================");
       out.push(`${g.title} (${items.length})`);
