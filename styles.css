@@ -569,6 +569,22 @@ body.is-swipe-view .main-container {
 .fab-hide:hover { background: rgba(168,85,247,0.18); transform: translateY(-2px); }
 .swipe-hints { text-align: center; font-size: 0.73rem; color: var(--text-muted); margin-top: 4px; }
 
+/* Choices & Cookbook Toolbar + Status Badges */
+.choices-toolbar {
+  display: flex; flex-wrap: wrap; gap: 8px; flex: 1; max-width: 480px;
+}
+.choices-toolbar input { flex: 1.5; min-width: 190px; }
+.choices-toolbar select { flex: 1; min-width: 150px; }
+.choices-summary-bar {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 12px 14px; border-radius: 16px; margin-bottom: 14px;
+  border-color: var(--border-gold);
+}
+.badge-nope { background: rgba(244,63,94,0.24); border-color: #f43f5e; color: #fda4af; }
+.badge-hide { background: rgba(168,85,247,0.24); border-color: #a855f7; color: #e9d5ff; }
+.badge-cooked { background: rgba(6,182,212,0.24); border-color: #06b6d4; color: #a5f3fc; }
+.badge-fav { background: rgba(16,185,129,0.24); border-color: #10b981; color: #6ee7b7; }
+
 /* Personal Rating 1-10 Bar */
 .user-rating-box {
   padding: 12px 14px; border-radius: 16px;
