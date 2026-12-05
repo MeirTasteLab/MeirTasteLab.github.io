@@ -609,6 +609,14 @@ body.is-swipe-view .main-container {
 .badge-cooked { background: rgba(6,182,212,0.24); border-color: #06b6d4; color: #a5f3fc; }
 .badge-fav { background: rgba(16,185,129,0.24); border-color: #10b981; color: #6ee7b7; }
 
+.modal-choice-bar {
+  display: flex; flex-wrap: wrap; gap: 7px;
+  padding: 10px 12px; border-radius: 14px;
+  background: rgba(255,255,255,0.04); border: 1px solid var(--border);
+}
+.btn-cooked-active { background: linear-gradient(135deg, #06b6d4, #0891b2); color: #041d24; font-weight: 800; }
+.btn-hide-active { background: linear-gradient(135deg, #a855f7, #7e22ce); color: #fff; font-weight: 800; }
+
 /* Personal Rating 1-10 Bar */
 .user-rating-box {
   padding: 12px 14px; border-radius: 16px;
