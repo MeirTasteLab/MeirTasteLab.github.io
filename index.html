@@ -53,6 +53,9 @@
   </header>
 
  <main class="main-container">
+    <!-- Active Kosher & Allergy Filter Indicator (Global) -->
+    <div id="activeDietaryBanner" class="dietary-active-bar hidden"></div>
+
     <!-- TAB 0 (MAIN HOME): TINDER-STYLE INFINITE RECIPE SWIPE -->
     <section id="view-swipe" class="view active">
       <div class="swipe-controls-top">
@@ -377,7 +380,7 @@
           </div>
         </div>
 
-        <div class="glass panel-box">
+       <div class="glass panel-box">
           <h3 id="accLangHeading">🌐 שפת האתר ותרגום מתכונים חכם</h3>
           <p id="accLangDesc" class="muted-text">מתרגם אוטומטית את כל הממשק, הרכיבים, יחידות המידה ושלבי ההכנה לשפה שבחרת (מסונכרן לענן).</p>
           <select id="settingLang" class="input-glass">
@@ -387,6 +390,54 @@
           <label class="check-item" style="cursor:pointer;">
             <input id="settingAiTranslate" type="checkbox" checked />
             <span id="accAiTransLabel" class="item-txt">✨ תרגום קולינרי מקצועי עם AI (כשמוזן מפתח AI — מדויק בהרבה מתרגום מילולי)</span>
+          </label>
+        </div>
+
+        <div class="glass panel-box full-span" id="dietarySettingsCard">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+            <h3 id="accDietaryHeading">✡️ כשרות, אלרגיות ורגישויות (חל על כל האתר)</h3>
+            <div class="btn-row" style="gap:6px;">
+              <span id="dietarySummaryBadge" class="badge">ללא סינון פעיל</span>
+              <button type="button" id="btnResetDietary" class="btn btn-xs btn-glass hidden">↩️ נקה סינון</button>
+            </div>
+          </div>
+          <p id="accDietaryDesc" class="muted-text">סינון גלובלי שמסונכרן לענן וחל אוטומטית על ההחלקות, המאגר העולמי, "תפתיע אותי", שף AI, תחליפי רכיבים והבחירות שלי.</p>
+
+          <div class="form-row">
+            <div>
+              <label id="lblKosherMode" class="muted-text" style="display:block;margin-bottom:5px;">✡️ רמת כשרות</label>
+              <select id="settingKosherMode" class="input-glass">
+                <option value="none">ללא הגבלת כשרות</option>
+                <option value="kosher">✡️ כשר (ללא לא-כשר וללא ערבוב בשר וחלב)</option>
+                <option value="kosher_parve">🌿 כשר פרווה (ללא בשר וללא חלב)</option>
+                <option value="kosher_dairy">🧀 כשר חלבי (ללא בשר וללא לא-כשר)</option>
+                <option value="kosher_meat">🥩 כשר בשרי (ללא חלב וללא לא-כשר)</option>
+              </select>
+            </div>
+            <div>
+              <label id="lblCustomExclusions" class="muted-text" style="display:block;margin-bottom:5px;">🚫 רכיבים נוספים להחרגה (מופרדים בפסיק)</label>
+              <input id="settingCustomExclusions" type="text" class="input-glass" placeholder="למשל: כוסברה, פטריות, בצל, חריף..." />
+            </div>
+          </div>
+
+          <div>
+            <label id="lblAllergies" class="muted-text" style="display:block;margin-bottom:6px;">⚠️ אלרגיות ורגישויות (לחץ לסימון)</label>
+            <div id="settingAllergiesGrid" class="allergy-chips-grid">
+              <button type="button" class="allergy-chip" data-allergy="gluten">🌾 גלוטן</button>
+              <button type="button" class="allergy-chip" data-allergy="dairy">🥛 חלב / לקטוז</button>
+              <button type="button" class="allergy-chip" data-allergy="eggs">🥚 ביצים</button>
+              <button type="button" class="allergy-chip" data-allergy="peanuts">🥜 בוטנים</button>
+              <button type="button" class="allergy-chip" data-allergy="tree_nuts">🌰 אגוזים ושקדים</button>
+              <button type="button" class="allergy-chip" data-allergy="soy">🫘 סויה</button>
+              <button type="button" class="allergy-chip" data-allergy="sesame">🫓 שומשום / טחינה</button>
+              <button type="button" class="allergy-chip" data-allergy="fish">🐟 דגים</button>
+              <button type="button" class="allergy-chip" data-allergy="shellfish">🦐 פירות ים ורכיכות</button>
+            </div>
+          </div>
+
+          <label class="check-item" style="cursor:pointer;">
+            <input id="settingFilterSaved" type="checkbox" checked />
+            <span id="lblFilterSaved" class="item-txt">🛡️ החל את הסינון גם על "הבחירות והספר שלי" (מסתיר זמנית מתכונים חורגים בלי למחוק אותם)</span>
           </label>
         </div>
 
