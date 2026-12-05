@@ -644,6 +644,44 @@ body.is-swipe-view .main-container {
 .rate-pill:hover { border-color: var(--accent); background: rgba(245,158,11,0.2); }
 .rate-pill.active { background: var(--accent); color: #090d16; border-color: transparent; box-shadow: 0 0 12px rgba(245,158,11,0.5); }
 
+/* Global Kosher & Allergies Filter UI */
+.dietary-active-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+  padding: 7px 12px; margin-bottom: 10px; border-radius: 14px;
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.16), rgba(99, 102, 241, 0.14));
+  border: 1px solid rgba(16, 185, 129, 0.45);
+  font-size: 0.78rem; font-weight: 700; color: #d1fae5;
+}
+.allergy-chips-grid {
+  display: flex; flex-wrap: wrap; gap: 7px;
+}
+.allergy-chip {
+  padding: 7px 12px; border-radius: 999px;
+  border: 1px solid var(--border); background: rgba(15, 23, 42, 0.75);
+  color: var(--text); font-size: 0.82rem; font-weight: 700;
+  cursor: pointer; transition: 0.16s; font-family: inherit;
+}
+.allergy-chip:hover { border-color: rgba(244, 63, 94, 0.6); }
+.allergy-chip.active {
+  background: rgba(244, 63, 94, 0.24);
+  border-color: #fb7185;
+  color: #ffe4e6;
+  box-shadow: 0 0 12px rgba(244, 63, 94, 0.3);
+}
+.dietary-alert-box {
+  padding: 11px 14px; border-radius: 14px;
+  background: rgba(244, 63, 94, 0.16);
+  border: 1px solid rgba(244, 63, 94, 0.55);
+  color: #fecdd3; font-size: 0.86rem; font-weight: 700;
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+}
+.dietary-hidden-notice {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+  padding: 10px 14px; border-radius: 14px; margin-bottom: 12px;
+  background: rgba(245, 158, 11, 0.12); border: 1px solid var(--border-gold);
+  font-size: 0.82rem; color: #fde68a;
+}
+
 @media (max-width: 640px) {
   .top-header { padding: 8px 10px; gap: 6px; }
   .header-left { gap: 7px; }
