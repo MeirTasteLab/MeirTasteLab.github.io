@@ -432,7 +432,31 @@ body {
   background: rgba(15,23,42,0.96); border: 1px solid var(--border-gold);
   box-shadow: var(--shadow); font-size: 0.86rem; font-weight: 700;
   display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  touch-action: none; user-select: none; -webkit-user-select: none;
+  cursor: grab; will-change: transform, opacity;
 }
+.toast:active { cursor: grabbing; }
+
+/* English Original Name Subtitle (Shown Only in Hebrew Mode) */
+.recipe-en-sub {
+  font-family: "Outfit", system-ui, sans-serif;
+  font-size: 0.78rem; font-weight: 600; color: #94a3b8;
+  line-height: 1.25; margin-top: -3px; word-break: break-word;
+  text-align: start; opacity: 0.9;
+}
+.swipe-en-sub {
+  font-family: "Outfit", system-ui, sans-serif;
+  font-size: 0.86rem; font-weight: 700; color: #cbd5e1;
+  line-height: 1.25; margin-top: -3px; text-shadow: 0 2px 8px rgba(0,0,0,0.85);
+  word-break: break-word; text-align: start; opacity: 0.92;
+}
+.modal-en-sub {
+  font-family: "Outfit", system-ui, sans-serif;
+  font-size: 0.96rem; font-weight: 700; color: #94a3b8;
+  margin-top: 2px; cursor: pointer; display: inline-block;
+  transition: color 0.15s ease; word-break: break-word;
+}
+.modal-en-sub:hover { color: #fde68a; }
 
 /* Cooking Mode Fullscreen */
 .cooking-mode-box { max-width: 720px; padding: 24px; gap: 16px; }
