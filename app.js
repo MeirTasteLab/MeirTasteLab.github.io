@@ -156,7 +156,7 @@ const state = {
   shoppingList: loadLocal(KEYS.SHOPPING, []),
   discoverList: [...STARTER_RECIPES],
   activeDiscoverCat: "all",
-  activeFavCat: "all",
+  activeFavCat: "allChoices",
   activeView: "swipe",
   // Tinder-style Swipe Deck State
   deck: [],
@@ -238,9 +238,13 @@ const I18N = {
     editorH3: "📝 עריכת מתכון מסודר",
     saveRecipeBtn: "💾 שמור בספר המתכונים ובענן",
     cancelBtn: "ביטול",
-    favH2: "❤️ ספר המתכונים והמועדפים שלי",
-    favSub: "כל המתכונים ששמרת, אהבת, הכנת או העלית — מסונכרנים בענן.",
-    favSearchPh: "חפש בספר שלי...",
+    favH2: "📖 הבחירות והספר שלי",
+    favSub: "מרכז את כל הבחירות שלך (אהבתי, לא בשבילי, הכנתי, מוסתרים והמתכונים שלי) — מסונכרן לענן וזמין להורדה מלאה.",
+    favSearchPh: "חפש בבחירות, רכיבים או מתכונים...",
+    favSyncBtn: "☁️ סנכרן לענן",
+    favExportTxtBtn: "📄 הורד הכל (TXT מלא)",
+    favExportJsonBtn: "⬇️ גיבוי (JSON)",
+    downloadSingleTxtBtn: "📄 הורד מתכון (TXT)",
     shopH2: "🛒 רשימת קניות חכמה",
     shopSub: "מתעדכנת ישירות מהמתכונים לפי כמות המנות שבחרת — ומסונכרנת בענן.",
     shareShopBtn: "📤 העתק / שתף לוואטסאפ", clearBoughtBtn: "🧹 נקה שנקנו", clearAllShopBtn: "🗑️ רוקן הכל",
@@ -259,7 +263,7 @@ const I18N = {
     saveSettingsBtn: "💾 שמור וסנכרן לענן", testAiBtn: "🧪 בדוק חיבור AI",
     adminH3: "👑 ניהול ואישור משתמשים (אדמין בלבד)",
     adminPh: "אשר מראש כתובת Gmail...", adminAddBtn: "✅ הוסף ואשר",
-    navSwipe: "גלה", navDiscover: "מאגר", navAi: "שף AI", navUpload: "העלאה", navFav: "הספר שלי", navShop: "קניות", navAcc: "חשבון",
+    navSwipe: "גלה", navDiscover: "מאגר", navAi: "שף AI", navUpload: "העלאה", navFav: "הבחירות שלי", navShop: "קניות", navAcc: "חשבון",
     swipeUndo: "חזור", swipeLoader: "טוען מתכונים מותאמים לטעם שלך...",
     swipeHints: "ימינה: אהבתי • שמאלה: לא בשבילי • למעלה: הכנתי • למטה: הסתר • לחיצה: מתכון מלא",
     tapCardHint: "לחץ על הכרטיס למתכון המלא, כמויות, הכנות וסרטון ▲",
@@ -330,9 +334,13 @@ const I18N = {
     editorH3: "📝 Structured Recipe Editor",
     saveRecipeBtn: "💾 Save to Cookbook & Cloud",
     cancelBtn: "Cancel",
-    favH2: "❤️ My Cookbook & Favorites",
-    favSub: "All recipes you saved, favorited, cooked, or uploaded — synced to the cloud.",
-    favSearchPh: "Search my cookbook...",
+    favH2: "📖 My Choices & Cookbook",
+    favSub: "All your choices in one place (Liked, Nope, Cooked, Hidden & My Recipes) — cloud synced & ready for full download.",
+    favSearchPh: "Search choices, ingredients, or recipes...",
+    favSyncBtn: "☁️ Sync to Cloud",
+    favExportTxtBtn: "📄 Download All (Full TXT)",
+    favExportJsonBtn: "⬇️ Backup (JSON)",
+    downloadSingleTxtBtn: "📄 Download Recipe (TXT)",
     shopH2: "🛒 Smart Shopping List",
     shopSub: "Updated directly from recipes based on your chosen servings — synced to the cloud.",
     shareShopBtn: "📤 Copy / Share to WhatsApp", clearBoughtBtn: "🧹 Clear Bought", clearAllShopBtn: "🗑️ Clear All",
@@ -351,7 +359,7 @@ const I18N = {
     saveSettingsBtn: "💾 Save & Sync to Cloud", testAiBtn: "🧪 Test AI Connection",
     adminH3: "👑 User Management & Approval (Admin Only)",
     adminPh: "Pre-approve Gmail address...", adminAddBtn: "✅ Add & Approve",
-    navSwipe: "Swipe", navDiscover: "Catalog", navAi: "AI Chef", navUpload: "Upload", navFav: "Cookbook", navShop: "Shopping", navAcc: "Account",
+    navSwipe: "Swipe", navDiscover: "Catalog", navAi: "AI Chef", navUpload: "Upload", navFav: "My Choices", navShop: "Shopping", navAcc: "Account",
     swipeUndo: "Undo", swipeLoader: "Loading recipes matched to your taste...",
     swipeHints: "Right: LIKE • Left: NOPE • Up: COOKED • Down: HIDE • Tap: Full Recipe",
     tapCardHint: "Tap card for full recipe, scaler, prep & video ▲",
@@ -537,13 +545,23 @@ function applyLanguage() {
     if (swipePillLabels[p.dataset.swipeCat]) p.textContent = swipePillLabels[p.dataset.swipeCat];
   });
 
-  // Favorites
+  // My Choices & Cookbook
   setText("#view-favorites .section-header h2", t("favH2"));
   setText("#view-favorites .section-header p", t("favSub"));
   setPh("#favSearchInput", t("favSearchPh"));
+  setText("#btnFavSyncCloud", t("favSyncBtn"));
+  setText("#btnFavExportTxt", t("favExportTxtBtn"));
+  setText("#btnFavExportJson", t("favExportJsonBtn"));
+  const favSortOpts = document.querySelectorAll("#favSortSelect option");
+  if (favSortOpts[0]) favSortOpts[0].textContent = isHe ? "עודכן לאחרונה" : "Recently Updated";
+  if (favSortOpts[1]) favSortOpts[1].textContent = isHe ? "הדירוג שלי (גבוה קודם)" : "My Rating (Highest)";
+  if (favSortOpts[2]) favSortOpts[2].textContent = isHe ? "זמן הכנה (מהיר קודם)" : "Prep Time (Fastest)";
+  if (favSortOpts[3]) favSortOpts[3].textContent = isHe ? "לפי שם (א-ת)" : "Title (A–Z)";
+
   const favTabs = {
-    all: isHe ? "📚 הכל" : "📚 All",
-    favorite: isHe ? "❤️ מועדפים" : "❤️ Favorites",
+    allChoices: isHe ? "📋 כל הבחירות" : "📋 All Choices",
+    cookbook: isHe ? "📚 הספר הפעיל" : "📚 Active Cookbook",
+    favorite: isHe ? "❤️ אהבתי" : "❤️ Liked",
     want: isHe ? "📌 רוצה להכין" : "📌 Want to Cook",
     cooked: isHe ? "👨‍🍳 הכנתי" : "👨‍🍳 Cooked",
     mine: isHe ? "📝 המתכונים שלי" : "📝 My Recipes",
@@ -1858,6 +1876,7 @@ function renderRecipeModalContent() {
         <button id="btnTagWant" class="btn btn-sm ${saved?.favTag === 'want' ? 'btn-accent' : 'btn-glass'}">${t("tagWant")}</button>
         <button id="btnTagCooked" class="btn btn-sm ${saved?.favTag === 'cooked' ? 'btn-success' : 'btn-glass'}">${t("tagCooked")}</button>
         <button id="btnOpenCookingMode" class="btn btn-sm btn-primary">${t("cookModeBtn")}</button>
+        <button id="btnDownloadSingleTxt" class="btn btn-sm btn-glass">${t("downloadSingleTxtBtn")}</button>
         <button id="btnRetranslateAi" class="btn btn-sm btn-glass">${t("retranslateAiBtn")}</button>
         <button id="btnEditRecipeInForm" class="btn btn-sm btn-glass">${t("editRecipeBtn")}</button>
       </div>
@@ -2016,6 +2035,7 @@ function renderRecipeModalContent() {
   document.getElementById("btnTagWant").onclick = () => saveWithTag("want");
   document.getElementById("btnTagCooked").onclick = () => saveWithTag("cooked");
   document.getElementById("btnOpenCookingMode").onclick = () => openCookingMode(r);
+  document.getElementById("btnDownloadSingleTxt").onclick = () => exportSingleRecipeTxt(r, factor);
   document.getElementById("btnEditRecipeInForm").onclick = () => {
     closeModal("recipeModalOverlay");
     switchView("upload");
@@ -2295,12 +2315,23 @@ function renderDiscoverGrid() {
   bindCardButtons(grid, list);
 }
 
+function getChoiceBadgeMeta(tag, isHe) {
+  const map = {
+    favorite: { cls: "badge-fav", label: isHe ? "❤️ אהבתי" : "❤️ Liked" },
+    want: { cls: "badge-gold", label: isHe ? "📌 רוצה להכין" : "📌 Want" },
+    cooked: { cls: "badge-cooked", label: isHe ? "👨‍🍳 הכנתי" : "👨‍🍳 Cooked" },
+    nope: { cls: "badge-nope", label: isHe ? "❌ לא בשבילי" : "❌ Nope" },
+    hide: { cls: "badge-hide", label: isHe ? "🚫 מוסתר" : "🚫 Hidden" }
+  };
+  return map[tag] || { cls: "badge", label: isHe ? "📚 שמור" : "📚 Saved" };
+}
+
 function renderFavoritesGrid() {
   const isHe = state.settings.lang !== "en";
-  const all = Object.values(state.savedRecipes).sort((a, b) => String(b.updatedAt || "").localeCompare(String(a.updatedAt || "")));
-  const counts = { all: 0, favorite: 0, want: 0, cooked: 0, mine: 0, nope: 0, hide: 0 };
+  const all = Object.values(state.savedRecipes);
+  const counts = { allChoices: all.length, cookbook: 0, favorite: 0, want: 0, cooked: 0, mine: 0, nope: 0, hide: 0 };
   all.forEach(r => {
-    if (r.favTag !== "nope" && r.favTag !== "hide") counts.all++;
+    if (r.favTag !== "nope" && r.favTag !== "hide") counts.cookbook++;
     if (r.favTag === "favorite") counts.favorite++;
     if (r.favTag === "want") counts.want++;
     if (r.favTag === "cooked") counts.cooked++;
@@ -2310,44 +2341,80 @@ function renderFavoritesGrid() {
   });
   Object.entries(counts).forEach(([k, v]) => { const el = document.getElementById(`cnt-fav-${k}`); if (el) el.textContent = v; });
 
+  // סרגל סיכום הבחירות
+  const statsHost = document.getElementById("choicesStatsPills");
+  if (statsHost) {
+    statsHost.innerHTML = `
+      <span class="badge badge-gold">📋 ${isHe ? "סה״כ בחירות" : "Total"}: ${counts.allChoices}</span>
+      <span class="badge badge-fav">❤️ ${counts.favorite}</span>
+      <span class="badge badge-cooked">👨‍🍳 ${counts.cooked}</span>
+      <span class="badge badge-nope">❌ ${counts.nope}</span>
+      <span class="badge badge-hide">🚫 ${counts.hide}</span>
+    `;
+  }
+
   const q = (document.getElementById("favSearchInput")?.value || "").trim().toLowerCase();
-  const filtered = all.filter(r => {
-    if (state.activeFavCat === "all" && (r.favTag === "nope" || r.favTag === "hide")) return false;
+  const sortBy = document.getElementById("favSortSelect")?.value || "updated";
+
+  let filtered = all.filter(r => {
+    if (state.activeFavCat === "cookbook" && (r.favTag === "nope" || r.favTag === "hide")) return false;
     if (state.activeFavCat === "mine" && !(r.source === "mine" || r.source === "ai")) return false;
     if (["favorite", "want", "cooked", "nope", "hide"].includes(state.activeFavCat) && r.favTag !== state.activeFavCat) return false;
     if (!q) return true;
-    return (r.title + " " + (r.description || "") + " " + (r.ingredients || []).map(i => i.name).join(" ")).toLowerCase().includes(q);
+    return (r.title + " " + (r.description || "") + " " + (r.area || "") + " " + (r.ingredients || []).map(i => i.name).join(" ")).toLowerCase().includes(q);
+  });
+
+  filtered.sort((a, b) => {
+    if (sortBy === "rating") return (Number(b.userRating) || 0) - (Number(a.userRating) || 0);
+    if (sortBy === "fast") return ((Number(a.prepTime) || 15) + (Number(a.cookTime) || 25)) - ((Number(b.prepTime) || 15) + (Number(b.cookTime) || 25));
+    if (sortBy === "title") return (a.title || "").localeCompare(b.title || "", isHe ? "he" : "en");
+    return String(b.updatedAt || "").localeCompare(String(a.updatedAt || ""));
   });
 
   const grid = document.getElementById("favoritesGrid");
-  grid.innerHTML = filtered.length ? filtered.map(r => `
+  grid.innerHTML = filtered.length ? filtered.map(r => {
+    const statusBadge = getChoiceBadgeMeta(r.favTag, isHe);
+    const totalMins = (Number(r.prepTime) || 0) + (Number(r.cookTime) || 0);
+    return `
     <article class="recipe-card">
       <div class="recipe-img-wrap" data-open-rec="${esc(r.id)}">
         <img src="${esc(r.image || './icon.png')}" alt="${esc(r.title)}" loading="lazy" />
         <div class="recipe-badges-top">
-          <span class="badge badge-gold">${esc(catLabel(r.category))}</span>
-          ${r.userRating ? `<span class="badge badge-green">⭐ ${r.userRating}/10</span>` : ""}
+          <span class="badge ${statusBadge.cls}">${statusBadge.label}</span>
+          ${r.userRating ? `<span class="badge badge-gold">⭐ ${r.userRating}/10</span>` : `<span class="badge">${esc(catLabel(r.category))}</span>`}
         </div>
       </div>
       <div class="recipe-body">
         <h3 class="recipe-title" data-open-rec="${esc(r.id)}">${esc(r.title)}</h3>
         ${r.description ? `<p class="recipe-desc">${esc(r.description)}</p>` : ""}
+        <div class="recipe-meta-row">
+          ${totalMins ? `<span>⏱️ ${totalMins} ${t("mins")}</span>` : ""}
+          <span>🍽️ ${r.servings || 4} ${t("servingsLbl")}</span>
+          ${(r.ingredients || []).length ? `<span>🧺 ${r.ingredients.length}</span>` : ""}
+        </div>
         <div class="recipe-card-actions">
           <select class="input-glass" style="padding:4px 6px;font-size:0.75rem;flex:1;" data-move-tag="${esc(r.id)}">
-            <option value="favorite" ${r.favTag === "favorite" ? "selected" : ""}>❤️ ${isHe ? "מועדפים" : "Favorite"}</option>
+            <option value="favorite" ${r.favTag === "favorite" ? "selected" : ""}>❤️ ${isHe ? "אהבתי" : "Liked"}</option>
             <option value="want" ${r.favTag === "want" ? "selected" : ""}>📌 ${isHe ? "רוצה להכין" : "Want"}</option>
             <option value="cooked" ${r.favTag === "cooked" ? "selected" : ""}>👨‍🍳 ${isHe ? "הכנתי" : "Cooked"}</option>
             <option value="nope" ${r.favTag === "nope" ? "selected" : ""}>❌ ${isHe ? "לא בשבילי" : "Nope"}</option>
             <option value="hide" ${r.favTag === "hide" ? "selected" : ""}>🚫 ${isHe ? "מוסתר" : "Hidden"}</option>
           </select>
+          <button class="btn btn-xs btn-glass" data-dl-rec="${esc(r.id)}" title="${t("downloadSingleTxtBtn")}" style="flex:0 0 auto;">📄</button>
           <button class="btn btn-xs btn-primary" data-open-rec="${esc(r.id)}" style="flex:0 0 auto;">${t("openShort")}</button>
           <button class="btn btn-xs btn-danger" data-del-rec="${esc(r.id)}" style="flex:0 0 auto;">🗑️</button>
         </div>
       </div>
-    </article>
-  `).join("") : `<div class="muted-text" style="padding:20px;">${t("emptyFav")}</div>`;
+    </article>`;
+  }).join("") : `<div class="muted-text" style="padding:20px;">${t("emptyFav")}</div>`;
 
   bindCardButtons(grid, filtered);
+  grid.querySelectorAll("[data-dl-rec]").forEach(btn => {
+    btn.onclick = () => {
+      const rec = state.savedRecipes[btn.dataset.dlRec];
+      if (rec) exportSingleRecipeTxt(rec, 1);
+    };
+  });
   grid.querySelectorAll("[data-move-tag]").forEach(sel => {
     sel.onchange = async () => {
       const rec = state.savedRecipes[sel.dataset.moveTag];
@@ -2355,7 +2422,7 @@ function renderFavoritesGrid() {
       rec.favTag = sel.value;
       await saveRecipeToLibrary(rec);
       renderFavoritesGrid();
-      showToast(isHe ? "✅ הקטגוריה עודכנה" : "✅ Category updated");
+      showToast(isHe ? "✅ הבחירה עודכנה וסונכרנה לענן" : "✅ Choice updated & synced");
     };
   });
   grid.querySelectorAll("[data-del-rec]").forEach(btn => {
@@ -2547,8 +2614,30 @@ function startCloudListeners(uid) {
     }
   });
 
+  let initialRecipesPulled = false;
   state.unsubRecipes = onSnapshot(collection(state.db, "users", uid, "recipes"), (snap) => {
-    snap.docs.forEach(d => { state.savedRecipes[d.id] = d.data(); });
+    const cloudIds = new Set();
+    snap.docs.forEach(d => {
+      cloudIds.add(d.id);
+      const remote = d.data();
+      const local = state.savedRecipes[d.id];
+      if (!local || String(remote.updatedAt || "") >= String(local.updatedAt || "")) {
+        state.savedRecipes[d.id] = remote;
+      }
+    });
+    if (initialRecipesPulled) {
+      snap.docChanges().forEach(ch => {
+        if (ch.type === "removed") delete state.savedRecipes[ch.doc.id];
+      });
+    } else {
+      initialRecipesPulled = true;
+      // דוחף אוטומטית לענן בחירות שנוצרו מקומית לפני ההתחברות
+      Object.values(state.savedRecipes).forEach(rec => {
+        if (rec?.id && !cloudIds.has(rec.id)) {
+          setDoc(doc(state.db, "users", uid, "recipes", rec.id), JSON.parse(JSON.stringify(rec)), { merge: true }).catch(() => {});
+        }
+      });
+    }
     saveLocal(KEYS.SAVED, state.savedRecipes);
     renderFavoritesGrid();
   });
@@ -2804,6 +2893,7 @@ function bindEvents() {
     renderFavoritesGrid();
   });
   document.getElementById("favSearchInput").oninput = renderFavoritesGrid;
+  document.getElementById("favSortSelect")?.addEventListener("change", renderFavoritesGrid);
 
   // Shopping List
   document.getElementById("addShoppingForm").onsubmit = (e) => {
@@ -2947,38 +3037,160 @@ function bindEvents() {
     if (em && state.db) { await setDoc(doc(state.db, "allowedUsers", em), { email: em, status: "approved", updatedAt: new Date().toISOString() }, { merge: true }); inp.value = ""; showToast(`✅ ${em} אושר!`); }
   };
 
-  // Backup JSON + TXT (Full including API keys)
-  document.getElementById("btnExportJson").onclick = () => {
-    const payload = { app: "Meir Chef's Cut", exportedAt: new Date().toISOString(), savedRecipes: state.savedRecipes, shoppingList: state.shoppingList, settings: state.settings };
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" }));
-    a.download = `Meir_Chefs_Cut_Backup_${new Date().toISOString().slice(0,10)}.json`;
-    a.click();
-    showToast("✅ גיבוי JSON מלא ירד למכשיר!");
+  // Full Sync + Full Export (JSON & Complete Categorized TXT with Every Recipe Part)
+  const formatSingleRecipeText = (r, factor = 1) => {
+    const isHe = state.settings.lang !== "en";
+    const effServ = formatCulinaryNumber((Number(r.servings) || 4) * factor);
+    const ings = (r.ingredients || []).map(i => {
+      const sc = smartScaleIngredient(i, factor);
+      return `  • ${sc.displayQty ? sc.displayQty + " " : ""}${sc.name}`;
+    });
+    const prep = (r.prepAhead || []).map((p, idx) => `  ${idx + 1}. ${p}`);
+    const steps = (r.steps || []).map((s, idx) =>
+      `  ${idx + 1}. ${s.text}${s.videoUrl ? `\n     🎥 ${isHe ? "סרטון לשלב" : "Step video"}: ${s.videoUrl}` : ""}`
+    );
+
+    const lines = [
+      `🍽️ ${r.title || "מתכון"}`,
+      `${isHe ? "קטגוריה" : "Category"}: ${catLabel(r.category)}${r.area ? ` | ${isHe ? "מטבח" : "Cuisine"}: ${areaLabel(r.area)}` : ""} | ${isHe ? "מנות" : "Servings"}: ${effServ}`,
+      `${isHe ? "זמנים" : "Time"}: ${t("prep")} ${r.prepTime || 15} ${t("mins")} + ${t("cook")} ${r.cookTime || 25} ${t("mins")}${r.calories ? ` | ~${r.calories} ${t("kcalPerServing")}` : ""}`
+    ];
+    if (r.userRating) lines.push(`⭐ ${isHe ? "הדירוג האישי שלי" : "My Rating"}: ${r.userRating}/10`);
+    if (r.description) lines.push(`${isHe ? "תיאור" : "Description"}: ${r.description}`);
+    if (r.videoUrl) lines.push(`🎥 ${isHe ? "סרטון הדרכה ראשי" : "Main Video"}: ${r.videoUrl}`);
+    if (prep.length) lines.push(`\n🔪 ${isHe ? "הכנות מראש" : "Prep Ahead"}:\n${prep.join("\n")}`);
+    if (ings.length) lines.push(`\n🧺 ${isHe ? "רכיבים" : "Ingredients"}:\n${ings.join("\n")}`);
+    if (steps.length) lines.push(`\n👨‍🍳 ${isHe ? "אופן ההכנה" : "Instructions"}:\n${steps.join("\n")}`);
+    if (r.tips) lines.push(`\n💡 ${isHe ? "טיפ של שף" : "Chef Tip"}: ${r.tips}`);
+    return lines.join("\n");
   };
-  document.getElementById("btnExportTxt").onclick = () => {
-    const txt = Object.values(state.savedRecipes).map(r =>
-      `=== ${r.title} (${r.servings} מנות) ===\nרכיבים:\n${(r.ingredients||[]).map(i=>`- ${i.amount||""} ${i.unit||""} ${i.name}`).join("\n")}\n\nשלבים:\n${(r.steps||[]).map((s,i)=>`${i+1}. ${s.text}`).join("\n")}\n`
-    ).join("\n----------------------------------\n") + `\n\n[MCC_FULL_BACKUP_JSON]:${JSON.stringify({ savedRecipes: state.savedRecipes, shoppingList: state.shoppingList, settings: state.settings })}`;
+
+  window.exportSingleRecipeTxt = (r, factor = 1) => {
+    const txt = `==================================================\nMEIR CHEF'S CUT — FULL RECIPE\n==================================================\n\n${formatSingleRecipeText(r, factor)}\n`;
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob(["\uFEFF" + txt], { type: "text/plain;charset=utf-8" }));
-    a.download = `Meir_Chefs_Cut_Backup_${new Date().toISOString().slice(0,10)}.txt`;
+    a.download = `${(r.title || "recipe").replace(/[^\w\u0590-\u05FF-]+/g, "_")}.txt`;
     a.click();
-    showToast("✅ קובץ טקסט (כולל הגדרות ומפתחות) ירד!");
+    showToast(state.settings.lang === "en" ? "📄 Full recipe downloaded!" : "📄 המתכון המלא ירד למכשיר!");
   };
+
+  const syncAllChoicesToCloud = async () => {
+    if (!state.user || !state.isApproved || !state.db) {
+      return showToast(state.settings.lang === "en" ? "Sign in with Google first to sync to cloud" : "התחבר עם Google כדי לסנכרן לענן");
+    }
+    setBusy(true);
+    try {
+      const allRecs = Object.values(state.savedRecipes);
+      await Promise.all(allRecs.map(rec =>
+        setDoc(doc(state.db, "users", state.user.uid, "recipes", rec.id), JSON.parse(JSON.stringify(rec)), { merge: true })
+      ));
+      await saveUserProfileToCloud(true);
+      showToast(state.settings.lang === "en"
+        ? `☁️ Synced all ${allRecs.length} choices, settings & keys to cloud!`
+        : `☁️ סונכרנו לענן כל ${allRecs.length} הבחירות, המתכונים, ההגדרות והמפתחות!`);
+    } catch (err) {
+      showToast(`❌ ${err.message}`);
+    } finally { setBusy(false); }
+  };
+
+  const exportFullJsonFile = () => {
+    const payload = {
+      app: "Meir Chef's Cut",
+      schema: 2,
+      exportedAt: new Date().toISOString(),
+      savedRecipes: state.savedRecipes,
+      shoppingList: state.shoppingList,
+      seenIds: Array.from(state.seenIds),
+      settings: state.settings
+    };
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: "application/json;charset=utf-8" }));
+    a.download = `Meir_Chefs_Cut_Full_Backup_${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    showToast(state.settings.lang === "en" ? "✅ Full JSON backup downloaded!" : "✅ גיבוי JSON מלא (כל הבחירות, המתכונים והמפתחות) ירד!");
+  };
+
+  const exportFullTxtFile = () => {
+    const isHe = state.settings.lang !== "en";
+    const all = Object.values(state.savedRecipes);
+    const groups = [
+      { key: "favorite", title: isHe ? "❤️ אהבתי (מועדפים)" : "❤️ LIKED (FAVORITES)" },
+      { key: "want", title: isHe ? "📌 רוצה להכין" : "📌 WANT TO COOK" },
+      { key: "cooked", title: isHe ? "👨‍🍳 הכנתי ואהבתי" : "👨‍🍳 COOKED" },
+      { key: "saved", title: isHe ? "📚 מתכונים שמורים נוספים" : "📚 OTHER SAVED RECIPES" },
+      { key: "nope", title: isHe ? "❌ לא בשבילי" : "❌ NOPE" },
+      { key: "hide", title: isHe ? "🚫 מוסתרים" : "🚫 HIDDEN" }
+    ];
+
+    const out = [
+      "============================================================",
+      "🍳 MEIR CHEF'S CUT — FULL CHOICES & RECIPES EXPORT",
+      "============================================================",
+      `${isHe ? "תאריך ייצוא" : "Exported"}: ${new Date().toLocaleString(isHe ? "he-IL" : "en-US")}`,
+      `${isHe ? "חשבון" : "Account"}: ${state.user?.email || (isHe ? "מקומי" : "Local")}`,
+      `${isHe ? "סה״כ בחירות ומתכונים" : "Total Choices & Recipes"}: ${all.length}`,
+      ""
+    ];
+
+    groups.forEach(g => {
+      const items = all.filter(r => (r.favTag || "saved") === g.key);
+      if (!items.length) return;
+      out.push("============================================================");
+      out.push(`${g.title} (${items.length})`);
+      out.push("============================================================\n");
+      items.forEach((r, idx) => {
+        out.push(`--- [${idx + 1}] ------------------------------------------------`);
+        out.push(formatSingleRecipeText(r, 1));
+        out.push("");
+      });
+    });
+
+    if (state.shoppingList.length) {
+      out.push("============================================================");
+      out.push(`🛒 ${isHe ? "רשימת קניות" : "SHOPPING LIST"} (${state.shoppingList.length})`);
+      out.push("============================================================");
+      state.shoppingList.forEach(i => out.push(`- [${i.done ? "V" : " "}] ${i.text}${i.fromRecipe ? ` (${i.fromRecipe})` : ""}`));
+      out.push("");
+    }
+
+    const fullPayload = {
+      savedRecipes: state.savedRecipes,
+      shoppingList: state.shoppingList,
+      seenIds: Array.from(state.seenIds),
+      settings: state.settings
+    };
+    out.push("============================================================");
+    out.push(`[MCC_FULL_BACKUP_JSON]:${JSON.stringify(fullPayload)}`);
+
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob(["\uFEFF" + out.join("\r\n")], { type: "text/plain;charset=utf-8" }));
+    a.download = `Meir_Chefs_Cut_All_Choices_${new Date().toISOString().slice(0, 10)}.txt`;
+    a.click();
+    showToast(isHe ? "✅ קובץ TXT מלא (כל הבחירות + כל חלקי המתכונים + גיבוי) ירד!" : "✅ Full TXT file (all choices & complete recipes) downloaded!");
+  };
+
+  document.getElementById("btnExportJson").onclick = exportFullJsonFile;
+  document.getElementById("btnExportTxt").onclick = exportFullTxtFile;
+  document.getElementById("btnFavExportJson")?.addEventListener("click", exportFullJsonFile);
+  document.getElementById("btnFavExportTxt")?.addEventListener("click", exportFullTxtFile);
+  document.getElementById("btnFavSyncCloud")?.addEventListener("click", syncAllChoicesToCloud);
+  document.getElementById("btnForceSync").onclick = syncAllChoicesToCloud;
+
   document.getElementById("inputImportBackup").onchange = async (e) => {
     const f = e.target.files?.[0]; if (!f) return;
     try {
       const raw = (await f.text()).replace(/^\uFEFF/, "").trim();
       const match = raw.match(/\[MCC_FULL_BACKUP_JSON\]:(\{[\s\S]*\})$/);
       const parsed = match ? JSON.parse(match[1]) : JSON.parse(raw);
-      if (parsed.settings) { state.settings = { ...state.settings, ...parsed.settings }; saveLocal(KEYS.SETTINGS, state.settings); populateSettingsUI(); }
+      if (parsed.settings) { state.settings = { ...state.settings, ...parsed.settings }; saveLocal(KEYS.SETTINGS, state.settings); populateSettingsUI(); applyLanguage(); }
       if (Array.isArray(parsed.shoppingList)) { state.shoppingList = parsed.shoppingList; saveShoppingAndSync(); }
+      if (Array.isArray(parsed.seenIds)) { parsed.seenIds.forEach(id => state.seenIds.add(id)); saveLocal(KEYS.SWIPE_MEM, Array.from(state.seenIds)); }
       if (parsed.savedRecipes) {
         for (const rec of Object.values(parsed.savedRecipes)) await saveRecipeToLibrary(rec);
       }
-      await saveUserProfileToCloud();
-      showToast("✅ הגיבוי (מתכונים, קניות, הגדרות ומפתחות) שוחזר בהצלחה!");
+      await saveUserProfileToCloud(true);
+      renderFavoritesGrid();
+      showToast(state.settings.lang === "en" ? "✅ Full backup restored & synced!" : "✅ הגיבוי (כל הבחירות, המתכונים, הקניות והמפתחות) שוחזר וסונכרן!");
     } catch { showToast("❌ שגיאה בקריאת קובץ הגיבוי"); }
     e.target.value = "";
   };
