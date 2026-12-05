@@ -53,9 +53,54 @@
     </div>
   </header>
 
-  <main class="main-container">
+ <main class="main-container">
+    <!-- TAB 0 (MAIN HOME): TINDER-STYLE INFINITE RECIPE SWIPE -->
+    <section id="view-swipe" class="view active">
+      <div class="swipe-controls-top">
+        <div class="swipe-filter-pills" id="swipeCategoryPills">
+          <button class="pill active" data-swipe-cat="all">✨ הכל</button>
+          <button class="pill" data-swipe-cat="Seafood">🐟 דגים</button>
+          <button class="pill" data-swipe-cat="Chicken">🍗 עוף</button>
+          <button class="pill" data-swipe-cat="Beef">🥩 בשר</button>
+          <button class="pill" data-swipe-cat="Pasta">🍝 פסטה</button>
+          <button class="pill" data-swipe-cat="Soup">🍲 מרקים</button>
+          <button class="pill" data-swipe-cat="Vegetarian">🥗 צמחוני</button>
+          <button class="pill" data-swipe-cat="Dessert">🍰 קינוחים</button>
+        </div>
+        <button id="btnUndoSwipe" class="btn btn-xs btn-glass" disabled title="בטל החלקה אחרונה">↩️ <span>חזור</span></button>
+      </div>
+
+      <div id="swipeStage" class="swipe-stage">
+        <div id="swipeDeckLoader" class="deck-loader">
+          <div class="spinner"></div>
+          <p id="swipeLoaderText">טוען מתכונים מותאמים לטעם שלך...</p>
+        </div>
+        <div id="cardStack" class="card-stack"></div>
+      </div>
+
+      <div class="swipe-actions">
+        <button class="action-fab fab-nope" data-swipe-action="nope" title="לא בשבילי (שמאלה)">
+          <span class="fab-icon">✕</span>
+          <span class="fab-label">NOPE</span>
+        </button>
+        <button class="action-fab fab-hide" data-swipe-action="hide" title="הסתר (למטה)">
+          <span class="fab-icon">🚫</span>
+          <span class="fab-label">HIDE</span>
+        </button>
+        <button class="action-fab fab-cooked" data-swipe-action="cooked" title="הכנתי ואהבתי (למעלה)">
+          <span class="fab-icon">👨‍🍳</span>
+          <span class="fab-label">COOKED</span>
+        </button>
+        <button class="action-fab fab-like" data-swipe-action="favorite" title="אהבתי / מועדף (ימינה)">
+          <span class="fab-icon">♥</span>
+          <span class="fab-label">LIKE</span>
+        </button>
+      </div>
+      <div id="swipeHints" class="swipe-hints">ימינה: אהבתי • שמאלה: לא בשבילי • למעלה: הכנתי • למטה: הסתר • לחיצה: מתכון מלא</div>
+    </section>
+
     <!-- TAB 1: DISCOVER & MASSIVE ONLINE DATABASE -->
-    <section id="view-discover" class="view active">
+    <section id="view-discover" class="view">
       <div class="section-header">
         <div>
           <h2>🍽️ מאגר המתכונים העולמי</h2>
@@ -265,8 +310,10 @@
         <button class="cat-tab active" data-fav-cat="all">📚 הכל (<span id="cnt-fav-all">0</span>)</button>
         <button class="cat-tab" data-fav-cat="favorite">❤️ מועדפים (<span id="cnt-fav-favorite">0</span>)</button>
         <button class="cat-tab" data-fav-cat="want">📌 רוצה להכין (<span id="cnt-fav-want">0</span>)</button>
-        <button class="cat-tab" data-fav-cat="cooked">✅ הכנתי ואהבתי (<span id="cnt-fav-cooked">0</span>)</button>
-        <button class="cat-tab" data-fav-cat="mine">👨‍🍳 המתכונים שלי (<span id="cnt-fav-mine">0</span>)</button>
+        <button class="cat-tab" data-fav-cat="cooked">👨‍🍳 הכנתי (<span id="cnt-fav-cooked">0</span>)</button>
+        <button class="cat-tab" data-fav-cat="mine">📝 המתכונים שלי (<span id="cnt-fav-mine">0</span>)</button>
+        <button class="cat-tab" data-fav-cat="nope">❌ לא בשבילי (<span id="cnt-fav-nope">0</span>)</button>
+        <button class="cat-tab" data-fav-cat="hide">🚫 מוסתרים (<span id="cnt-fav-hide">0</span>)</button>
       </div>
 
       <div id="favoritesGrid" class="recipe-grid"></div>
@@ -404,14 +451,13 @@
     </section>
   </main>
 
-  <!-- Bottom Navigation -->
+  <!-- Bottom Navigation (5 Tabs — קניות וחשבון דרך הסמלים בפינה העליונה) -->
   <nav class="bottom-nav glass">
-    <button class="nav-item active" data-view="discover"><span class="nav-icon">🍽️</span><span class="nav-text">מאגר</span></button>
+    <button class="nav-item active" data-view="swipe"><span class="nav-icon">🔥</span><span class="nav-text">גלה</span></button>
+    <button class="nav-item" data-view="discover"><span class="nav-icon">🍽️</span><span class="nav-text">מאגר</span></button>
     <button class="nav-item" data-view="ai"><span class="nav-icon">🤖</span><span class="nav-text">שף AI</span></button>
     <button class="nav-item" data-view="upload"><span class="nav-icon">📸</span><span class="nav-text">העלאה</span></button>
     <button class="nav-item" data-view="favorites"><span class="nav-icon">❤️</span><span class="nav-text">הספר שלי</span></button>
-    <button class="nav-item" data-view="shopping"><span class="nav-icon">🛒</span><span class="nav-text">קניות</span></button>
-    <button class="nav-item" data-view="account"><span class="nav-icon">⚙️</span><span class="nav-text">חשבון</span></button>
   </nav>
 
   <!-- Smart Scroll Dock -->
