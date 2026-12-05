@@ -265,8 +265,8 @@
         </div>
 
         <div>
-          <label class="muted-text">קישור סרטון הדרכה ראשי (YouTube — אופציונלי)</label>
-          <input id="edVideoUrl" dir="ltr" placeholder="https://www.youtube.com/watch?v=..." class="input-glass" />
+          <label class="muted-text">קישור סרטון הדרכה ראשי (YouTube / TikTok / Instagram / Vimeo / Dailymotion / MP4)</label>
+          <input id="edVideoUrl" dir="ltr" placeholder="https://..." class="input-glass" />
         </div>
 
         <div>
@@ -387,52 +387,112 @@
         </div>
 
         <div class="glass panel-box full-span">
-          <h3>🔑 מפתחות API (נשמרים ומסונכרנים אוטומטית בענן שלך)</h3>
-          <p class="muted-text">מאגר TheMealDB והחיפוש החינמי פועלים ללא מפתח. להוספת סריקת תמונות, AI מהיר ו-360,000+ מתכונים נוספים — הזן מפתחות חינמיים:</p>
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+            <h3 id="apiKeysHeading">🔑 מפתחות API והרחבות (מסונכרן אוטומטית בענן)</h3>
+            <span class="badge badge-green">⚡ TheMealDB + Dailymotion + PeerTube פעילים בחינם ללא מפתח</span>
+          </div>
+          <p id="apiKeysSubtitle" class="muted-text">כל המפתחות שמורים ומבודדים בחשבון ה-Google הפרטי שלך. מומלץ במיוחד להזין מפתח <strong>Google Gemini</strong> חינמי — הוא פותח את כל יכולות ה-AI, התרגום, סריקת התמונות וחיפוש הסרטונים החי מכל הרשת.</p>
 
-          <div class="form-row">
-            <div>
-              <div style="display:flex;justify-content:space-between;margin-bottom:4px;">
-                <label class="muted-text">Google Gemini API Key (תמונות + AI חכם)</label>
-                <a href="https://aistudio.google.com/app/apikey" target="_blank" style="color:#fbbf24;font-size:0.78rem;font-weight:700;">השג חינם ↗</a>
+          <div class="api-keys-grid">
+            <!-- 1. Gemini (Recommended) -->
+            <div class="api-key-card api-card-featured">
+              <div class="api-card-top">
+                <div class="api-card-title-wrap">
+                  <span class="api-title">✨ Google Gemini API</span>
+                  <span class="badge badge-gold">הכי מומלץ</span>
+                  <span id="status-gemini" class="api-status-dot"></span>
+                </div>
+                <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener noreferrer" class="api-link-pill">השג חינם ↗</a>
               </div>
-              <input id="inpGeminiKey" type="password" dir="ltr" class="input-glass" placeholder="AIzaSy..." />
+              <p class="api-card-desc">שף AI, סריקת תמונות מתכונים, תרגום קולינרי מדויק וחיפוש סרטוני הדרכה חיים מ-TikTok, Instagram, Vimeo, YouTube ואתרי שפים.</p>
+              <div class="api-input-wrap">
+                <input id="inpGeminiKey" type="password" dir="ltr" class="input-glass" placeholder="AIzaSy..." autocomplete="off" />
+                <button type="button" class="api-eye-btn" data-toggle-vis="inpGeminiKey" title="הצג/הסתר">👁️</button>
+              </div>
             </div>
-            <div>
-              <div style="display:flex;justify-content:space-between;margin-bottom:4px;">
-                <label class="muted-text">Groq API Key (גיבוי AI מהיר)</label>
-                <a href="https://console.groq.com/keys" target="_blank" style="color:#fbbf24;font-size:0.78rem;font-weight:700;">השג חינם ↗</a>
+
+            <!-- 2. Groq -->
+            <div class="api-key-card">
+              <div class="api-card-top">
+                <div class="api-card-title-wrap">
+                  <span class="api-title">⚡ Groq API</span>
+                  <span class="badge badge-blue">גיבוי AI מהיר</span>
+                  <span id="status-groq" class="api-status-dot"></span>
+                </div>
+                <a href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer" class="api-link-pill">השג חינם ↗</a>
               </div>
-              <input id="inpGroqKey" type="password" dir="ltr" class="input-glass" placeholder="gsk_..." />
+              <p class="api-card-desc">מנוע גיבוי אולטרה-מהיר וחינמי לתחליפי רכיבים, הסברי שלבים ובניית מתכונים.</p>
+              <div class="api-input-wrap">
+                <input id="inpGroqKey" type="password" dir="ltr" class="input-glass" placeholder="gsk_..." autocomplete="off" />
+                <button type="button" class="api-eye-btn" data-toggle-vis="inpGroqKey" title="הצג/הסתר">👁️</button>
+              </div>
             </div>
-            <div>
-              <div style="display:flex;justify-content:space-between;margin-bottom:4px;">
-                <label class="muted-text">OpenRouter API Key (אופציונלי)</label>
-                <a href="https://openrouter.ai/keys" target="_blank" style="color:#fbbf24;font-size:0.78rem;font-weight:700;">השג חינם ↗</a>
+
+            <!-- 3. Spoonacular -->
+            <div class="api-key-card">
+              <div class="api-card-top">
+                <div class="api-card-title-wrap">
+                  <span class="api-title">🥗 Spoonacular API</span>
+                  <span class="badge">360,000+ מתכונים</span>
+                  <span id="status-spoonacular" class="api-status-dot"></span>
+                </div>
+                <a href="https://spoonacular.com/food-api/console#Profile" target="_blank" rel="noopener noreferrer" class="api-link-pill">השג חינם ↗</a>
               </div>
-              <input id="inpOpenRouterKey" type="password" dir="ltr" class="input-glass" placeholder="sk-or-..." />
+              <p class="api-card-desc">מרחיב את מאגר החיפוש העולמי בעוד מאות אלפי מתכונים, תזונה וסינון דיאטות.</p>
+              <div class="api-input-wrap">
+                <input id="inpSpoonacularKey" type="password" dir="ltr" class="input-glass" placeholder="Spoonacular API key..." autocomplete="off" />
+                <button type="button" class="api-eye-btn" data-toggle-vis="inpSpoonacularKey" title="הצג/הסתר">👁️</button>
+              </div>
             </div>
-            <div>
-              <div style="display:flex;justify-content:space-between;margin-bottom:4px;">
-                <label class="muted-text">Spoonacular API Key (360K+ מתכונים)</label>
-                <a href="https://spoonacular.com/food-api/console#Profile" target="_blank" style="color:#fbbf24;font-size:0.78rem;font-weight:700;">השג חינם ↗</a>
+
+            <!-- 4. YouTube Data API -->
+            <div class="api-key-card">
+              <div class="api-card-top">
+                <div class="api-card-title-wrap">
+                  <span class="api-title">🎥 YouTube Data API v3</span>
+                  <span class="badge">אופציונלי</span>
+                  <span id="status-youtube" class="api-status-dot"></span>
+                </div>
+                <a href="https://console.cloud.google.com/apis/library/youtube.googleapis.com" target="_blank" rel="noopener noreferrer" class="api-link-pill">השג חינם ↗</a>
               </div>
-              <input id="inpSpoonacularKey" type="password" dir="ltr" class="input-glass" placeholder="מפתח Spoonacular חינמי..." />
+              <p class="api-card-desc">שולף סרטוני הדרכה מ-YouTube ישירות לנגן המובנה (בנוסף ל-Dailymotion, PeerTube ו-AI שעובדים אוטומטית).</p>
+              <div class="api-input-wrap">
+                <input id="inpYoutubeKey" type="password" dir="ltr" class="input-glass" placeholder="AIzaSy..." autocomplete="off" />
+                <button type="button" class="api-eye-btn" data-toggle-vis="inpYoutubeKey" title="הצג/הסתר">👁️</button>
+              </div>
+            </div>
+
+            <!-- 5. OpenRouter -->
+            <div class="api-key-card">
+              <div class="api-card-top">
+                <div class="api-card-title-wrap">
+                  <span class="api-title">🔀 OpenRouter API</span>
+                  <span class="badge">גיבוי אופציונלי</span>
+                  <span id="status-openrouter" class="api-status-dot"></span>
+                </div>
+                <a href="https://openrouter.ai/keys" target="_blank" rel="noopener noreferrer" class="api-link-pill">השג חינם ↗</a>
+              </div>
+              <p class="api-card-desc">ערוץ גיבוי נוסף למודלים חינמיים במקרה של עומס בספקים האחרים.</p>
+              <div class="api-input-wrap">
+                <input id="inpOpenRouterKey" type="password" dir="ltr" class="input-glass" placeholder="sk-or-..." autocomplete="off" />
+                <button type="button" class="api-eye-btn" data-toggle-vis="inpOpenRouterKey" title="הצג/הסתר">👁️</button>
+              </div>
             </div>
           </div>
 
-          <div>
-            <label class="muted-text">הגדרות Firebase Config (JSON — הדבק כאן את הפרטים מהפרויקט החדש שלך ב-Firebase Console)</label>
-            <textarea id="inpFirebaseCfg" rows="4" dir="ltr" class="input-glass" style="font-family:monospace;font-size:0.8rem;" placeholder='{"apiKey":"...","authDomain":"...","projectId":"..."}'></textarea>
-          </div>
+          <details class="advanced-details">
+            <summary>☁️ הגדרות מתקדמות — החלפת פרויקט Firebase (פרויקט meirtastelab כבר מוגדר ומוכן)</summary>
+            <div style="margin-top:10px;">
+              <textarea id="inpFirebaseCfg" rows="4" dir="ltr" class="input-glass" style="font-family:monospace;font-size:0.8rem;" placeholder='הדבק כאן JSON רק אם ברצונך להחליף פרויקט Firebase...'></textarea>
+            </div>
+          </details>
 
           <div class="btn-row">
             <button id="btnSaveSettings" class="btn btn-primary">💾 שמור וסנכרן לענן</button>
-            <button id="btnTestAiKeys" class="btn btn-glass">🧪 בדוק חיבור AI</button>
+            <button id="btnTestAiKeys" class="btn btn-glass">🧪 בדוק את כל המפתחות</button>
           </div>
-          <div id="apiTestOut" class="muted-text"></div>
+          <div id="apiTestOut" class="muted-text" style="line-height:1.7;"></div>
         </div>
-
         <!-- Admin Panel (ONLY for meirhadad74@gmail.com & meirhadad75@gmail.com) -->
         <div id="adminUsersPanel" class="glass panel-box full-span hidden">
           <h3>👑 ניהול ואישור משתמשים (אדמין בלבד)</h3>
