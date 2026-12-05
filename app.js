@@ -6,12 +6,13 @@ import { initializeFirestore, persistentLocalCache, memoryLocalCache, doc, setDo
 // ⚙️ הגדרות ברירת מחדל (הדבק כאן את Firebase Config של הפרויקט החדש שלך, או הזן במסך "חשבון")
 // =========================================================================
 const DEFAULT_FIREBASE_CONFIG = {
-  apiKey: "",
-  authDomain: "",
-  projectId: "",
-  storageBucket: "",
-  messagingSenderId: "",
-  appId: ""
+  apiKey: "AIzaSyCQqCqZFque9b2L93FRG7S1-tCgBCgNSlI",
+  authDomain: "meirtastelab.firebaseapp.com",
+  projectId: "meirtastelab",
+  storageBucket: "meirtastelab.firebasestorage.app",
+  messagingSenderId: "519377064123",
+  appId: "1:519377064123:web:ddf19076e589d0ae76199e",
+  measurementId: "G-5CTL6XPESP"
 };
 
 const ADMIN_EMAILS = ["meirhadad74@gmail.com", "meirhadad75@gmail.com"];
@@ -185,6 +186,8 @@ function saveLocal(key, val) {
 function loadSettings() {
   const raw = loadLocal(KEYS.SETTINGS, {});
   return {
+    lang: raw.lang === "en" ? "en" : "he",
+    aiTranslate: raw.aiTranslate !== false,
     geminiKey: raw.geminiKey || "",
     groqKey: raw.groqKey || "",
     openrouterKey: raw.openrouterKey || "",
@@ -192,6 +195,371 @@ function loadSettings() {
     firebaseConfig: raw.firebaseConfig || null,
     updatedAt: raw.updatedAt || ""
   };
+}
+
+const I18N = {
+  he: {
+    pageTitle: "Meir Chef's Cut — המטבח החכם",
+    authSubtitle: "מאגר מתכונים עולמי, שף AI חכם, חישוב מנות וכמויות מדויק, סרטונים לפי שלב וסנכרון מלא בענן.",
+    loginGoogle: "🔐 התחבר עם Google (שמירה בענן)",
+    switchGoogle: "🚪 החלף חשבון Google",
+    continueLocal: "המשך במצב מקומי (ללא ענן כרגע)",
+    pendingApproval: "⏳ החשבון ממתין לאישור מנהל האתר.",
+    syncLocal: "🟠 מצב מקומי", syncSynced: "🟢 מסונכרן לענן", syncPending: "🟡 ממתין לאישור",
+    discoverH2: "🍽️ מאגר המתכונים העולמי",
+    discoverSub: "אלפי מתכונים מהרשת לפי קטגוריות, מטבחים ורכיבים — עם תרגום חכם ומדויק וסרטונים.",
+    surpriseBtn: "🎲 תפתיע אותי", reloadBtn: "🔄 רענן מאגר",
+    globalSearchPh: "חפש מתכון או רכיב (למשל: סלמון, פסטה, עדשים, עוף, מרק, שוקולד)...",
+    searchWebBtn: "🔍 חפש ברשת",
+    allAreas: "🌍 כל המטבחים בעולם",
+    sortDefault: "מיון: מומלץ", sortFast: "זמן הכנה (מהיר קודם)", sortTitle: "לפי שם (א-ת)",
+    aiH2: "🤖 שף AI אישי",
+    aiSub: "כתוב בחופשיות מה בא לך, מה יש לך במקרר, כמה זמן או מגבלות — וה-AI יבנה ויתאים מתכון מושלם.",
+    aiPh: "למשל: יש לי פילה סלמון, בטטה ואורז, רוצה ארוחת ערב בריאה ועשירה בחלבון תוך 25 דקות ל-2 אנשים...",
+    aiGoBtn: "✨ בחר ובנה לי מתכון",
+    aiDietNone: "ללא הגבלה תזונתית",
+    uploadH2: "📸 העלאה וסידור מתכון חכם (AI)",
+    uploadSub: "העלה תמונה של מנה, צילום מסך של מתכון, או הדבק טקסט מבולגן — ה-AI יסדר הכל בצורה מקצועית וישלים כל פרט שחסר.",
+    uploadImgBtn: "📷 העלה תמונה של מנה / מתכון",
+    clearImgBtn: "✕ הסר תמונה",
+    uploadTextPh: "הדבק כאן טקסט של מתכון מוואטסאפ / אתר / הערות אישיות, או כתוב רק שם מנה וכמה רכיבים...",
+    aiStructureBtn: "✨ נתח, סדר והשלם עם AI",
+    manualBlankBtn: "✍️ צור מתכון ריק ידנית",
+    editorH3: "📝 עריכת מתכון מסודר",
+    saveRecipeBtn: "💾 שמור בספר המתכונים ובענן",
+    cancelBtn: "ביטול",
+    favH2: "❤️ ספר המתכונים והמועדפים שלי",
+    favSub: "כל המתכונים ששמרת, אהבת, הכנת או העלית — מסונכרנים בענן.",
+    favSearchPh: "חפש בספר שלי...",
+    shopH2: "🛒 רשימת קניות חכמה",
+    shopSub: "מתעדכנת ישירות מהמתכונים לפי כמות המנות שבחרת — ומסונכרנת בענן.",
+    shareShopBtn: "📤 העתק / שתף לוואטסאפ", clearBoughtBtn: "🧹 נקה שנקנו", clearAllShopBtn: "🗑️ רוקן הכל",
+    manualShopPh: "הוסף מצרך ידנית (למשל: 500 גרם פילה סלמון)...", addBtn: "➕ הוסף",
+    accH2: "⚙️ חשבון, ענן, מפתחות API וניהול",
+    accCloudH3: "☁️ חשבון Google וסנכרון ענן",
+    accLangH3: "🌐 שפת האתר ותרגום מתכונים חכם",
+    accLangDesc: "מתרגם אוטומטית את כל הממשק, הרכיבים, יחידות המידה ושלבי ההכנה לשפה שבחרת (מסונכרן לענן).",
+    accAiTransLbl: "✨ תרגום קולינרי מקצועי עם AI (כשמוזן מפתח AI — מדויק בהרבה מתרגום מילולי)",
+    signOutBtn: "🚪 התנתק ונקה מטמון", syncNowBtn: "🔄 סנכרן עכשיו",
+    backupH3: "📦 גיבוי ושחזור מלא (כולל מפתחות והגדרות)",
+    backupDesc: "מייצא את כל המתכונים, המועדפים, רשימת הקניות, ההגדרות ומפתחות ה-API.",
+    exportJsonBtn: "⬇️ גיבוי מלא (JSON)", exportTxtBtn: "📄 ייצוא טקסט (TXT)", importBackupBtn: "⬆️ ייבוא גיבוי",
+    apiH3: "🔑 מפתחות API (נשמרים ומסונכרנים אוטומטית בענן שלך)",
+    apiDesc: "מאגר TheMealDB והחיפוש החינמי פועלים ללא מפתח. לתרגום AI קולינרי, סריקת תמונות ו-360,000+ מתכונים נוספים — הזן מפתחות חינמיים:",
+    saveSettingsBtn: "💾 שמור וסנכרן לענן", testAiBtn: "🧪 בדוק חיבור AI",
+    adminH3: "👑 ניהול ואישור משתמשים (אדמין בלבד)",
+    adminPh: "אשר מראש כתובת Gmail...", adminAddBtn: "✅ הוסף ואשר",
+    navDiscover: "מאגר", navAi: "שף AI", navUpload: "העלאה", navFav: "הספר שלי", navShop: "קניות", navAcc: "חשבון",
+    loadingGlobal: "⏳ טוען ומתרגם מתכונים מהמאגר העולמי...",
+    showingCount: (n) => `מוצגים ${n} מתכונים מוכנים להכנה`,
+    noRecipesFound: "לא נמצאו מתכונים.",
+    openRecipe: "📖 פתח מתכון", openShort: "📖 פתח", mins: "דק׳", servingsLbl: "מנות",
+    prep: "הכנה", cook: "בישול", kcalPerServing: "קק״ל למנה", videoBadge: "🎥 וידאו",
+    inFavs: "במועדפים", addFav: "שמור במועדפים", tagWant: "📌 רוצה להכין", tagCooked: "✅ הכנתי ואהבתי",
+    cookModeBtn: "👨‍🍳 מצב בישול (מסך דלוק)", editRecipeBtn: "✏️ ערוך מתכון", retranslateAiBtn: "🌐 תרגם מחדש עם AI",
+    scalerTitle: "📐 חישוב כמויות חכם (מנות / מספר אנשים)",
+    scalerTotal: (s, f) => `סה״כ כעת: ${s} מנות (${f === 1 ? "מתכון מקורי" : `×${Number(f.toFixed(2))}`})`,
+    modeServings: "🍽️ לפי מנות", modePeople: "👥 לפי אנשים", resetScale: "↩️ איפוס למקור",
+    appetiteLight: "מנה קלילה (×0.75)", appetiteNormal: "מנה רגילה (×1)", appetiteLarge: "מנה נדיבה/רעבים (×1.35)",
+    largeBatchNote: "💡 שים לב: הכפלת משמעותית את הכמות — השתמש בסיר/תבנית גדולים יותר ובדוק את זמן הבישול (לרוב תוספת קלה של 10%–15%).",
+    mainVideoH3: "🎥 סרטון הדרכה ראשי", attachVideoBtn: "➕ הוסף/שנה קישור YouTube", searchYtBtn: "🔍 חפש ב-YouTube ↗",
+    noVideoYet: "אין עדיין סרטון מוטמע — לחץ 'חפש ב-YouTube' או הדבק קישור סרטון משלך.",
+    prepAheadH3: "🔪 הכנות מראש (Mise en Place)",
+    ingredientsH3: "🧺 רכיבים (סמן מה שכבר יש בבית)", sendMissingCart: "🛒 שלח חסרים לרשימת הקניות", subBtn: "🔄 תחליף",
+    stepsH3: "👨‍🍳 אופן ההכנה שלב אחר שלב",
+    startTimerBtn: (m) => `⏱️ הפעל טיימר (${m} דק׳)`, changeStepVid: "שנה סרטון לשלב", addStepVid: "צרף סרטון לשלב זה",
+    ytDemoBtn: "🔍 הדגמה ב-YouTube ↗", explainStepBtn: "🤖 הסבר AI לשלב", chefTipLbl: "💡 טיפ של שף:",
+    cookPrev: "→ שלב קודם", cookNext: "שלב הבא ←", cookDone: "🎉 סיימתי!",
+    cookStepOf: (a, b) => `שלב ${a} מתוך ${b}`,
+    emptyFav: "אין עדיין מתכונים בקטגוריה זו — שמור מתכונים מהמאגר או העלה מתכון משלך!",
+    emptyShop: "רשימת הקניות ריקה 🛒 — פתח מתכון ולחץ 'שלח חסרים לרשימת הקניות'.",
+    fromRecipe: "מתוך:",
+    footerText: (y) => `© ${y} Meir Chef's Cut — כל הזכויות שמורות למאיר חדד. אין להעתיק או להפיץ ללא אישור.`,
+    legalLink: "תנאי שימוש וזכויות יוצרים ⚖️",
+    legalTitle: "⚖️ זכויות יוצרים ותנאי שימוש",
+    legalBody1: "כל הזכויות ב-Meir Chef's Cut, בעיצוב ובקוד שמורות למאיר חדד. אין להעתיק או להפיץ ללא אישור מראש.",
+    legalBody2: "המתכונים האישיים, המועדפים ומפתחות ה-API שלך פרטיים ומאובטחים בחשבון ה-Google שלך בלבד.",
+    legalAccept: "✅ הבנתי ומאשר",
+    timerTitle: "טיימר בישול", addMin: "+1 דק׳", undo: "↩️ בטל"
+  },
+  en: {
+    pageTitle: "Meir Chef's Cut — Smart Kitchen",
+    authSubtitle: "Global recipe database, smart AI chef, reliable serving scaler, step-by-step videos, and secure cloud sync.",
+    loginGoogle: "🔐 Sign in with Google (Cloud Sync)",
+    switchGoogle: "🚪 Switch Google Account",
+    continueLocal: "Continue Locally (No Cloud Yet)",
+    pendingApproval: "⏳ Your account is pending administrator approval.",
+    syncLocal: "🟠 Local Mode", syncSynced: "🟢 Cloud Synced", syncPending: "🟡 Pending Approval",
+    discoverH2: "🍽️ Global Recipe Explorer",
+    discoverSub: "Thousands of online recipes organized by categories, cuisines & ingredients — with smart translation and videos.",
+    surpriseBtn: "🎲 Surprise Me", reloadBtn: "🔄 Refresh",
+    globalSearchPh: "Search recipe or ingredient (e.g. salmon, pasta, lentils, chicken, soup, chocolate)...",
+    searchWebBtn: "🔍 Search Online",
+    allAreas: "🌍 All World Cuisines",
+    sortDefault: "Sort: Recommended", sortFast: "Prep Time (Fastest)", sortTitle: "Name (A–Z)",
+    aiH2: "🤖 Personal AI Chef",
+    aiSub: "Describe what you're craving, what's in your fridge, time limit, or diet — and AI will craft the ideal recipe.",
+    aiPh: "e.g. I have salmon fillets, sweet potato and rice, want a high-protein healthy dinner in 25 mins for 2 people...",
+    aiGoBtn: "✨ Match & Build Recipe",
+    aiDietNone: "No dietary restriction",
+    uploadH2: "📸 Smart Recipe Upload & Organizer (AI)",
+    uploadSub: "Upload a dish photo, recipe screenshot, or messy text — AI formats it professionally and fills in missing details.",
+    uploadImgBtn: "📷 Upload Dish / Recipe Photo",
+    clearImgBtn: "✕ Remove Photo",
+    uploadTextPh: "Paste any recipe text from WhatsApp / web / notes, or just write a dish name and a few ingredients...",
+    aiStructureBtn: "✨ Analyze, Organize & Complete with AI",
+    manualBlankBtn: "✍️ Create Blank Recipe Manually",
+    editorH3: "📝 Structured Recipe Editor",
+    saveRecipeBtn: "💾 Save to Cookbook & Cloud",
+    cancelBtn: "Cancel",
+    favH2: "❤️ My Cookbook & Favorites",
+    favSub: "All recipes you saved, favorited, cooked, or uploaded — synced to the cloud.",
+    favSearchPh: "Search my cookbook...",
+    shopH2: "🛒 Smart Shopping List",
+    shopSub: "Updated directly from recipes based on your chosen servings — synced to the cloud.",
+    shareShopBtn: "📤 Copy / Share to WhatsApp", clearBoughtBtn: "🧹 Clear Bought", clearAllShopBtn: "🗑️ Clear All",
+    manualShopPh: "Add an item manually (e.g. 500g fresh salmon)...", addBtn: "➕ Add",
+    accH2: "⚙️ Account, Cloud, API Keys & Admin",
+    accCloudH3: "☁️ Google Account & Cloud Sync",
+    accLangH3: "🌐 Site Language & Smart Recipe Translation",
+    accLangDesc: "Automatically translates the entire interface, ingredients, culinary units, and steps to your chosen language (cloud synced).",
+    accAiTransLbl: "✨ Chef-grade AI culinary translation (when an AI key is set — far more accurate than literal translation)",
+    signOutBtn: "🚪 Sign Out & Clear Cache", syncNowBtn: "🔄 Sync Now",
+    backupH3: "📦 Full Backup & Restore (Includes Keys & Settings)",
+    backupDesc: "Exports all saved recipes, favorites, shopping list, preferences, and API keys.",
+    exportJsonBtn: "⬇️ Full Backup (JSON)", exportTxtBtn: "📄 Export Text (TXT)", importBackupBtn: "⬆️ Import Backup",
+    apiH3: "🔑 API Keys (Saved & Synced to Your Private Cloud)",
+    apiDesc: "TheMealDB & free search work with no key. For chef-grade AI translation, photo OCR, and 360,000+ extra recipes, enter free keys:",
+    saveSettingsBtn: "💾 Save & Sync to Cloud", testAiBtn: "🧪 Test AI Connection",
+    adminH3: "👑 User Management & Approval (Admin Only)",
+    adminPh: "Pre-approve Gmail address...", adminAddBtn: "✅ Add & Approve",
+    navDiscover: "Explore", navAi: "AI Chef", navUpload: "Upload", navFav: "Cookbook", navShop: "Shopping", navAcc: "Account",
+    loadingGlobal: "⏳ Loading & translating recipes from global database...",
+    showingCount: (n) => `Showing ${n} recipes ready to cook`,
+    noRecipesFound: "No recipes found.",
+    openRecipe: "📖 Open Recipe", openShort: "📖 Open", mins: "min", servingsLbl: "servings",
+    prep: "Prep", cook: "Cook", kcalPerServing: "kcal/serving", videoBadge: "🎥 Video",
+    inFavs: "Favorited", addFav: "Save to Favorites", tagWant: "📌 Want to Cook", tagCooked: "✅ Cooked & Loved",
+    cookModeBtn: "👨‍🍳 Cooking Mode (Keep Awake)", editRecipeBtn: "✏️ Edit Recipe", retranslateAiBtn: "🌐 Re-translate with AI",
+    scalerTitle: "📐 Smart Quantity Scaler (Servings / People)",
+    scalerTotal: (s, f) => `Current total: ${s} servings (${f === 1 ? "Original" : `×${Number(f.toFixed(2))}`})`,
+    modeServings: "🍽️ By Servings", modePeople: "👥 By People", resetScale: "↩️ Reset",
+    appetiteLight: "Light portion (×0.75)", appetiteNormal: "Regular portion (×1)", appetiteLarge: "Generous/Hungry (×1.35)",
+    largeBatchNote: "💡 Note: You significantly scaled up this batch — use a larger pot/pan and check cook time (usually +10–15%).",
+    mainVideoH3: "🎥 Main Video Guide", attachVideoBtn: "➕ Add/Edit YouTube Link", searchYtBtn: "🔍 Search YouTube ↗",
+    noVideoYet: "No embedded video yet — click 'Search YouTube' or paste your own link.",
+    prepAheadH3: "🔪 Prep Ahead (Mise en Place)",
+    ingredientsH3: "🧺 Ingredients (Check off what you already have)", sendMissingCart: "🛒 Send Missing to Shopping List", subBtn: "🔄 Sub",
+    stepsH3: "👨‍🍳 Step-by-Step Instructions",
+    startTimerBtn: (m) => `⏱️ Start Timer (${m} min)`, changeStepVid: "Change Step Video", addStepVid: "Attach Step Video",
+    ytDemoBtn: "🔍 YouTube Demo ↗", explainStepBtn: "🤖 AI Explain Step", chefTipLbl: "💡 Chef's Tip:",
+    cookPrev: "← Previous Step", cookNext: "Next Step →", cookDone: "🎉 Finished!",
+    cookStepOf: (a, b) => `Step ${a} of ${b}`,
+    emptyFav: "No recipes in this list yet — save recipes from Explore or upload your own!",
+    emptyShop: "Your shopping list is empty 🛒 — open a recipe and click 'Send Missing to Shopping List'.",
+    fromRecipe: "From:",
+    footerText: (y) => `© ${y} Meir Chef's Cut — All rights reserved to Meir Hadad. Unauthorized copying is prohibited.`,
+    legalLink: "Terms & Copyright ⚖️",
+    legalTitle: "⚖️ Copyright & Terms of Use",
+    legalBody1: "All rights to Meir Chef's Cut, its design, and code belong exclusively to Meir Hadad. Copying or redistribution without permission is prohibited.",
+    legalBody2: "Your personal recipes, favorites, and API keys are strictly private and secured under your Google account.",
+    legalAccept: "✅ Understood & Agree",
+    timerTitle: "Cooking Timer", addMin: "+1 min", undo: "↩️ Undo"
+  }
+};
+
+const CAT_LABELS = {
+  all: { he: "✨ מומלצים והכל", en: "✨ Featured & All" },
+  Seafood: { he: "🐟 דגים וסלמון", en: "🐟 Seafood & Salmon" },
+  Chicken: { he: "🍗 עוף", en: "🍗 Chicken" },
+  Beef: { he: "🥩 בשר ועיקריות", en: "🥩 Beef & Mains" },
+  Pasta: { he: "🍝 פסטות ואורז", en: "🍝 Pasta & Rice" },
+  Soup: { he: "🍲 מרקים ותבשילים", en: "🍲 Soups & Stews" },
+  Vegetarian: { he: "🥗 צמחוני ובריאות", en: "🥗 Vegetarian & Healthy" },
+  Breakfast: { he: "🍳 בוקר ומהיר", en: "🍳 Breakfast & Quick" },
+  Dessert: { he: "🍰 קינוחים ומאפים", en: "🍰 Desserts & Baking" }
+};
+
+const AREA_LABELS = {
+  "": { he: "🌍 כל המטבחים בעולם", en: "🌍 All World Cuisines" },
+  Italian: { he: "🇮🇹 איטלקי", en: "🇮🇹 Italian" },
+  Japanese: { he: "🇯🇵 יפני", en: "🇯🇵 Japanese" },
+  Mexican: { he: "🇲🇽 מקסיקני", en: "🇲🇽 Mexican" },
+  Indian: { he: "🇮🇳 הודי", en: "🇮🇳 Indian" },
+  American: { he: "🇺🇸 אמריקאי", en: "🇺🇸 American" },
+  French: { he: "🇫🇷 צרפתי", en: "🇫🇷 French" },
+  Greek: { he: "🇬🇷 יווני", en: "🇬🇷 Greek" },
+  Thai: { he: "🇹🇭 תאילנדי", en: "🇹🇭 Thai" },
+  Moroccan: { he: "🇲🇦 מרוקאי", en: "🇲🇦 Moroccan" }
+};
+
+function t(key, ...args) {
+  const dict = I18N[state.settings.lang] || I18N.he;
+  const val = dict[key] ?? I18N.he[key] ?? key;
+  return typeof val === "function" ? val(...args) : val;
+}
+function catLabel(cat) {
+  return CAT_LABELS[cat]?.[state.settings.lang] || cat || (state.settings.lang === "en" ? "General" : "כללי");
+}
+function areaLabel(area) {
+  if (!area) return "";
+  return AREA_LABELS[area]?.[state.settings.lang]?.replace(/^[\p{Emoji}\s]+/u, "") || area;
+}
+
+function applyLanguage() {
+  const lang = state.settings.lang === "en" ? "en" : "he";
+  const isHe = lang === "he";
+  document.documentElement.lang = lang;
+  document.documentElement.dir = isHe ? "rtl" : "ltr";
+  document.title = t("pageTitle");
+
+  const quickLangBtn = document.getElementById("btnQuickLang");
+  if (quickLangBtn) quickLangBtn.textContent = isHe ? "EN" : "עב";
+  const langSel = document.getElementById("settingLang");
+  if (langSel) langSel.value = lang;
+  const aiTrCb = document.getElementById("settingAiTranslate");
+  if (aiTrCb) aiTrCb.checked = state.settings.aiTranslate !== false;
+
+  const setText = (sel, txt) => { const el = document.querySelector(sel); if (el) el.textContent = txt; };
+  const setPh = (sel, txt) => { const el = document.querySelector(sel); if (el) el.placeholder = txt; };
+
+  // Auth Gate
+  setText("#authGate .muted-text", t("authSubtitle"));
+  setText("#btnGoogleLoginGate", t("loginGoogle"));
+  setText("#btnGateSignOut", t("switchGoogle"));
+  setText("#btnContinueLocal", t("continueLocal"));
+
+  // Discover
+  setText("#view-discover .section-header h2", t("discoverH2"));
+  setText("#view-discover .section-header p", t("discoverSub"));
+  setText("#btnDiscoverSurprise", t("surpriseBtn"));
+  setText("#btnReloadGlobal", t("reloadBtn"));
+  setPh("#globalSearchInput", t("globalSearchPh"));
+  setText("#btnGlobalSearch", t("searchWebBtn"));
+  document.querySelectorAll("#globalAreaSelect option").forEach(o => {
+    if (AREA_LABELS[o.value]) o.textContent = AREA_LABELS[o.value][lang];
+  });
+  const sortOpts = document.querySelectorAll("#globalSortSelect option");
+  if (sortOpts[0]) sortOpts[0].textContent = t("sortDefault");
+  if (sortOpts[1]) sortOpts[1].textContent = t("sortFast");
+  if (sortOpts[2]) sortOpts[2].textContent = t("sortTitle");
+  document.querySelectorAll("#discoverCategoryTabs .cat-tab").forEach(b => {
+    if (CAT_LABELS[b.dataset.cat]) b.textContent = CAT_LABELS[b.dataset.cat][lang];
+  });
+
+  // AI Chef
+  setText("#view-ai .section-header h2", t("aiH2"));
+  setText("#view-ai .section-header p", t("aiSub"));
+  setPh("#aiChefInput", t("aiPh"));
+  setText("#btnAiChefGo", t("aiGoBtn"));
+  const pOpts = document.querySelectorAll("#aiChefPeople option");
+  const peopleTexts = isHe
+    ? ["👤 למנה אישית (1)", "👥 ל-2 אנשים", "👨‍👩‍👧‍👦 ל-4 אנשים", "🎉 ל-6 אנשים", "🍽️ לאירוח (8 אנשים)"]
+    : ["👤 Solo (1 serving)", "👥 For 2 people", "👨‍👩‍👧‍👦 For 4 people", "🎉 For 6 people", "🍽️ Hosting (8 people)"];
+  pOpts.forEach((o, i) => { if (peopleTexts[i]) o.textContent = peopleTexts[i]; });
+  const dOpts = document.querySelectorAll("#aiChefDiet option");
+  const dietTexts = isHe
+    ? ["ללא הגבלה תזונתית", "כשר", "עשיר בחלבון ונקי", "צמחוני", "טבעוני", "דל פחמימות", "מהיר עד 20 דקות"]
+    : ["No dietary restriction", "Kosher", "High-Protein & Clean", "Vegetarian", "Vegan", "Low-Carb", "Quick (Under 20 min)"];
+  dOpts.forEach((o, i) => { if (dietTexts[i]) o.textContent = dietTexts[i]; });
+
+  const chipPrompts = isHe ? [
+    ["🍲 מרק עדשים וירקות", "מרק עדשים וירקות עשיר, מחמם ובריא בסיר אחד"],
+    ["🐟 סלמון ואורז מהיר", "פילה סלמון עסיסי עם אורז וירקות מוקפצים ב-20 דקות"],
+    ["⚡ חלבון מהיר לערב", "ארוחת ערב קלה, משביעה ועשירה בחלבון ב-15 דקות"],
+    ["🍫 קינוח שוקולד קל", "קינוח שוקולד ביתי מרשים וקל להכנה בלי מיקסר"]
+  ] : [
+    ["🍲 Hearty Lentil Soup", "Rich, healthy one-pot red lentil and root vegetable soup"],
+    ["🐟 Quick Salmon & Rice", "Juicy pan-seared salmon fillet with rice and stir-fried veggies in 20 minutes"],
+    ["⚡ Fast High-Protein Dinner", "Light, filling high-protein dinner ready in 15 minutes"],
+    ["🍫 Easy Chocolate Dessert", "Impressive homemade chocolate dessert with no mixer needed"]
+  ];
+  document.querySelectorAll("#view-ai .chip-btn").forEach((c, i) => {
+    if (chipPrompts[i]) { c.textContent = chipPrompts[i][0]; c.dataset.aiPrompt = chipPrompts[i][1]; }
+  });
+
+  // Upload & Editor
+  setText("#view-upload .section-header h2", t("uploadH2"));
+  setText("#view-upload .section-header p", t("uploadSub"));
+  const upLabel = document.querySelector('#view-upload label.btn-primary');
+  if (upLabel && upLabel.firstChild) upLabel.firstChild.textContent = t("uploadImgBtn") + " ";
+  setText("#btnClearUploadImg", t("clearImgBtn"));
+  setPh("#uploadRecipeTextInput", t("uploadTextPh"));
+  setText("#btnAiStructureRecipe", t("aiStructureBtn"));
+  setText("#btnManualBlankRecipe", t("manualBlankBtn"));
+  setText("#editorFormHeading", t("editorH3"));
+  setText('#recipeEditorForm button[type="submit"]', t("saveRecipeBtn"));
+  setText("#btnCancelEdit", t("cancelBtn"));
+  document.querySelectorAll("#edCategory option").forEach(o => {
+    if (CAT_LABELS[o.value]) o.textContent = CAT_LABELS[o.value][lang];
+  });
+
+  // Favorites
+  setText("#view-favorites .section-header h2", t("favH2"));
+  setText("#view-favorites .section-header p", t("favSub"));
+  setPh("#favSearchInput", t("favSearchPh"));
+  const favTabs = {
+    all: isHe ? "📚 הכל" : "📚 All",
+    favorite: isHe ? "❤️ מועדפים" : "❤️ Favorites",
+    want: isHe ? "📌 רוצה להכין" : "📌 Want to Cook",
+    cooked: isHe ? "✅ הכנתי ואהבתי" : "✅ Cooked",
+    mine: isHe ? "👨‍🍳 המתכונים שלי" : "👨‍🍳 My Recipes"
+  };
+  document.querySelectorAll("#favFilterTabs .cat-tab").forEach(b => {
+    const k = b.dataset.favCat;
+    const cnt = document.getElementById(`cnt-fav-${k}`)?.textContent || "0";
+    if (favTabs[k]) b.innerHTML = `${favTabs[k]} (<span id="cnt-fav-${k}">${cnt}</span>)`;
+  });
+
+  // Shopping
+  setText("#view-shopping .section-header h2", t("shopH2"));
+  setText("#view-shopping .section-header p", t("shopSub"));
+  setText("#btnShareShopping", t("shareShopBtn"));
+  setText("#btnClearBought", t("clearBoughtBtn"));
+  setText("#btnClearAllShopping", t("clearAllShopBtn"));
+  setPh("#manualShopInput", t("manualShopPh"));
+  setText('#addShoppingForm button[type="submit"]', t("addBtn"));
+
+  // Account
+  setText("#view-account .section-header h2", t("accH2"));
+  setText("#accCloudHeading", t("accCloudH3"));
+  setText("#accLangHeading", t("accLangH3"));
+  setText("#accLangDesc", t("accLangDesc"));
+  setText("#accAiTransLabel", t("accAiTransLbl"));
+  setText("#btnGoogleSignIn", t("loginGoogle"));
+  setText("#btnGoogleSignOut", t("signOutBtn"));
+  setText("#btnForceSync", t("syncNowBtn"));
+  setText("#btnExportJson", t("exportJsonBtn"));
+  setText("#btnExportTxt", t("exportTxtBtn"));
+  const impLbl = document.querySelector('#view-account label.btn-primary');
+  if (impLbl && impLbl.firstChild) impLbl.firstChild.textContent = t("importBackupBtn") + " ";
+  setText("#btnSaveSettings", t("saveSettingsBtn"));
+  setText("#btnTestAiKeys", t("testAiBtn"));
+  setText("#adminUsersPanel h3", t("adminH3"));
+  setPh("#adminAddEmailInput", t("adminPh"));
+  setText('#adminAddEmailForm button[type="submit"]', t("adminAddBtn"));
+
+  // Bottom Nav
+  const navMap = { discover: "navDiscover", ai: "navAi", upload: "navUpload", favorites: "navFav", shopping: "navShop", account: "navAcc" };
+  document.querySelectorAll(".bottom-nav .nav-item").forEach(b => {
+    const span = b.querySelector(".nav-text");
+    if (span && navMap[b.dataset.view]) span.textContent = t(navMap[b.dataset.view]);
+  });
+
+  // Timer, Footer & Legal
+  setText("#timerLabel", t("timerTitle"));
+  setText("#timerAddMinBtn", t("addMin"));
+  const footerSpan = document.querySelector(".site-footer > span");
+  if (footerSpan) footerSpan.textContent = t("footerText", new Date().getFullYear());
+  setText("#btnOpenLegal", t("legalLink"));
+  setText("#legalModalOverlay h3", t("legalTitle"));
+  const legalPs = document.querySelectorAll("#legalModalOverlay .sub-card p");
+  if (legalPs[0]) legalPs[0].textContent = t("legalBody1");
+  if (legalPs[1]) legalPs[1].textContent = t("legalBody2");
+  setText("#btnAcceptLegal", t("legalAccept"));
+
+  renderAccountUI();
+  renderShoppingList();
 }
 function esc(s = "") {
   return String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -256,38 +624,51 @@ function formatCulinaryNumber(val) {
 }
 
 function smartScaleIngredient(ing, factor) {
+  const isHe = state.settings.lang !== "en";
   const baseAmt = parseFractionValue(ing.amount);
-  let unit = String(ing.unit || "").trim();
+  let unit = translateCulinaryUnit(String(ing.unit || "").trim(), state.settings.lang);
   const name = String(ing.name || "").trim();
   if (!baseAmt) return { displayQty: unit, name, scaledAmt: 0, unit };
 
   let amt = baseAmt * factor;
-
-  // המרות יחידות חכמות ואמינות בזמן שינוי כמויות
   const uLow = unit.toLowerCase();
-  if ((uLow === "גרם" || uLow === "ג׳" || uLow === "g") && amt >= 1000) {
-    amt = amt / 1000; unit = "ק״ג";
+
+  // המרות יחידות חכמות ואמינות בשתי השפות
+  if ((uLow === "גרם" || uLow === "ג׳" || uLow === "g" || uLow === "grams" || uLow === "gram") && amt >= 1000) {
+    amt = amt / 1000; unit = isHe ? "ק״ג" : "kg";
   } else if ((uLow === "ק״ג" || uLow === "kg") && amt < 0.5) {
-    amt = Math.round(amt * 1000); unit = "גרם";
+    amt = Math.round(amt * 1000); unit = isHe ? "גרם" : "g";
   } else if ((uLow === "מ״ל" || uLow === "ml") && amt >= 1000) {
-    amt = amt / 1000; unit = "ליטר";
-  } else if ((uLow === "ליטר" || uLow === "l") && amt < 0.5) {
-    amt = Math.round(amt * 1000); unit = "מ״ל";
-  } else if ((uLow === "כפית" || uLow === "כפיות" || uLow === "tsp") && amt >= 3) {
-    amt = amt / 3; unit = amt === 1 ? "כף" : "כפות";
-  } else if ((uLow === "כף" || uLow === "כפות" || uLow === "tbsp") && amt >= 16) {
-    amt = amt / 16; unit = amt === 1 ? "כוס" : "כוסות";
+    amt = amt / 1000; unit = isHe ? "ליטר" : "L";
+  } else if ((uLow === "ליטר" || uLow === "l" || uLow === "liter" || uLow === "liters") && amt < 0.5) {
+    amt = Math.round(amt * 1000); unit = isHe ? "מ״ל" : "ml";
+  } else if ((uLow === "כפית" || uLow === "כפיות" || uLow === "tsp" || uLow === "teaspoon" || uLow === "teaspoons") && amt >= 3) {
+    amt = amt / 3; unit = isHe ? (amt <= 1 ? "כף" : "כפות") : "tbsp";
+  } else if ((uLow === "כף" || uLow === "כפות" || uLow === "tbsp" || uLow === "tablespoon" || uLow === "tablespoons") && amt >= 16) {
+    amt = amt / 16; unit = isHe ? (amt <= 1 ? "כוס" : "כוסות") : (amt <= 1 ? "cup" : "cups");
   }
 
-  // התאמת יחיד/רבים בעברית
-  if (unit === "כף" && amt > 1) unit = "כפות";
-  if (unit === "כפות" && amt <= 1) unit = "כף";
-  if (unit === "כפית" && amt > 1) unit = "כפיות";
-  if (unit === "כפיות" && amt <= 1) unit = "כפית";
-  if (unit === "כוס" && amt > 1) unit = "כוסות";
-  if (unit === "כוסות" && amt <= 1) unit = "כוס";
-  if (unit === "יחידה" && amt > 1) unit = "יחידות";
-  if (unit === "יחידות" && amt <= 1) unit = "יחידה";
+  if (isHe) {
+    if (unit === "כף" && amt > 1) unit = "כפות";
+    if (unit === "כפות" && amt <= 1) unit = "כף";
+    if (unit === "כפית" && amt > 1) unit = "כפיות";
+    if (unit === "כפיות" && amt <= 1) unit = "כפית";
+    if (unit === "כוס" && amt > 1) unit = "כוסות";
+    if (unit === "כוסות" && amt <= 1) unit = "כוס";
+    if (unit === "יחידה" && amt > 1) unit = "יחידות";
+    if (unit === "יחידות" && amt <= 1) unit = "יחידה";
+    if (unit === "שן" && amt > 1) unit = "שיניים";
+    if (unit === "שיניים" && amt <= 1) unit = "שן";
+  } else {
+    if (unit === "cup" && amt > 1) unit = "cups";
+    if (unit === "cups" && amt <= 1) unit = "cup";
+    if (unit === "clove" && amt > 1) unit = "cloves";
+    if (unit === "cloves" && amt <= 1) unit = "clove";
+    if (unit === "stalk" && amt > 1) unit = "stalks";
+    if (unit === "stalks" && amt <= 1) unit = "stalk";
+    if (unit === "unit" && amt > 1) unit = "units";
+    if (unit === "units" && amt <= 1) unit = "unit";
+  }
 
   const numStr = formatCulinaryNumber(amt);
   return { displayQty: `${numStr}${unit ? " " + unit : ""}`.trim(), name, scaledAmt: amt, unit };
@@ -302,33 +683,118 @@ function getScaleFactor(recipe) {
 }
 
 // =========================================================================
-// 🌐 תרגום חכם ומאגר מתכונים עולמי (TheMealDB חינמי + Spoonacular אופציונלי)
+// 🌐 מנוע תרגום קולינרי חכם (AI קולינרי + מילון יחידות + Google Translate + מטמון)
 // =========================================================================
-async function translateToHebrew(text) {
+const CULINARY_UNITS_MAP = [
+  { he: "כף", en: "tbsp", rx: /^(tbsp\.?|tbs\.?|tablespoons?|כף|כפות)$/i },
+  { he: "כפית", en: "tsp", rx: /^(tsp\.?|teaspoons?|כפית|כפיות)$/i },
+  { he: "כוס", en: "cup", rx: /^(cups?|כוס|כוסות)$/i },
+  { he: "גרם", en: "g", rx: /^(g\.?|gr\.?|grams?|גרם|ג׳)$/i },
+  { he: "ק״ג", en: "kg", rx: /^(kg\.?|kilograms?|ק״ג|קילו)$/i },
+  { he: "מ״ל", en: "ml", rx: /^(ml\.?|milliliters?|מ״ל)$/i },
+  { he: "ליטר", en: "L", rx: /^(l\.?|liters?|litres?|ליטר)$/i },
+  { he: "שיניים", en: "cloves", rx: /^(cloves?|שן|שיניים)$/i },
+  { he: "גבעולים", en: "stalks", rx: /^(stalks?|sprigs?|גבעול|גבעולים)$/i },
+  { he: "קורט", en: "pinch", rx: /^(pinch|dash|קורט)$/i },
+  { he: "פרוסות", en: "slices", rx: /^(slices?|פרוסה|פרוסות)$/i },
+  { he: "פחית", en: "can", rx: /^(cans?|tins?|פחית|פחיות)$/i },
+  { he: "צרור", en: "bunch", rx: /^(bunch|bunches|צרור)$/i },
+  { he: "יחידה", en: "unit", rx: /^(units?|pieces?|pcs\.?|whole|יחידה|יחידות)$/i },
+  { he: "לפי הטעם", en: "to taste", rx: /^(to taste|as needed|לפי הטעם)$/i }
+];
+
+function translateCulinaryUnit(unit = "", targetLang = "he") {
+  const clean = String(unit || "").trim();
+  if (!clean) return "";
+  for (const row of CULINARY_UNITS_MAP) {
+    if (row.rx.test(clean)) return targetLang === "en" ? row.en : row.he;
+  }
+  return clean;
+}
+
+function needsTranslationTo(text = "", targetLang = "he") {
   const s = String(text || "").trim();
-  if (!s || /[\u0590-\u05FF]/.test(s)) return s;
-  const key = s.slice(0, 120);
-  if (transCache[key]) return transCache[key];
+  if (s.length < 2) return false;
+  const hasHe = /[\u0590-\u05FF]/.test(s);
+  const hasLatin = /[A-Za-z]/.test(s);
+  if (targetLang === "he") return hasLatin && !hasHe;
+  return hasHe;
+}
+
+async function translateTextSmart(text, targetLang = state.settings.lang) {
+  const s = String(text || "").trim();
+  if (!s || !needsTranslationTo(s, targetLang)) return s;
+  const cacheKey = `${targetLang}::${s.slice(0, 140)}::${s.length}`;
+  if (transCache[cacheKey]) return transCache[cacheKey];
+
   try {
-    const res = await fetch(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=he&dt=t&q=${encodeURIComponent(s.slice(0, 1800))}`);
+    const res = await fetch(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${encodeURIComponent(targetLang)}&dt=t&q=${encodeURIComponent(s.slice(0, 1800))}`);
     const data = await res.json();
-    const out = Array.isArray(data?.[0]) ? data[0].map(x => x?.[0] || "").join("").trim() : s;
-    if (out) { transCache[key] = out; saveLocal(KEYS.TRANS, transCache); return out; }
+    const out = Array.isArray(data?.[0]) ? data[0].map(x => x?.[0] || "").join("").trim() : "";
+    if (out) {
+      transCache[cacheKey] = out;
+      const ks = Object.keys(transCache);
+      if (ks.length > 600) ks.slice(0, 150).forEach(k => delete transCache[k]);
+      saveLocal(KEYS.TRANS, transCache);
+      return out;
+    }
   } catch {}
   return s;
 }
 
-async function translateToEnglish(text) {
-  const s = String(text || "").trim();
-  if (!s || !/[\u0590-\u05FF]/.test(s)) return s;
-  try {
-    const res = await fetch(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=he&tl=en&dt=t&q=${encodeURIComponent(s)}`);
-    const data = await res.json();
-    return Array.isArray(data?.[0]) ? data[0].map(x => x?.[0] || "").join("").trim() : s;
-  } catch { return s; }
+function hasAnyAiKey() {
+  return Boolean(state.settings.geminiKey || state.settings.groqKey || state.settings.openrouterKey);
+}
+
+async function translateRecipeWithAI(baseRecipe, targetLang) {
+  const langFull = targetLang === "en" ? "natural, chef-grade English" : "natural, idiomatic Israeli culinary Hebrew (עברית קולינרית טבעית ומדויקת)";
+  const sys = `You are a professional culinary translator. Translate the entire recipe accurately into ${langFull}.
+Rules:
+1. Keep numeric "amount" values exact (or convert obscure imperial oz/lb into practical grams if translating to Hebrew).
+2. Localize "unit" to standard culinary units in the target language (e.g. tbsp/tsp/cup/g/ml in English; כף/כפית/כוס/גרם/מ״ל/שיניים in Hebrew).
+3. Keep all step order, cooking times, temperatures, and tips crystal clear and accurate.
+4. Return ONLY valid JSON with exact schema:
+{"title":"","description":"","area":"","prepAhead":[""],"ingredients":[{"amount":0,"unit":"","name":""}],"steps":[""],"tips":""}`;
+
+  const payload = {
+    title: baseRecipe.title || "",
+    description: baseRecipe.description || "",
+    area: baseRecipe.area || "",
+    prepAhead: baseRecipe.prepAhead || [],
+    ingredients: (baseRecipe.ingredients || []).map(i => ({ amount: i.amount || 0, unit: i.unit || "", name: i.name || "" })),
+    steps: (baseRecipe.steps || []).map(s => s.text || ""),
+    tips: baseRecipe.tips || ""
+  };
+  const { text, engine } = await runAI(sys, JSON.stringify(payload));
+  const parsed = extractJson(text);
+
+  return {
+    ...baseRecipe,
+    title: parsed.title || baseRecipe.title,
+    description: parsed.description || baseRecipe.description,
+    area: parsed.area || baseRecipe.area,
+    prepAhead: Array.isArray(parsed.prepAhead) && parsed.prepAhead.length ? parsed.prepAhead : baseRecipe.prepAhead,
+    ingredients: Array.isArray(parsed.ingredients) && parsed.ingredients.length
+      ? parsed.ingredients.map((ing, idx) => ({
+          amount: parseFractionValue(ing.amount ?? baseRecipe.ingredients?.[idx]?.amount ?? 0),
+          unit: translateCulinaryUnit(ing.unit || "", targetLang),
+          name: ing.name || baseRecipe.ingredients?.[idx]?.name || ""
+        }))
+      : baseRecipe.ingredients,
+    steps: Array.isArray(parsed.steps) && parsed.steps.length
+      ? parsed.steps.map((txt, idx) => ({
+          ...(baseRecipe.steps?.[idx] || {}),
+          text: typeof txt === "string" ? txt : (txt?.text || baseRecipe.steps?.[idx]?.text || "")
+        }))
+      : baseRecipe.steps,
+    tips: parsed.tips ?? baseRecipe.tips,
+    _translatedLang: targetLang,
+    _translatedBy: engine
+  };
 }
 
 function parseMealDbRecipe(m) {
+  const isHe = state.settings.lang !== "en";
   const ingredients = [];
   for (let i = 1; i <= 20; i++) {
     const ingName = (m[`strIngredient${i}`] || "").trim();
@@ -348,42 +814,47 @@ function parseMealDbRecipe(m) {
     id: `mdb_${m.idMeal}`,
     source: "themealdb",
     category: m.strCategory || "Beef",
-    area: m.strArea || "בינלאומי",
-    title: m.strMeal || "מתכון",
+    area: m.strArea || "International",
+    title: m.strMeal || "Recipe",
     originalTitle: m.strMeal || "",
-    description: `מתכון ${m.strArea || ""} קלאסי מקטגוריית ${m.strCategory || ""}`,
+    description: isHe
+      ? `Classic ${m.strArea || ""} ${m.strCategory || ""} recipe`
+      : `Classic ${m.strArea || ""} ${m.strCategory || ""} recipe`,
     image: m.strMealThumb || "",
     servings: 4,
     prepTime: 15,
     cookTime: 30,
     calories: 450,
     videoUrl: m.strYoutube || "",
-    prepAhead: ["להכין ולשקול את כל הרכיבים על השיש לפני תחילת הבישול."],
+    prepAhead: ["Prepare and measure all ingredients before heating the stove."],
     ingredients,
     steps: rawSteps.length ? rawSteps.map(t => ({ text: t, videoUrl: "" })) : [{ text: m.strInstructions || "", videoUrl: "" }],
-    tips: m.strSource ? `מקור המתכון: ${m.strSource}` : "",
-    needsTranslate: true
+    tips: m.strSource ? `Source: ${m.strSource}` : "",
+    _sourceLang: "en"
   };
 }
 
 async function fetchGlobalRecipes({ query = "", category = "all", area = "" } = {}) {
   setBusy(true);
+  const lang = state.settings.lang;
   const statusEl = document.getElementById("discoverStatus");
-  statusEl.textContent = "⏳ טוען מתכונים מהמאגר העולמי...";
+  statusEl.textContent = t("loadingGlobal");
 
   try {
     let results = [];
-    const qEn = query ? await translateToEnglish(query) : "";
+    const qEn = query ? await translateTextSmart(query, "en") : "";
+    const qHe = query ? await translateTextSmart(query, "he") : "";
 
-    // 1) Local Hebrew Starters matching filter
+    // 1) Local Starters (clones so original Hebrew stays intact for switching)
     const localHits = STARTER_RECIPES.filter(r => {
       const catOk = category === "all" || r.category === category;
-      const qOk = !query || (r.title + " " + r.description + " " + r.ingredients.map(i => i.name).join(" ")).toLowerCase().includes(query.toLowerCase());
+      const hay = (r.title + " " + r.description + " " + r.ingredients.map(i => i.name).join(" ")).toLowerCase();
+      const qOk = !query || hay.includes(query.toLowerCase()) || (qHe && hay.includes(qHe.toLowerCase()));
       return catOk && qOk && !area;
-    });
+    }).map(r => ({ ...JSON.parse(JSON.stringify(r)), _sourceLang: "he" }));
     results.push(...localHits);
 
-    // 2) TheMealDB Free Massive API (Zero key required)
+    // 2) TheMealDB Massive Free API
     let meals = [];
     if (qEn) {
       const [byName, byIng] = await Promise.all([
@@ -400,63 +871,65 @@ async function fetchGlobalRecipes({ query = "", category = "all", area = "" } = 
       const r = await fetch(`https://www.themealdb.com/api/json/v1/1/filter.php?c=${encodeURIComponent(category)}`).then(x => x.json()).catch(() => ({}));
       meals = (r.meals || []).slice(0, 16);
     } else {
-      const searchSeed = category === "Soup" ? "soup" : "a";
       const r = await fetch(`https://www.themealdb.com/api/json/v1/1/search.php?${category === "Soup" ? "s=soup" : "f=c"}`).then(x => x.json()).catch(() => ({}));
       meals = (r.meals || []).slice(0, 14);
     }
 
-    // Parse full or stub meals
     for (const m of meals) {
       if (m.strInstructions) {
         results.push(parseMealDbRecipe(m));
       } else {
         results.push({
           id: `mdb_${m.idMeal}`, idMeal: m.idMeal, source: "themealdb_stub",
-          category: category !== "all" ? category : "Beef", area: area || "בינלאומי",
-          title: m.strMeal, originalTitle: m.strMeal, description: "לחץ לפתיחת המתכון המלא (יתורגם אוטומטית לעברית) + סרטון",
+          category: category !== "all" ? category : "Beef", area: area || "International",
+          title: m.strMeal, originalTitle: m.strMeal,
+          description: lang === "en" ? "Click to open full recipe + video guide" : "לחץ לפתיחת המתכון המלא (תרגום מדויק אוטומטי) + סרטון",
           image: m.strMealThumb, servings: 4, prepTime: 15, cookTime: 30, calories: 420,
-          ingredients: [], steps: [], prepAhead: [], needsFetchFull: true
+          ingredients: [], steps: [], prepAhead: [], needsFetchFull: true, _sourceLang: "en"
         });
       }
     }
 
-    // 3) Optional Spoonacular API (360,000+ recipes if user entered free key)
+    // 3) Optional Spoonacular API (360,000+ recipes)
     if (state.settings.spoonacularKey && (qEn || category !== "all")) {
       const spUrl = `https://api.spoonacular.com/recipes/complexSearch?apiKey=${encodeURIComponent(state.settings.spoonacularKey)}&query=${encodeURIComponent(qEn || category)}&addRecipeInformation=true&fillIngredients=true&number=8`;
       const spRes = await fetch(spUrl).then(r => r.json()).catch(() => ({}));
       (spRes.results || []).forEach(r => {
         results.push({
           id: `sp_${r.id}`, source: "spoonacular", category: category !== "all" ? category : "Beef",
-          area: (r.cuisines || [])[0] || "עולמי", title: r.title, originalTitle: r.title,
+          area: (r.cuisines || [])[0] || "International", title: r.title, originalTitle: r.title,
           description: String(r.summary || "").replace(/<[^>]+>/g, "").slice(0, 160),
           image: r.image || "", servings: r.servings || 4,
           prepTime: r.preparationMinutes > 0 ? r.preparationMinutes : 15,
           cookTime: r.readyInMinutes || 30, calories: 450, videoUrl: "",
-          prepAhead: ["להכין את כל הרכיבים מראש לפי הסדר."],
+          prepAhead: ["Prepare all ingredients in order before cooking."],
           ingredients: (r.extendedIngredients || []).map(i => ({ amount: i.amount || 0, unit: i.unit || "", name: i.name || i.original })),
           steps: (r.analyzedInstructions?.[0]?.steps || []).map(s => ({ text: s.step, videoUrl: "" })),
-          tips: "", needsTranslate: true
+          tips: "", _sourceLang: "en"
         });
       });
     }
 
-    // Translate titles smoothly in background for Hebrew readability
     state.discoverList = results;
     renderDiscoverGrid();
-    statusEl.textContent = `נמצאו ${results.length} מתכונים — מתרגם כותרות לעברית...`;
 
-    await Promise.all(results.slice(0, 18).map(async (r) => {
-      if (!/[\u0590-\u05FF]/.test(r.title)) r.title = await translateToHebrew(r.title);
+    // Translate card titles & descriptions to active UI language
+    await Promise.all(results.slice(0, 20).map(async (r) => {
+      if (!r._origCard) r._origCard = { title: r.title, description: r.description, area: r.area };
+      if (needsTranslationTo(r.title, lang)) r.title = await translateTextSmart(r._origCard.title, lang);
+      if (needsTranslationTo(r.description, lang)) r.description = await translateTextSmart(r._origCard.description, lang);
     }));
     renderDiscoverGrid();
-    statusEl.textContent = `מוצגים ${results.length} מתכונים מוכנים להכנה`;
+    statusEl.textContent = t("showingCount", results.length);
   } finally {
     setBusy(false);
   }
 }
 
-async function ensureFullRecipeLoaded(recipe) {
-  let r = { ...recipe };
+async function ensureFullRecipeLoaded(recipe, { forceAi = false } = {}) {
+  const targetLang = state.settings.lang;
+  let r = JSON.parse(JSON.stringify(recipe));
+
   if (r.needsFetchFull && r.idMeal) {
     setBusy(true);
     try {
@@ -464,27 +937,86 @@ async function ensureFullRecipeLoaded(recipe) {
       if (data?.meals?.[0]) r = parseMealDbRecipe(data.meals[0]);
     } finally { setBusy(false); }
   }
-  if (r.needsTranslate) {
-    setBusy(true);
-    try {
-      const [trTitle, trDesc, trIngs, trSteps] = await Promise.all([
-        translateToHebrew(r.title),
-        translateToHebrew(r.description),
-        Promise.all((r.ingredients || []).map(async (i) => ({
-          ...i,
-          unit: await translateToHebrew(i.unit),
-          name: await translateToHebrew(i.name)
-        }))),
-        Promise.all((r.steps || []).map(async (st) => ({
-          ...st,
-          text: await translateToHebrew(st.text)
-        })))
-      ]);
-      r.title = trTitle; r.description = trDesc; r.ingredients = trIngs; r.steps = trSteps;
-      r.needsTranslate = false;
-    } finally { setBusy(false); }
+
+  // שמירת מקור נקי למניעת שחיקת תרגום במעבר חוזר בין עברית לאנגלית
+  const baseSource = r._orig ? { ...r, ...r._orig } : {
+    title: r.title, description: r.description, area: r.area,
+    prepAhead: r.prepAhead || [], ingredients: r.ingredients || [], steps: r.steps || [], tips: r.tips || ""
+  };
+  r._orig = JSON.parse(JSON.stringify({
+    title: baseSource.title, description: baseSource.description, area: baseSource.area,
+    prepAhead: baseSource.prepAhead, ingredients: baseSource.ingredients, steps: baseSource.steps, tips: baseSource.tips
+  }));
+
+  const sampleText = `${baseSource.title} ${baseSource.description} ${(baseSource.steps?.[0]?.text || "")}`;
+  const mustTranslate = forceAi || needsTranslationTo(sampleText, targetLang);
+
+  if (!mustTranslate) {
+    // מחזיר למקור אם המשתמש חזר לשפת המקור של המתכון
+    return {
+      ...r, ...r._orig,
+      ingredients: (r._orig.ingredients || []).map(i => ({ ...i, unit: translateCulinaryUnit(i.unit, targetLang) })),
+      _translatedLang: targetLang
+    };
   }
-  return r;
+
+  // בדיקת מטמון תרגום מלא למתכון
+  const fullCacheKey = `RECIPE_FULL::${r.id}::${targetLang}`;
+  if (!forceAi && transCache[fullCacheKey]) {
+    try {
+      const cached = JSON.parse(transCache[fullCacheKey]);
+      return { ...r, ...cached, _orig: r._orig, _translatedLang: targetLang };
+    } catch {}
+  }
+
+  setBusy(true);
+  try {
+    // 1) תרגום קולינרי מקצועי במכה אחת עם AI (כשמופעל ויש מפתח, או לבקשה יזומה)
+    if ((state.settings.aiTranslate !== false && hasAnyAiKey()) || forceAi) {
+      try {
+        const aiTranslated = await translateRecipeWithAI({ ...r, ...r._orig }, targetLang);
+        transCache[fullCacheKey] = JSON.stringify({
+          title: aiTranslated.title, description: aiTranslated.description, area: aiTranslated.area,
+          prepAhead: aiTranslated.prepAhead, ingredients: aiTranslated.ingredients,
+          steps: aiTranslated.steps, tips: aiTranslated.tips, _translatedBy: aiTranslated._translatedBy
+        });
+        saveLocal(KEYS.TRANS, transCache);
+        return { ...aiTranslated, _orig: r._orig };
+      } catch (err) {
+        console.warn("AI culinary translation fallback:", err);
+      }
+    }
+
+    // 2) גיבוי אמין: מילון יחידות קולינרי + Google Translate מדויק לכל שדה
+    const src = r._orig;
+    const [trTitle, trDesc, trArea, trPrep, trIngs, trSteps, trTips] = await Promise.all([
+      translateTextSmart(src.title, targetLang),
+      translateTextSmart(src.description, targetLang),
+      translateTextSmart(src.area, targetLang),
+      Promise.all((src.prepAhead || []).map(p => translateTextSmart(p, targetLang))),
+      Promise.all((src.ingredients || []).map(async (i) => {
+        const mappedUnit = translateCulinaryUnit(i.unit, targetLang);
+        const finalUnit = needsTranslationTo(mappedUnit, targetLang) ? await translateTextSmart(mappedUnit, targetLang) : mappedUnit;
+        return { ...i, unit: finalUnit, name: await translateTextSmart(i.name, targetLang) };
+      })),
+      Promise.all((src.steps || []).map(async (st) => ({ ...st, text: await translateTextSmart(st.text, targetLang) }))),
+      translateTextSmart(src.tips, targetLang)
+    ]);
+
+    const out = {
+      ...r, title: trTitle, description: trDesc, area: trArea,
+      prepAhead: trPrep, ingredients: trIngs, steps: trSteps, tips: trTips,
+      _orig: r._orig, _translatedLang: targetLang, _translatedBy: "Smart Translate"
+    };
+    transCache[fullCacheKey] = JSON.stringify({
+      title: trTitle, description: trDesc, area: trArea,
+      prepAhead: trPrep, ingredients: trIngs, steps: trSteps, tips: trTips, _translatedBy: "Smart Translate"
+    });
+    saveLocal(KEYS.TRANS, transCache);
+    return out;
+  } finally {
+    setBusy(false);
+  }
 }
 
 // =========================================================================
@@ -554,7 +1086,25 @@ function extractJson(raw) {
   return JSON.parse(clean.slice(s, e + 1));
 }
 
-const RECIPE_JSON_SCHEMA = `החזר JSON תקין בלבד (ללא טקסט מסביב) בעברית עשירה, מקצועית ומדויקת במבנה:
+function getRecipeJsonSchema(lang = state.settings.lang) {
+  if (lang === "en") {
+    return `Return ONLY valid JSON (no markdown or extra text) in natural, professional culinary English:
+{
+  "title": "Clear appetizing recipe title",
+  "category": "Seafood|Chicken|Beef|Pasta|Soup|Vegetarian|Breakfast|Dessert",
+  "area": "Cuisine style",
+  "description": "Short appetizing summary",
+  "servings": 4,
+  "prepTime": 15,
+  "cookTime": 25,
+  "calories": 420,
+  "prepAhead": ["Prep step 1 (chopping/soaking/preheating)", "Prep step 2"],
+  "ingredients": [{"amount": 2, "unit": "tbsp", "name": "olive oil"}],
+  "steps": [{"text": "Detailed instruction with times & temperatures", "videoSearchHint": "Short cooking technique query if needed"}],
+  "tips": "Chef tip for guaranteed success"
+}`;
+  }
+  return `החזר JSON תקין בלבד (ללא טקסט מסביב) בעברית קולינרית טבעית, מקצועית ומדויקת במבנה:
 {
   "title": "שם מתכון ברור ומגרה",
   "category": "Seafood|Chicken|Beef|Pasta|Soup|Vegetarian|Breakfast|Dessert",
@@ -566,36 +1116,42 @@ const RECIPE_JSON_SCHEMA = `החזר JSON תקין בלבד (ללא טקסט מ�
   "calories": 420,
   "prepAhead": ["הכנה מראש 1 (קיצוץ/השריה/חימום תנור)", "הכנה מראש 2"],
   "ingredients": [{"amount": 2, "unit": "כפות", "name": "שמן זית"}],
-  "steps": [{"text": "הוראה מפורטת עם זמנים וטמפרטורות", "videoSearchHint": "מונח קצר לחיפוש הדגמת טכניקה אם השלב דורש טכניקה"}],
+  "steps": [{"text": "הוראה מפורטת עם זמנים וטמפרטורות", "videoSearchHint": "מונח קצר לחיפוש הדגמת טכניקה"}],
   "tips": "טיפ שף להצלחה מובטחת"
 }`;
+}
 
-// --- AI Chef Recommendation ---
 async function handleAiChefSubmit(e) {
   e?.preventDefault();
+  const isHe = state.settings.lang !== "en";
   const promptText = document.getElementById("aiChefInput").value.trim();
-  if (!promptText) return showToast("כתוב מה מתחשק לך או מה יש במקרר");
+  if (!promptText) return showToast(isHe ? "כתוב מה מתחשק לך או מה יש במקרר" : "Describe what you want to cook or what's in your fridge");
   const people = Number(document.getElementById("aiChefPeople").value || 2);
   const diet = document.getElementById("aiChefDiet").value;
   const statusEl = document.getElementById("aiChefStatus");
   const outEl = document.getElementById("aiChefResults");
 
   setBusy(true);
-  statusEl.textContent = "👨‍🍳 שף ה-AI בונה ומתאים לך מתכון מדויק...";
+  statusEl.textContent = isHe ? "👨‍🍳 שף ה-AI בונה ומתאים לך מתכון מדויק..." : "👨‍🍳 AI Chef is crafting your custom recipe...";
   try {
-    const sys = `אתה שף קולינרי ישראלי מקצועי. התאם מתכון מושלם ומדויק לבקשת המשתמש, כולל כמויות מספריות מדויקות (שניתנות להכפלה), הכנות מראש, שלבי הכנה ברורים וזמני בישול.\n${RECIPE_JSON_SCHEMA}`;
-    const usr = `בקשה: ${promptText}\nכמות אנשים/מנות רצויה: ${people}\nהעדפה תזונתית: ${diet || "ללא"}`;
+    const sys = isHe
+      ? `אתה שף קולינרי מקצועי. התאם מתכון מושלם ומדויק לבקשת המשתמש, כולל כמויות מספריות מדויקות, הכנות מראש, שלבים ברורים וזמנים.\n${getRecipeJsonSchema("he")}`
+      : `You are a professional culinary chef. Craft an exact, delicious recipe tailored to the user's request with scalable numeric amounts, prep-ahead steps, clear instructions, and timings.\n${getRecipeJsonSchema("en")}`;
+    const usr = `Request: ${promptText}\nServings/People: ${people}\nDietary preference: ${diet || "None"}`;
     const { text, engine } = await runAI(sys, usr);
     const data = extractJson(text);
     const rec = {
       ...data,
       id: `ai_${Date.now()}`,
       source: "ai",
+      _sourceLang: state.settings.lang,
       image: "https://images.unsplash.com/photo-1504674900247-0877df9cc836?auto=format&fit=crop&w=900&q=80",
       videoUrl: "",
       steps: (data.steps || []).map(st => typeof st === "string" ? { text: st, videoUrl: "" } : { text: st.text || "", videoUrl: "", videoSearchHint: st.videoSearchHint || "" })
     };
-    statusEl.textContent = `✅ מתכון הותאם ונבנה בהצלחה (${engine}) — לחץ לפתיחה, חישוב כמויות ושמירה!`;
+    statusEl.textContent = isHe
+      ? `✅ מתכון הותאם ונבנה בהצלחה (${engine})!`
+      : `✅ Custom recipe created (${engine})!`;
     outEl.innerHTML = renderRecipeCardHtml(rec);
     bindCardButtons(outEl, [rec]);
     openRecipeModal(rec);
@@ -604,24 +1160,29 @@ async function handleAiChefSubmit(e) {
   } finally { setBusy(false); }
 }
 
-// --- Smart Upload (Image or Messy Text -> Structured Professional Recipe) ---
 async function handleAiStructureUpload() {
+  const isHe = state.settings.lang !== "en";
   const rawText = document.getElementById("uploadRecipeTextInput").value.trim();
-  if (!rawText && !state.pendingUploadImage) return showToast("העלה תמונה או הדבק טקסט של מתכון");
+  if (!rawText && !state.pendingUploadImage) return showToast(isHe ? "העלה תמונה או הדבק טקסט של מתכון" : "Upload a photo or paste recipe text first");
   const statusEl = document.getElementById("uploadAiStatus");
   setBusy(true);
-  statusEl.textContent = "✨ ה-AI מנתח, מארגן ומשלים פרטים חסרים בצורה מקצועית...";
+  statusEl.textContent = isHe ? "✨ ה-AI מנתח, מארגן ומשלים פרטים חסרים בצורה מקצועית..." : "✨ AI is organizing & completing missing details...";
   try {
-    const sys = `אתה עורך מתכונים מקצועי. קבל תמונה של מנה או מתכון ו/או טקסט חופשי, סדר הכל בצורה מקצועית, אחידה וברורה, והשלם בצורה חכמה ומדויקת כל מה שחסר (כמויות מספריות מדויקות, יחידות מידה, הכנות מראש, זמני בישול, קלוריות משוערות וטיפים).\n${RECIPE_JSON_SCHEMA}`;
-    const usr = rawText ? `טקסט/הנחיות מהמשתמש:\n${rawText}` : "זהה את המנה או המתכון בתמונה והפק מתכון שלם ומדויק.";
+    const sys = isHe
+      ? `אתה עורך מתכונים מקצועי. קבל תמונה ו/או טקסט חופשי, תרגם וסדר הכל בצורה מקצועית בעברית, והשלם במדויק כל פרט חסר (כמויות מספריות, יחידות, הכנות מראש, זמנים, קלוריות וטיפים).\n${getRecipeJsonSchema("he")}`
+      : `You are a professional recipe editor. Analyze the photo and/or text, translate and structure everything cleanly in English, and intelligently fill in any missing details (scalable numeric amounts, units, prep-ahead, timings, calories, tips).\n${getRecipeJsonSchema("en")}`;
+    const usr = rawText ? `User input:\n${rawText}` : "Identify the dish or recipe from the image and produce a complete, structured recipe.";
     const { text, engine } = await runAI(sys, usr, { imageBase64: state.pendingUploadImage });
     const d = extractJson(text);
     populateEditorForm({
       id: `mine_${Date.now()}`,
       ...d,
+      _sourceLang: state.settings.lang,
       image: state.pendingUploadImage || "https://images.unsplash.com/photo-1495521821757-a1efb6729352?auto=format&fit=crop&w=900&q=80"
     });
-    statusEl.textContent = `✅ המתכון סודר והושלם (${engine})! בדוק את הפרטים למטה ולחץ שמור.`;
+    statusEl.textContent = isHe
+      ? `✅ המתכון סודר והושלם (${engine})! בדוק ושמור.`
+      : `✅ Recipe structured & completed (${engine})! Review and save below.`;
   } catch (err) {
     statusEl.textContent = `❌ ${err.message}`;
   } finally { setBusy(false); }
@@ -655,21 +1216,23 @@ function getYoutubeId(url = "") {
 }
 
 function detectMinutesInStep(text = "") {
-  const m = String(text).match(/(\d+)\s*(?:דקות|דק׳|דקה|min|minutes)/i);
+  const m = String(text).match(/(\d+)\s*(?:דקות|דק׳|דקה|mins?|minutes?)/i);
   if (m) return Number(m[1]);
-  if (/חצי שעה/.test(text)) return 30;
-  if (/שעה/.test(text)) return 60;
+  if (/חצי שעה|half an hour/i.test(text)) return 30;
+  if (/שעה|1 hour|an hour/i.test(text)) return 60;
   return 0;
 }
 
 async function openRecipeModal(rawRecipe) {
+  const isHe = state.settings.lang !== "en";
   const overlay = document.getElementById("recipeModalOverlay");
   const content = document.getElementById("recipeModalContent");
   overlay.classList.remove("hidden");
-  content.innerHTML = `<div style="padding:40px;text-align:center;" class="muted-text">⏳ טוען ומתרגם את פרטי המתכון...</div>`;
+  content.innerHTML = `<div style="padding:40px;text-align:center;" class="muted-text">${isHe ? "⏳ טוען ומתרגם את פרטי המתכון בצורה מדויקת..." : "⏳ Loading & translating recipe accurately..."}</div>`;
 
   const saved = state.savedRecipes[rawRecipe.id];
-  const full = saved ? { ...saved } : await ensureFullRecipeLoaded(rawRecipe);
+  const base = saved ? { ...saved } : rawRecipe;
+  const full = await ensureFullRecipeLoaded(base);
   state.currentRecipe = full;
   state.scaleMode = "servings";
   state.scaleServings = Number(full.servings) || 4;
@@ -685,13 +1248,13 @@ async function openRecipeModal(rawRecipe) {
 function renderRecipeModalContent() {
   const r = state.currentRecipe;
   if (!r) return;
+  const isHe = state.settings.lang !== "en";
   const content = document.getElementById("recipeModalContent");
   const saved = state.savedRecipes[r.id];
   const factor = getScaleFactor(r);
   const effectiveServings = formatCulinaryNumber((Number(r.servings) || 4) * factor);
   const mainYtId = getYoutubeId(r.videoUrl);
-  const ytSearchLink = `https://www.youtube.com/results?search_query=${encodeURIComponent("מתכון " + r.title)}`;
-
+  const ytSearchLink = `https://www.youtube.com/results?search_query=${encodeURIComponent((isHe ? "מתכון " : "recipe ") + r.title)}`;
   const scaledIngredients = (r.ingredients || []).map(i => smartScaleIngredient(i, factor));
 
   content.innerHTML = `
@@ -699,73 +1262,62 @@ function renderRecipeModalContent() {
     <div class="modal-body">
       <div>
         <div class="btn-row" style="margin-bottom:8px;">
-          <span class="badge badge-gold">${esc(r.category || "כללי")}</span>
-          ${r.area ? `<span class="badge badge-blue">🌍 ${esc(r.area)}</span>` : ""}
-          <span class="badge">⏱️ הכנה ${r.prepTime || 15} דק׳ • בישול ${r.cookTime || 25} דק׳</span>
-          ${r.calories ? `<span class="badge badge-green">🔥 ~${r.calories} קק״ל למנה</span>` : ""}
+          <span class="badge badge-gold">${esc(catLabel(r.category))}</span>
+          ${r.area ? `<span class="badge badge-blue">🌍 ${esc(areaLabel(r.area))}</span>` : ""}
+          <span class="badge">⏱️ ${t("prep")} ${r.prepTime || 15} ${t("mins")} • ${t("cook")} ${r.cookTime || 25} ${t("mins")}</span>
+          ${r.calories ? `<span class="badge badge-green">🔥 ~${r.calories} ${t("kcalPerServing")}</span>` : ""}
+          ${r._translatedBy ? `<span class="badge">🌐 ${esc(r._translatedBy)}</span>` : ""}
         </div>
         <h2 style="font-size:1.6rem;font-weight:900;word-break:break-word;">${esc(r.title)}</h2>
         ${r.description ? `<p class="muted-text" style="margin-top:4px;">${esc(r.description)}</p>` : ""}
       </div>
 
-      <!-- Action Buttons -->
       <div class="btn-row">
-        <button id="btnToggleFav" class="btn btn-sm ${saved?.favTag === 'favorite' ? 'btn-danger' : 'btn-glass'}">❤️ ${saved?.favTag === 'favorite' ? 'במועדפים' : 'שמור במועדפים'}</button>
-        <button id="btnTagWant" class="btn btn-sm ${saved?.favTag === 'want' ? 'btn-accent' : 'btn-glass'}">📌 רוצה להכין</button>
-        <button id="btnTagCooked" class="btn btn-sm ${saved?.favTag === 'cooked' ? 'btn-success' : 'btn-glass'}">✅ הכנתי ואהבתי</button>
-        <button id="btnOpenCookingMode" class="btn btn-sm btn-primary">👨‍🍳 מצב בישול (מסך דלוק)</button>
-        <button id="btnEditRecipeInForm" class="btn btn-sm btn-glass">✏️ ערוך מתכון</button>
+        <button id="btnToggleFav" class="btn btn-sm ${saved?.favTag === 'favorite' ? 'btn-danger' : 'btn-glass'}">❤️ ${saved?.favTag === 'favorite' ? t("inFavs") : t("addFav")}</button>
+        <button id="btnTagWant" class="btn btn-sm ${saved?.favTag === 'want' ? 'btn-accent' : 'btn-glass'}">${t("tagWant")}</button>
+        <button id="btnTagCooked" class="btn btn-sm ${saved?.favTag === 'cooked' ? 'btn-success' : 'btn-glass'}">${t("tagCooked")}</button>
+        <button id="btnOpenCookingMode" class="btn btn-sm btn-primary">${t("cookModeBtn")}</button>
+        <button id="btnRetranslateAi" class="btn btn-sm btn-glass">${t("retranslateAiBtn")}</button>
+        <button id="btnEditRecipeInForm" class="btn btn-sm btn-glass">${t("editRecipeBtn")}</button>
       </div>
 
-      <!-- Smart Serving & People Scaler -->
       <div class="scaler-box">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
-          <strong>📐 חישוב כמויות חכם (מנות / מספר אנשים)</strong>
-          <span class="badge badge-gold">סה״כ כעת: ${effectiveServings} מנות (${factor === 1 ? "מתכון מקורי" : `×${Number(factor.toFixed(2))}`})</span>
+          <strong>${t("scalerTitle")}</strong>
+          <span class="badge badge-gold">${t("scalerTotal", effectiveServings, factor)}</span>
         </div>
         <div class="scaler-controls">
-          <button id="btnModeServings" class="btn btn-xs ${state.scaleMode === 'servings' ? 'btn-accent' : 'btn-glass'}">🍽️ לפי מנות</button>
-          <button id="btnModePeople" class="btn btn-xs ${state.scaleMode === 'people' ? 'btn-accent' : 'btn-glass'}">👥 לפי אנשים</button>
-
+          <button id="btnModeServings" class="btn btn-xs ${state.scaleMode === 'servings' ? 'btn-accent' : 'btn-glass'}">${t("modeServings")}</button>
+          <button id="btnModePeople" class="btn btn-xs ${state.scaleMode === 'people' ? 'btn-accent' : 'btn-glass'}">${t("modePeople")}</button>
           ${state.scaleMode === "servings" ? `
-            <div class="stepper">
-              <button id="btnScaleMinus">−</button>
-              <span>${state.scaleServings}</span>
-              <button id="btnScalePlus">+</button>
-            </div>
+            <div class="stepper"><button id="btnScaleMinus">−</button><span>${state.scaleServings}</span><button id="btnScalePlus">+</button></div>
           ` : `
-            <div class="stepper">
-              <button id="btnPeopleMinus">−</button>
-              <span>${state.scalePeople}</span>
-              <button id="btnPeoplePlus">+</button>
-            </div>
+            <div class="stepper"><button id="btnPeopleMinus">−</button><span>${state.scalePeople}</span><button id="btnPeoplePlus">+</button></div>
             <select id="selAppetite" class="input-glass" style="width:auto;padding:6px 10px;font-size:0.82rem;">
-              <option value="0.75" ${state.scaleAppetite === 0.75 ? "selected" : ""}>מנה קלילה (×0.75)</option>
-              <option value="1" ${state.scaleAppetite === 1 ? "selected" : ""}>מנה רגילה (×1)</option>
-              <option value="1.35" ${state.scaleAppetite === 1.35 ? "selected" : ""}>מנה נדיבה/רעבים (×1.35)</option>
+              <option value="0.75" ${state.scaleAppetite === 0.75 ? "selected" : ""}>${t("appetiteLight")}</option>
+              <option value="1" ${state.scaleAppetite === 1 ? "selected" : ""}>${t("appetiteNormal")}</option>
+              <option value="1.35" ${state.scaleAppetite === 1.35 ? "selected" : ""}>${t("appetiteLarge")}</option>
             </select>
           `}
-          ${factor !== 1 ? `<button id="btnResetScale" class="btn btn-xs btn-glass">↩️ איפוס למקור</button>` : ""}
+          ${factor !== 1 ? `<button id="btnResetScale" class="btn btn-xs btn-glass">${t("resetScale")}</button>` : ""}
         </div>
-        ${factor >= 1.8 ? `<div style="font-size:0.78rem;color:#fde68a;">💡 שים לב: הכפלת משמעותית את הכמות — השתמש בסיר/תבנית גדולים יותר ובדוק את זמן הבישול (לרוב תוספת קלה של 10%–15%).</div>` : ""}
+        ${factor >= 1.8 ? `<div style="font-size:0.78rem;color:#fde68a;">${t("largeBatchNote")}</div>` : ""}
       </div>
 
-      <!-- Main Video -->
       <div class="sub-card">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
-          <h3>🎥 סרטון הדרכה ראשי</h3>
+          <h3>${t("mainVideoH3")}</h3>
           <div class="btn-row">
-            <button id="btnAttachMainVideo" class="btn btn-xs btn-glass">➕ הוסף/שנה קישור YouTube</button>
-            <a href="${ytSearchLink}" target="_blank" class="btn btn-xs btn-danger">🔍 חפש ב-YouTube ↗</a>
+            <button id="btnAttachMainVideo" class="btn btn-xs btn-glass">${t("attachVideoBtn")}</button>
+            <a href="${ytSearchLink}" target="_blank" class="btn btn-xs btn-danger">${t("searchYtBtn")}</a>
           </div>
         </div>
-        ${mainYtId ? `<div class="main-video-wrap"><iframe src="https://www.youtube-nocookie.com/embed/${mainYtId}?rel=0" allowfullscreen></iframe></div>` : `<p class="muted-text">אין עדיין סרטון מוטמע — לחץ "חפש ב-YouTube" או הדבק קישור סרטון משלך.</p>`}
+        ${mainYtId ? `<div class="main-video-wrap"><iframe src="https://www.youtube-nocookie.com/embed/${mainYtId}?rel=0" allowfullscreen></iframe></div>` : `<p class="muted-text">${t("noVideoYet")}</p>`}
       </div>
 
-      <!-- Prep Ahead -->
       ${(r.prepAhead || []).length ? `
       <div class="sub-card">
-        <h3>🔪 הכנות מראש (Mise en Place)</h3>
+        <h3>${t("prepAheadH3")}</h3>
         ${r.prepAhead.map((p, i) => `
           <label class="check-item ${state.checkedPrep.has(i) ? 'is-done' : ''}">
             <input type="checkbox" data-prep-idx="${i}" ${state.checkedPrep.has(i) ? 'checked' : ''} />
@@ -774,11 +1326,10 @@ function renderRecipeModalContent() {
         `).join("")}
       </div>` : ""}
 
-      <!-- Ingredients + Shopping List + AI Substitute -->
       <div class="sub-card">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
-          <h3>🧺 רכיבים (סמן מה שכבר יש בבית)</h3>
-          <button id="btnSendMissingToCart" class="btn btn-xs btn-success">🛒 שלח חסרים לרשימת הקניות</button>
+          <h3>${t("ingredientsH3")}</h3>
+          <button id="btnSendMissingToCart" class="btn btn-xs btn-success">${t("sendMissingCart")}</button>
         </div>
         ${scaledIngredients.map((ing, i) => `
           <div class="check-item ${state.checkedIngs.has(i) ? 'is-done' : ''}">
@@ -787,19 +1338,18 @@ function renderRecipeModalContent() {
               ${ing.displayQty ? `<span class="qty-pill">${esc(ing.displayQty)}</span>` : ""}
               <span>${esc(ing.name)}</span>
             </div>
-            <button class="btn btn-xs btn-glass" data-sub-ing="${esc(ing.name)}" title="שאל AI לתחליף">🔄 תחליף</button>
+            <button class="btn btn-xs btn-glass" data-sub-ing="${esc(ing.name)}">${t("subBtn")}</button>
           </div>
         `).join("")}
       </div>
 
-      <!-- Ordered Steps with Timers & Per-Step Video Guides -->
       <div class="sub-card">
-        <h3>👨‍🍳 אופן ההכנה שלב אחר שלב</h3>
+        <h3>${t("stepsH3")}</h3>
         ${(r.steps || []).map((st, idx) => {
           const mins = detectMinutesInStep(st.text);
           const stepYt = getYoutubeId(st.videoUrl);
           const hintQ = st.videoSearchHint || st.text.slice(0, 45);
-          const stepYtSearch = `https://www.youtube.com/results?search_query=${encodeURIComponent("איך " + hintQ)}`;
+          const stepYtSearch = `https://www.youtube.com/results?search_query=${encodeURIComponent((isHe ? "איך " : "how to ") + hintQ)}`;
           return `
             <div class="step-card ${state.checkedSteps.has(idx) ? 'is-done' : ''}">
               <div class="step-top">
@@ -807,11 +1357,11 @@ function renderRecipeModalContent() {
                 <div class="step-num">${idx + 1}</div>
                 <div class="item-txt" style="font-size:0.95rem;line-height:1.6;">${esc(st.text)}</div>
               </div>
-              <div class="btn-row" style="padding-right:38px;">
-                ${mins > 0 ? `<button class="btn btn-xs btn-accent" data-start-timer="${mins}" data-timer-lbl="שלב ${idx + 1}: ${esc(r.title.slice(0,22))}">⏱️ הפעל טיימר (${mins} דק׳)</button>` : ""}
-                <button class="btn btn-xs btn-glass" data-add-step-vid="${idx}">🎥 ${st.videoUrl ? "שנה סרטון לשלב" : "צרף סרטון לשלב זה"}</button>
-                <a href="${stepYtSearch}" target="_blank" class="btn btn-xs btn-glass">🔍 הדגמה ב-YouTube ↗</a>
-                <button class="btn btn-xs btn-glass" data-explain-step="${idx}">🤖 הסבר AI לשלב</button>
+              <div class="btn-row" style="padding-inline-start:38px;">
+                ${mins > 0 ? `<button class="btn btn-xs btn-accent" data-start-timer="${mins}" data-timer-lbl="${isHe ? 'שלב' : 'Step'} ${idx + 1}: ${esc(r.title.slice(0,22))}">${t("startTimerBtn", mins)}</button>` : ""}
+                <button class="btn btn-xs btn-glass" data-add-step-vid="${idx}">🎥 ${st.videoUrl ? t("changeStepVid") : t("addStepVid")}</button>
+                <a href="${stepYtSearch}" target="_blank" class="btn btn-xs btn-glass">${t("ytDemoBtn")}</a>
+                <button class="btn btn-xs btn-glass" data-explain-step="${idx}">${t("explainStepBtn")}</button>
               </div>
               <div id="stepExplain-${idx}" class="hidden muted-text" style="padding:8px 12px;background:rgba(99,102,241,0.14);border-radius:10px;"></div>
               ${stepYt ? `<div class="step-video-frame"><iframe src="https://www.youtube-nocookie.com/embed/${stepYt}?rel=0" allowfullscreen></iframe></div>` : ""}
@@ -820,11 +1370,10 @@ function renderRecipeModalContent() {
         }).join("")}
       </div>
 
-      ${r.tips ? `<div class="sub-card" style="border-right:4px solid var(--accent);"><strong>💡 טיפ של שף:</strong><p class="muted-text">${esc(r.tips)}</p></div>` : ""}
+      ${r.tips ? `<div class="sub-card" style="border-inline-start:4px solid var(--accent);"><strong>${t("chefTipLbl")}</strong><p class="muted-text">${esc(r.tips)}</p></div>` : ""}
     </div>
   `;
 
-  // Bind Scaler Events
   document.getElementById("btnModeServings").onclick = () => { state.scaleMode = "servings"; renderRecipeModalContent(); };
   document.getElementById("btnModePeople").onclick = () => { state.scaleMode = "people"; renderRecipeModalContent(); };
   document.getElementById("btnScaleMinus")?.addEventListener("click", () => { state.scaleServings = Math.max(1, state.scaleServings - 1); renderRecipeModalContent(); });
@@ -837,12 +1386,19 @@ function renderRecipeModalContent() {
     renderRecipeModalContent();
   });
 
-  // Bind Save/Favorite Tags
+  document.getElementById("btnRetranslateAi").onclick = async () => {
+    showToast(isHe ? "✨ מתרגם מחדש ברמת שף עם AI..." : "✨ Re-translating with chef-grade AI...");
+    state.currentRecipe = await ensureFullRecipeLoaded(state.currentRecipe, { forceAi: true });
+    if (state.savedRecipes[state.currentRecipe.id]) await saveRecipeToLibrary(state.currentRecipe);
+    renderRecipeModalContent();
+    showToast(isHe ? "✅ המתכון תורגם במדויק!" : "✅ Recipe accurately translated!");
+  };
+
   const saveWithTag = async (tag) => {
     const nextTag = state.savedRecipes[r.id]?.favTag === tag ? "saved" : tag;
     await saveRecipeToLibrary({ ...r, favTag: nextTag });
     renderRecipeModalContent();
-    showToast(nextTag === "favorite" ? "❤️ נשמר במועדפים!" : nextTag === "want" ? "📌 נשמר ב'רוצה להכין'" : nextTag === "cooked" ? "✅ סומן כ'הכנתי ואהבתי'" : "התגית הוסרה");
+    showToast(isHe ? "✅ נשמר בספר המתכונים!" : "✅ Saved to your cookbook!");
   };
   document.getElementById("btnToggleFav").onclick = () => saveWithTag("favorite");
   document.getElementById("btnTagWant").onclick = () => saveWithTag("want");
@@ -854,31 +1410,26 @@ function renderRecipeModalContent() {
     populateEditorForm(r);
   };
 
-  // Attach Main Video
   document.getElementById("btnAttachMainVideo").onclick = async () => {
-    const url = prompt("הדבק קישור YouTube לסרטון ההדרכה הראשי:", r.videoUrl || "");
+    const url = prompt(isHe ? "הדבק קישור YouTube לסרטון הראשי:" : "Paste YouTube URL for the main video:", r.videoUrl || "");
     if (url === null) return;
     r.videoUrl = url.trim();
     await saveRecipeToLibrary(r);
     renderRecipeModalContent();
-    showToast("🎥 סרטון ההדרכה עודכן ונשמר!");
+    showToast(isHe ? "🎥 סרטון ההדרכה עודכן!" : "🎥 Video updated!");
   };
 
-  // Send Missing Ingredients to Shopping List
   document.getElementById("btnSendMissingToCart").onclick = async () => {
     const missing = scaledIngredients.filter((_, idx) => !state.checkedIngs.has(idx));
-    if (!missing.length) return showToast("סימנת שכבר יש לך את כל הרכיבים בבית!");
-    let added = 0;
+    if (!missing.length) return showToast(isHe ? "סימנת שכבר יש לך את כל הרכיבים!" : "All ingredients are already checked off!");
     missing.forEach(m => {
       const label = `${m.displayQty ? m.displayQty + " " : ""}${m.name}`.trim();
       state.shoppingList.unshift({ id: `sh_${Date.now()}_${Math.random().toString(36).slice(2,6)}`, text: label, fromRecipe: r.title, done: false });
-      added++;
     });
     saveShoppingAndSync();
-    showToast(`🛒 נוספו ${added} מצרכים (לפי הכמות המחושבת) לרשימת הקניות!`);
+    showToast(isHe ? `🛒 נוספו ${missing.length} מצרכים לרשימת הקניות!` : `🛒 Added ${missing.length} items to shopping list!`);
   };
 
-  // Checkboxes
   content.querySelectorAll("[data-prep-idx]").forEach(cb => cb.onchange = () => {
     const i = Number(cb.dataset.prepIdx); cb.checked ? state.checkedPrep.add(i) : state.checkedPrep.delete(i);
     cb.closest(".check-item").classList.toggle("is-done", cb.checked);
@@ -892,40 +1443,38 @@ function renderRecipeModalContent() {
     cb.closest(".step-card").classList.toggle("is-done", cb.checked);
   });
 
-  // Per-Step Timers, Per-Step Videos, AI Step Explanation & Ingredient Substitutes
   content.querySelectorAll("[data-start-timer]").forEach(b => b.onclick = () => startTimer(Number(b.dataset.startTimer) * 60, b.dataset.timerLbl));
   content.querySelectorAll("[data-add-step-vid]").forEach(b => b.onclick = async () => {
     const idx = Number(b.dataset.addStepVid);
-    const url = prompt(`הדבק קישור YouTube להסבר שלב ${idx + 1}:`, r.steps[idx].videoUrl || "");
+    const url = prompt(isHe ? `הדבק קישור YouTube להסבר שלב ${idx + 1}:` : `Paste YouTube link for step ${idx + 1}:`, r.steps[idx].videoUrl || "");
     if (url === null) return;
     r.steps[idx].videoUrl = url.trim();
     await saveRecipeToLibrary(r);
     renderRecipeModalContent();
-    showToast(`🎥 סרטון צורף לשלב ${idx + 1} ונשמר!`);
+    showToast(isHe ? `🎥 סרטון צורף לשלב ${idx + 1}!` : `🎥 Video attached to step ${idx + 1}!`);
   });
   content.querySelectorAll("[data-explain-step]").forEach(b => b.onclick = async () => {
     const idx = Number(b.dataset.explainStep);
     const box = document.getElementById(`stepExplain-${idx}`);
     box.classList.remove("hidden");
-    box.textContent = "🤖 שף AI מסביר את הטכניקה בפשטות...";
+    box.textContent = isHe ? "🤖 שף AI מסביר את הטכניקה..." : "🤖 AI Chef is explaining this step...";
     try {
-      const { text } = await runAI("אתה מורה לבישול. הסבר בפשטות ובתמציתיות (עד 4 שורות בעברית) איך לבצע את השלב הזה נכון ומה הטעויות הנפוצות שכדאי להימנע מהן.", `מתכון: ${r.title}\nשלב: ${r.steps[idx].text}`);
+      const promptLang = isHe ? "Hebrew" : "English";
+      const { text } = await runAI(`You are a cooking instructor. Explain simply in ${promptLang} (max 4 lines) how to execute this step properly and common mistakes to avoid.`, `Recipe: ${r.title}\nStep: ${r.steps[idx].text}`);
       box.textContent = `👨‍🍳 ${text}`;
     } catch (e) { box.textContent = `❌ ${e.message}`; }
   });
   content.querySelectorAll("[data-sub-ing]").forEach(b => b.onclick = async () => {
     const ingName = b.dataset.subIng;
-    showToast(`🔄 בודק תחליפים ל-${ingName}...`);
+    showToast(isHe ? `🔄 בודק תחליפים ל-${ingName}...` : `🔄 Finding substitutes for ${ingName}...`);
     try {
-      const { text } = await runAI("הצע 2–3 תחליפים ביתיים מדויקים בעברית בקצרה (שורה אחת).", `תחליף ל"${ingName}" במתכון "${r.title}"`);
-      alert(`🔄 תחליפים מומלצים ל-${ingName}:\n\n${text}`);
+      const promptLang = isHe ? "Hebrew" : "English";
+      const { text } = await runAI(`Suggest 2-3 accurate home cooking substitutes in ${promptLang} (concise, one line).`, `Substitute for "${ingName}" in "${r.title}"`);
+      alert(`🔄 ${ingName}:\n\n${text}`);
     } catch (e) { showToast(`❌ ${e.message}`); }
   });
 }
 
-// =========================================================================
-// 👨‍🍳 Cooking Mode (Wake Lock + Large Steps) & Timer
-// =========================================================================
 async function openCookingMode(r) {
   state.cookStepIdx = 0;
   document.getElementById("cookModeTitle").textContent = `👨‍🍳 ${r.title}`;
@@ -939,20 +1488,21 @@ function renderCookStep() {
   const steps = r?.steps || [];
   if (!steps.length) return;
   const st = steps[state.cookStepIdx];
-  document.getElementById("cookModeCounter").textContent = `שלב ${state.cookStepIdx + 1} מתוך ${steps.length}`;
+  document.getElementById("cookModeCounter").textContent = t("cookStepOf", state.cookStepIdx + 1, steps.length);
   document.getElementById("cookModeStepText").textContent = st.text;
   const extra = document.getElementById("cookModeExtra");
   const mins = detectMinutesInStep(st.text);
-  extra.innerHTML = mins > 0 ? `<button class="btn btn-accent" id="btnCookStepTimer">⏱️ הפעל טיימר ${mins} דקות</button>` : "";
-  document.getElementById("btnCookStepTimer")?.addEventListener("click", () => startTimer(mins * 60, `שלב ${state.cookStepIdx + 1}`));
+  extra.innerHTML = mins > 0 ? `<button class="btn btn-accent" id="btnCookStepTimer">${t("startTimerBtn", mins)}</button>` : "";
+  document.getElementById("btnCookStepTimer")?.addEventListener("click", () => startTimer(mins * 60, `${state.settings.lang === "en" ? "Step" : "שלב"} ${state.cookStepIdx + 1}`));
   document.getElementById("cookPrevBtn").disabled = state.cookStepIdx === 0;
-  document.getElementById("cookNextBtn").textContent = state.cookStepIdx === steps.length - 1 ? "🎉 סיימתי!" : "שלב הבא ←";
+  document.getElementById("cookPrevBtn").textContent = t("cookPrev");
+  document.getElementById("cookNextBtn").textContent = state.cookStepIdx === steps.length - 1 ? t("cookDone") : t("cookNext");
 }
 
 function startTimer(sec, label) {
   clearInterval(state.timerInterval);
   state.timerLeftSec = sec;
-  document.getElementById("timerLabel").textContent = label || "טיימר בישול";
+  document.getElementById("timerLabel").textContent = label || t("timerTitle");
   document.getElementById("timerDock").classList.remove("hidden");
   const paint = () => {
     const m = String(Math.floor(state.timerLeftSec / 60)).padStart(2, "0");
@@ -965,12 +1515,11 @@ function startTimer(sec, label) {
     if (state.timerLeftSec <= 0) {
       clearInterval(state.timerInterval);
       document.getElementById("timerDock").classList.add("hidden");
-      showToast(`🔔 הטיימר הסתיים: ${label}!`);
+      showToast(`🔔 ${state.settings.lang === "en" ? "Timer finished" : "הטיימר הסתיים"}: ${label}!`);
       if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
     } else paint();
   }, 1000);
 }
-
 // =========================================================================
 // 🃏 Rendering Cards, Favorites & Shopping List
 // =========================================================================
@@ -982,20 +1531,20 @@ function renderRecipeCardHtml(r) {
       <div class="recipe-img-wrap" data-open-rec="${esc(r.id)}">
         <img src="${esc(r.image || './icon.png')}" alt="${esc(r.title)}" loading="lazy" />
         <div class="recipe-badges-top">
-          <span class="badge badge-gold">${esc(r.category || 'כללי')}</span>
-          ${r.videoUrl ? `<span class="badge badge-blue">🎥 וידאו</span>` : ""}
+          <span class="badge badge-gold">${esc(catLabel(r.category))}</span>
+          ${r.videoUrl ? `<span class="badge badge-blue">${t("videoBadge")}</span>` : ""}
         </div>
       </div>
       <div class="recipe-body">
         <h3 class="recipe-title" data-open-rec="${esc(r.id)}">${esc(r.title)}</h3>
         ${r.description ? `<p class="recipe-desc">${esc(r.description)}</p>` : ""}
         <div class="recipe-meta-row">
-          ${totalMins ? `<span>⏱️ ${totalMins} דק׳</span>` : ""}
-          <span>🍽️ ${r.servings || 4} מנות</span>
-          ${r.area ? `<span>🌍 ${esc(r.area)}</span>` : ""}
+          ${totalMins ? `<span>⏱️ ${totalMins} ${t("mins")}</span>` : ""}
+          <span>🍽️ ${r.servings || 4} ${t("servingsLbl")}</span>
+          ${r.area ? `<span>🌍 ${esc(areaLabel(r.area))}</span>` : ""}
         </div>
         <div class="recipe-card-actions">
-          <button class="btn btn-xs btn-primary" data-open-rec="${esc(r.id)}">📖 פתח מתכון</button>
+          <button class="btn btn-xs btn-primary" data-open-rec="${esc(r.id)}">${t("openRecipe")}</button>
           <button class="btn btn-xs ${isFav ? 'btn-danger' : 'btn-glass'}" data-quick-fav="${esc(r.id)}" style="flex:0 0 auto;">${isFav ? '❤️' : '🤍'}</button>
         </div>
       </div>
@@ -1144,8 +1693,9 @@ function saveShoppingAndSync() {
   saveUserProfileToCloud();
 }
 
-async function saveUserProfileToCloud() {
-  if (!state.user || !state.isApproved || !state.db || !state.cloudLoaded) return;
+async function saveUserProfileToCloud(force = false) {
+  if (!state.user || !state.isApproved || !state.db) return;
+  if (!state.cloudLoaded && !force) return;
   await setDoc(doc(state.db, "users", state.user.uid), {
     settings: state.settings,
     shoppingList: state.shoppingList,
@@ -1213,7 +1763,10 @@ function startCloudListeners(uid) {
     if (snap.exists() && !snap.metadata.hasPendingWrites) {
       const d = snap.data();
       if (d.settings) {
+        const prevLang = state.settings.lang;
         state.settings = {
+          lang: d.settings.lang === "en" ? "en" : (d.settings.lang === "he" ? "he" : state.settings.lang),
+          aiTranslate: d.settings.aiTranslate !== undefined ? d.settings.aiTranslate : state.settings.aiTranslate,
           geminiKey: d.settings.geminiKey || state.settings.geminiKey,
           groqKey: d.settings.groqKey || state.settings.groqKey,
           openrouterKey: d.settings.openrouterKey || state.settings.openrouterKey,
@@ -1223,12 +1776,18 @@ function startCloudListeners(uid) {
         };
         saveLocal(KEYS.SETTINGS, state.settings);
         populateSettingsUI();
+        if (prevLang !== state.settings.lang) {
+          applyLanguage();
+          fetchGlobalRecipes({ category: state.activeDiscoverCat });
+        }
       }
       if (Array.isArray(d.shoppingList)) {
         state.shoppingList = d.shoppingList;
         saveLocal(KEYS.SHOPPING, state.shoppingList);
         renderShoppingList();
       }
+    } else if (!snap.exists()) {
+      saveUserProfileToCloud(true);
     }
   });
 
@@ -1259,22 +1818,27 @@ function startAdminListener() {
 }
 
 function renderAccountUI() {
+  const isHe = state.settings.lang !== "en";
   const badge = document.getElementById("syncBadge");
   const av = document.getElementById("headerAvatarImg");
   const fb = document.getElementById("headerAvatarFallback");
   if (state.user) {
     badge.className = `sync-badge ${state.isApproved ? 'synced' : 'pending'}`;
-    badge.textContent = state.isApproved ? "🟢 מסונכרן לענן" : "🟡 ממתין לאישור";
+    badge.textContent = state.isApproved ? t("syncSynced") : t("syncPending");
     if (state.user.photoURL) { av.src = state.user.photoURL; av.classList.remove("hidden"); fb.classList.add("hidden"); }
-    document.getElementById("accountUserBox").innerHTML = `מחובר כ-<strong>${esc(state.user.displayName || state.user.email)}</strong> (${esc(state.user.email)})${state.isAdmin ? " • 👑 אדמין" : ""}`;
+    document.getElementById("accountUserBox").innerHTML = isHe
+      ? `מחובר כ-<strong>${esc(state.user.displayName || state.user.email)}</strong> (${esc(state.user.email)})${state.isAdmin ? " • 👑 אדמין" : ""}`
+      : `Signed in as <strong>${esc(state.user.displayName || state.user.email)}</strong> (${esc(state.user.email)})${state.isAdmin ? " • 👑 Admin" : ""}`;
     document.getElementById("btnGoogleSignIn").classList.add("hidden");
     document.getElementById("btnGoogleSignOut").classList.remove("hidden");
     document.getElementById("btnForceSync").classList.toggle("hidden", !state.isApproved);
   } else {
     badge.className = "sync-badge";
-    badge.textContent = "🟠 מצב מקומי";
+    badge.textContent = t("syncLocal");
     av.classList.add("hidden"); fb.classList.remove("hidden");
-    document.getElementById("accountUserBox").textContent = getFbCfg() ? "התחבר עם Google כדי לסנכרן הכל לענן." : "הדבק למטה את ה-Firebase Config מהפרויקט שלך כדי להפעיל ענן.";
+    document.getElementById("accountUserBox").textContent = isHe
+      ? "התחבר עם Google כדי לסנכרן הכל לענן (מתכונים, קניות, שפה ומפתחות API)."
+      : "Sign in with Google to sync everything to the cloud (recipes, shopping list, language & API keys).";
     document.getElementById("btnGoogleSignIn").classList.remove("hidden");
     document.getElementById("btnGoogleSignOut").classList.add("hidden");
     document.getElementById("btnForceSync").classList.add("hidden");
@@ -1282,6 +1846,8 @@ function renderAccountUI() {
 }
 
 function populateSettingsUI() {
+  if (document.getElementById("settingLang")) document.getElementById("settingLang").value = state.settings.lang || "he";
+  if (document.getElementById("settingAiTranslate")) document.getElementById("settingAiTranslate").checked = state.settings.aiTranslate !== false;
   document.getElementById("inpGeminiKey").value = state.settings.geminiKey || "";
   document.getElementById("inpGroqKey").value = state.settings.groqKey || "";
   document.getElementById("inpOpenRouterKey").value = state.settings.openrouterKey || "";
@@ -1467,19 +2033,50 @@ function bindEvents() {
   document.getElementById("btnGateSignOut").onclick = doLogout;
   document.getElementById("btnForceSync").onclick = async () => { await saveUserProfileToCloud(); showToast("☁️ סונכרן בהצלחה!"); };
 
+  const switchSiteLanguage = async (nextLang) => {
+    state.settings.lang = nextLang === "en" ? "en" : "he";
+    state.settings.updatedAt = new Date().toISOString();
+    saveLocal(KEYS.SETTINGS, state.settings);
+    applyLanguage();
+    await saveUserProfileToCloud(true);
+    fetchGlobalRecipes({ category: state.activeDiscoverCat, area: document.getElementById("globalAreaSelect")?.value || "" });
+    renderFavoritesGrid();
+    if (state.currentRecipe && !document.getElementById("recipeModalOverlay").classList.contains("hidden")) {
+      state.currentRecipe = await ensureFullRecipeLoaded(state.currentRecipe);
+      renderRecipeModalContent();
+    }
+    showToast(state.settings.lang === "en" ? "🌐 Language switched to English" : "🌐 השפה הוחלפה לעברית");
+  };
+
+  document.getElementById("btnQuickLang")?.addEventListener("click", () => {
+    switchSiteLanguage(state.settings.lang === "he" ? "en" : "he");
+  });
+  document.getElementById("settingLang")?.addEventListener("change", (e) => {
+    switchSiteLanguage(e.target.value);
+  });
+  document.getElementById("settingAiTranslate")?.addEventListener("change", async (e) => {
+    state.settings.aiTranslate = e.target.checked;
+    state.settings.updatedAt = new Date().toISOString();
+    saveLocal(KEYS.SETTINGS, state.settings);
+    await saveUserProfileToCloud(true);
+  });
+
   document.getElementById("btnSaveSettings").onclick = async () => {
+    state.settings.lang = document.getElementById("settingLang")?.value === "en" ? "en" : "he";
+    state.settings.aiTranslate = document.getElementById("settingAiTranslate")?.checked !== false;
     state.settings.geminiKey = document.getElementById("inpGeminiKey").value.trim();
     state.settings.groqKey = document.getElementById("inpGroqKey").value.trim();
     state.settings.openrouterKey = document.getElementById("inpOpenRouterKey").value.trim();
     state.settings.spoonacularKey = document.getElementById("inpSpoonacularKey").value.trim();
     const fbRaw = document.getElementById("inpFirebaseCfg").value.trim();
     if (fbRaw) {
-      try { state.settings.firebaseConfig = JSON.parse(fbRaw); } catch { return showToast("❌ JSON של Firebase לא תקין"); }
+      try { state.settings.firebaseConfig = JSON.parse(fbRaw); } catch { return showToast("❌ Firebase JSON invalid"); }
     }
     state.settings.updatedAt = new Date().toISOString();
     saveLocal(KEYS.SETTINGS, state.settings);
-    await saveUserProfileToCloud();
-    showToast("✅ כל המפתחות וההגדרות נשמרו וסונכרנו לענן!");
+    applyLanguage();
+    await saveUserProfileToCloud(true);
+    showToast(state.settings.lang === "en" ? "✅ Settings & API keys saved & synced to cloud!" : "✅ כל המפתחות וההגדרות נשמרו וסונכרנו לענן!");
     if (fbRaw && !state.fbApp) setTimeout(() => location.reload(), 600);
   };
 
@@ -1560,6 +2157,7 @@ function bindEvents() {
 // Boot
 bindEvents();
 populateSettingsUI();
+applyLanguage();
 renderFavoritesGrid();
 renderShoppingList();
 initFirebase();
