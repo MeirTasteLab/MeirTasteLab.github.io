@@ -1726,10 +1726,11 @@ async function handleAiChefSubmit(e) {
   setBusy(true);
   statusEl.textContent = isHe ? "👨‍🍳 שף ה-AI בונה ומתאים לך מתכון מדויק..." : "👨‍🍳 AI Chef is crafting your custom recipe...";
   try {
+    const dietaryRules = buildDietaryAiRulesText();
     const sys = isHe
-      ? `אתה שף קולינרי מקצועי. התאם מתכון מושלם ומדויק לבקשת המשתמש, כולל כמויות מספריות מדויקות, הכנות מראש, שלבים ברורים וזמנים.\n${getRecipeJsonSchema("he")}`
-      : `You are a professional culinary chef. Craft an exact, delicious recipe tailored to the user's request with scalable numeric amounts, prep-ahead steps, clear instructions, and timings.\n${getRecipeJsonSchema("en")}`;
-    const usr = `Request: ${promptText}\nServings/People: ${people}\nDietary preference: ${diet || "None"}`;
+      ? `אתה שף קולינרי מקצועי. התאם מתכון מושלם ומדויק לבקשת המשתמש, כולל כמויות מספריות מדויקות, הכנות מראש, שלבים ברורים וזמנים.${dietaryRules}\n${getRecipeJsonSchema("he")}`
+      : `You are a professional culinary chef. Craft an exact, delicious recipe tailored to the user's request with scalable numeric amounts, prep-ahead steps, clear instructions, and timings.${dietaryRules}\n${getRecipeJsonSchema("en")}`;
+    const usr = `Request: ${promptText}\nServings/People: ${people}\nDietary preference: ${diet || "None"}${dietaryRules}`;
     const { text, engine } = await runAI(sys, usr);
     const data = extractJson(text);
     const rec = {
@@ -2038,6 +2039,7 @@ async function refillSwipeDeck() {
     const addCandidate = (rec) => {
       if (!rec || !rec.id || !rec.image) return;
       if (state.savedRecipes[rec.id] || state.seenIds.has(rec.id) || inDeckIds.has(rec.id) || seenBatch.has(rec.id)) return;
+      if (!isRecipeAllowedByDietary(rec)) return;
       seenBatch.add(rec.id);
       const { rawScore, matchScore } = scoreRecipeForUser(rec, profile);
       candidates.push({ ...rec, _rawScore: rawScore, matchScore });
@@ -2052,19 +2054,22 @@ async function refillSwipeDeck() {
 
     // 2) משיכה אינסופית מ-TheMealDB לפי טעם המשתמש / קטגוריה + אקראיים לגיוון
     const reqs = [];
+    const noMeat = state.settings.kosherMode === "kosher_parve" || state.settings.kosherMode === "kosher_dairy";
+    const defaultSwipeCats = noMeat ? ["Vegetarian", "Seafood", "Pasta", "Dessert"] : ["Seafood", "Chicken", "Pasta", "Vegetarian"];
     const targetCats = state.deckCat !== "all"
       ? [state.deckCat]
-      : (profile.topCats.length ? [profile.topCats[0], "Seafood", "Chicken", "Pasta"] : ["Seafood", "Chicken", "Pasta", "Vegetarian"]);
+      : (profile.topCats.length ? [profile.topCats[0], ...defaultSwipeCats] : defaultSwipeCats);
 
     if (state.deckCat === "Soup") {
       reqs.push(fetch("https://www.themealdb.com/api/json/v1/1/search.php?s=soup").then(r => r.json()).then(d => d.meals || []).catch(() => []));
     } else {
       const pickCat = targetCats[Math.floor(Math.random() * targetCats.length)];
+      const stubLimit = hasActiveDietaryFilters() ? 10 : 6;
       reqs.push(
         fetch(`https://www.themealdb.com/api/json/v1/1/filter.php?c=${encodeURIComponent(pickCat)}`)
           .then(r => r.json())
           .then(async (d) => {
-            const stubs = (d.meals || []).sort(() => Math.random() - 0.5).slice(0, 6);
+            const stubs = (d.meals || []).sort(() => Math.random() - 0.5).slice(0, stubLimit);
             const fulls = await Promise.all(stubs.map(s =>
               fetch(`https://www.themealdb.com/api/json/v1/1/lookup.php?i=${encodeURIComponent(s.idMeal)}`)
                 .then(x => x.json()).then(j => j.meals?.[0]).catch(() => null)
@@ -2075,7 +2080,8 @@ async function refillSwipeDeck() {
     }
 
     if (state.deckCat === "all") {
-      for (let i = 0; i < 4; i++) {
+      const randCount = hasActiveDietaryFilters() ? 7 : 4;
+      for (let i = 0; i < randCount; i++) {
         reqs.push(fetch("https://www.themealdb.com/api/json/v1/1/random.php").then(r => r.json()).then(d => d.meals || []).catch(() => []));
       }
     }
@@ -2083,11 +2089,11 @@ async function refillSwipeDeck() {
     const mealsBatches = (await Promise.all(reqs)).flat();
     mealsBatches.forEach(m => { if (m && m.idMeal) addCandidate(parseMealDbRecipe(m)); });
 
-    // אם אזלו כל הפריטים שלא נראו בקטגוריה — מאפשר רענון חלק של פריטים שלא נשמרו
+    // אם אזלו כל הפריטים שלא נראו בקטגוריה — מאפשר רענון חלק של פריטים תואמים שלא נשמרו
     if (candidates.length === 0 && mealsBatches.length > 0) {
       mealsBatches.forEach(m => {
         const parsed = parseMealDbRecipe(m);
-        if (!state.savedRecipes[parsed.id] && !inDeckIds.has(parsed.id) && !seenBatch.has(parsed.id)) {
+        if (!state.savedRecipes[parsed.id] && !inDeckIds.has(parsed.id) && !seenBatch.has(parsed.id) && isRecipeAllowedByDietary(parsed)) {
           seenBatch.add(parsed.id);
           candidates.push({ ...parsed, _rawScore: Math.random(), matchScore: 84 });
         }
@@ -2432,13 +2438,21 @@ function renderRecipeModalContent() {
   const mainPlayerHtml = renderUniversalPlayerHtml(r.videoUrl, false);
   const mainSearchQ = (isHe ? "מתכון " : "recipe ") + r.title;
   const scaledIngredients = (r.ingredients || []).map(i => smartScaleIngredient(i, factor));
+  const dietCheck = checkRecipeDietaryCompliance(r);
 
   content.innerHTML = `
     ${r.image ? `<img class="modal-hero-img" src="${esc(r.image)}" alt="${esc(r.title)}" />` : ""}
     <div class="modal-body">
+      ${!dietCheck.allowed ? `
+        <div class="dietary-alert-box">
+          <span>⚠️ ${isHe ? "שים לב — מתכון זה אינו תואם להגדרות הכשרות/האלרגיות שלך:" : "Warning — Conflicts with your kosher/allergy filters:"}</span>
+          <span>${esc(dietCheck.reasons.join(" • "))}</span>
+        </div>
+      ` : ""}
       <div>
         <div class="btn-row" style="margin-bottom:8px;">
           <span class="badge badge-gold">${esc(catLabel(r.category))}</span>
+          ${hasActiveDietaryFilters() && dietCheck.allowed ? `<span class="badge badge-green">🛡️ ${isHe ? "תואם לסינון שלך" : "Matches Your Filters"}</span>` : ""}
           ${r.area ? `<span class="badge badge-blue">🌍 ${esc(areaLabel(r.area))}</span>` : ""}
           <span class="badge">⏱️ ${t("prep")} ${r.prepTime || 15} ${t("mins")} • ${t("cook")} ${r.cookTime || 25} ${t("mins")}</span>
           ${r.calories ? `<span class="badge badge-green">🔥 ~${r.calories} ${t("kcalPerServing")}</span>` : ""}
@@ -2832,7 +2846,8 @@ function renderRecipeModalContent() {
     showToast(isHe ? `🔄 בודק תחליפים ל-${ingName}...` : `🔄 Finding substitutes for ${ingName}...`);
     try {
       const promptLang = isHe ? "Hebrew" : "English";
-      const { text } = await runAI(`Suggest 2-3 accurate home cooking substitutes in ${promptLang} (concise, one line).`, `Substitute for "${ingName}" in "${r.title}"`);
+      const dietRules = buildDietaryAiRulesText();
+      const { text } = await runAI(`Suggest 2-3 accurate home cooking substitutes in ${promptLang} (concise, one line).${dietRules}`, `Substitute for "${ingName}" in "${r.title}"`);
       alert(`🔄 ${ingName}:\n\n${text}`);
     } catch (e) { showToast(`❌ ${e.message}`); }
   });
@@ -3061,9 +3076,11 @@ function bindCardButtons(container, list) {
 
 function renderDiscoverGrid() {
   const sort = document.getElementById("globalSortSelect").value;
-  let list = [...state.discoverList];
+  let list = hasActiveDietaryFilters()
+    ? state.discoverList.filter(isRecipeAllowedByDietary)
+    : [...state.discoverList];
   if (sort === "fast") list.sort((a, b) => ((a.prepTime || 15) + (a.cookTime || 30)) - ((b.prepTime || 15) + (b.cookTime || 30)));
-  if (sort === "title") list.sort((a, b) => (a.title || "").localeCompare(b.title || "", "he"));
+  if (sort === "title") list.sort((a, b) => (a.title || "").localeCompare(b.title || "", state.settings.lang === "en" ? "en" : "he"));
   const grid = document.getElementById("discoverGrid");
   grid.innerHTML = list.length ? list.map(renderRecipeCardHtml).join("") : `<div class="muted-text">${t("noRecipesFound")}</div>`;
   bindCardButtons(grid, list);
@@ -3119,13 +3136,22 @@ function renderFavoritesGrid() {
   const q = (document.getElementById("favSearchInput")?.value || "").trim().toLowerCase();
   const sortBy = document.getElementById("favSortSelect")?.value || "updated";
 
-  let filtered = all.filter(r => {
+  let baseFiltered = all.filter(r => {
     const tag = normalizeChoiceTag(r.favTag);
     if (state.activeFavCat === "starred" && !r.isFavorite) return false;
     if (state.activeFavCat === "mine" && !isMineRec(r)) return false;
     if (["like", "cooked", "nope", "hide"].includes(state.activeFavCat) && tag !== state.activeFavCat) return false;
     if (!q) return true;
     return (r.title + " " + (r.originalTitle || "") + " " + (r.description || "") + " " + (r.area || "") + " " + (r.ingredients || []).map(i => i.name).join(" ")).toLowerCase().includes(q);
+  });
+
+  const enforceSavedDiet = hasActiveDietaryFilters() && state.settings.filterSaved !== false && !state.bypassSavedDietary;
+  let hiddenByDiet = 0;
+  let filtered = baseFiltered.filter(r => {
+    if (!enforceSavedDiet) return true;
+    const ok = isRecipeAllowedByDietary(r);
+    if (!ok) hiddenByDiet++;
+    return ok;
   });
 
   filtered.sort((a, b) => {
@@ -3136,10 +3162,28 @@ function renderFavoritesGrid() {
   });
 
   const grid = document.getElementById("favoritesGrid");
+  document.getElementById("favDietNotice")?.remove();
+  if (hasActiveDietaryFilters() && state.settings.filterSaved !== false && (hiddenByDiet > 0 || state.bypassSavedDietary)) {
+    const notice = document.createElement("div");
+    notice.id = "favDietNotice";
+    notice.className = "dietary-hidden-notice";
+    notice.innerHTML = state.bypassSavedDietary
+      ? `<span>👁️ ${isHe ? "מציג זמנית גם מתכונים שאינם תואמים לסינון הכשרות/האלרגיות." : "Temporarily showing recipes outside your kosher/allergy filters."}</span>
+         <button type="button" id="btnToggleSavedDietBypass" class="btn btn-xs btn-accent">🛡️ ${isHe ? "החזר סינון" : "Re-enable Filter"}</button>`
+      : `<span>🛡️ ${isHe ? `הוסתרו ${hiddenByDiet} מתכונים שלא תואמים לסינון הכשרות/האלרגיות שלך.` : `${hiddenByDiet} saved recipes hidden by your kosher/allergy filters.`}</span>
+         <button type="button" id="btnToggleSavedDietBypass" class="btn btn-xs btn-glass">👁️ ${isHe ? "הצג זמנית" : "Show Anyway"}</button>`;
+    grid.parentNode.insertBefore(notice, grid);
+    document.getElementById("btnToggleSavedDietBypass").onclick = () => {
+      state.bypassSavedDietary = !state.bypassSavedDietary;
+      renderFavoritesGrid();
+    };
+  }
+
   grid.innerHTML = filtered.length ? filtered.map(r => {
     const tag = normalizeChoiceTag(r.favTag);
     const statusBadge = getChoiceBadgeMeta(tag, isHe);
     const totalMins = (Number(r.prepTime) || 0) + (Number(r.cookTime) || 0);
+    const dietWarning = hasActiveDietaryFilters() && !isRecipeAllowedByDietary(r);
     return `
     <article class="recipe-card">
       <div class="recipe-img-wrap" data-open-rec="${esc(r.id)}">
@@ -3148,6 +3192,7 @@ function renderFavoritesGrid() {
           <div style="display:flex;gap:4px;flex-wrap:wrap;">
             ${r.isFavorite ? `<span class="badge badge-gold">⭐ ${isHe ? "מועדף" : "Fav"}</span>` : ""}
             <span class="badge ${statusBadge.cls}">${statusBadge.label}</span>
+            ${dietWarning ? `<span class="badge badge-nope">⚠️ ${isHe ? "חורג מסינון" : "Filter Alert"}</span>` : ""}
           </div>
           ${r.userRating ? `<span class="badge badge-gold">★ ${r.userRating}/10</span>` : `<span class="badge">${esc(catLabel(r.category))}</span>`}
         </div>
@@ -3351,9 +3396,14 @@ function startCloudListeners(uid) {
       const d = snap.data();
       if (d.settings) {
         const prevLang = state.settings.lang;
+        const prevDietSig = JSON.stringify([state.settings.kosherMode, state.settings.allergies, state.settings.customExclusions, state.settings.filterSaved]);
         state.settings = {
           lang: d.settings.lang === "en" ? "en" : (d.settings.lang === "he" ? "he" : state.settings.lang),
           aiTranslate: d.settings.aiTranslate !== undefined ? d.settings.aiTranslate : state.settings.aiTranslate,
+          kosherMode: d.settings.kosherMode !== undefined ? d.settings.kosherMode : state.settings.kosherMode,
+          allergies: Array.isArray(d.settings.allergies) ? d.settings.allergies : state.settings.allergies,
+          customExclusions: d.settings.customExclusions !== undefined ? d.settings.customExclusions : state.settings.customExclusions,
+          filterSaved: d.settings.filterSaved !== undefined ? d.settings.filterSaved : state.settings.filterSaved,
           geminiKey: d.settings.geminiKey || state.settings.geminiKey,
           groqKey: d.settings.groqKey || state.settings.groqKey,
           openrouterKey: d.settings.openrouterKey || state.settings.openrouterKey,
@@ -3364,9 +3414,16 @@ function startCloudListeners(uid) {
         };
         saveLocal(KEYS.SETTINGS, state.settings);
         populateSettingsUI();
-        if (prevLang !== state.settings.lang) {
-          applyLanguage();
-          fetchGlobalRecipes({ category: state.activeDiscoverCat });
+        const nextDietSig = JSON.stringify([state.settings.kosherMode, state.settings.allergies, state.settings.customExclusions, state.settings.filterSaved]);
+        if (prevLang !== state.settings.lang || prevDietSig !== nextDietSig) {
+          refreshCustomExclusionsEn().then(() => {
+            if (prevLang !== state.settings.lang) applyLanguage();
+            else renderActiveDietaryBanner();
+            state.deck = [];
+            refillSwipeDeck();
+            fetchGlobalRecipes({ category: state.activeDiscoverCat, area: document.getElementById("globalAreaSelect")?.value || "" });
+            renderFavoritesGrid();
+          });
         }
       }
       if (Array.isArray(d.shoppingList)) {
@@ -3480,6 +3537,14 @@ function updateApiKeyStatusDots() {
 function populateSettingsUI() {
   if (document.getElementById("settingLang")) document.getElementById("settingLang").value = state.settings.lang || "he";
   if (document.getElementById("settingAiTranslate")) document.getElementById("settingAiTranslate").checked = state.settings.aiTranslate !== false;
+  if (document.getElementById("settingKosherMode")) document.getElementById("settingKosherMode").value = state.settings.kosherMode || "none";
+  if (document.getElementById("settingCustomExclusions")) document.getElementById("settingCustomExclusions").value = state.settings.customExclusions || "";
+  if (document.getElementById("settingFilterSaved")) document.getElementById("settingFilterSaved").checked = state.settings.filterSaved !== false;
+  const activeAllergies = new Set(state.settings.allergies || []);
+  document.querySelectorAll("#settingAllergiesGrid .allergy-chip").forEach(btn => {
+    btn.classList.toggle("active", activeAllergies.has(btn.dataset.allergy));
+  });
+  renderActiveDietaryBanner();
   document.getElementById("inpGeminiKey").value = state.settings.geminiKey || "";
   document.getElementById("inpGroqKey").value = state.settings.groqKey || "";
   document.getElementById("inpOpenRouterKey").value = state.settings.openrouterKey || "";
@@ -3769,10 +3834,19 @@ function bindEvents() {
   const pickSurprise = async () => {
     setBusy(true);
     try {
-      const res = await fetch("https://www.themealdb.com/api/json/v1/1/random.php").then(r => r.json());
-      if (res?.meals?.[0]) openRecipeModal(parseMealDbRecipe(res.meals[0]));
-      else openRecipeModal(STARTER_RECIPES[Math.floor(Math.random() * STARTER_RECIPES.length)]);
-    } catch { openRecipeModal(STARTER_RECIPES[0]); } finally { setBusy(false); }
+      const tries = hasActiveDietaryFilters() ? 6 : 1;
+      const batch = await Promise.all(Array.from({ length: tries }, () =>
+        fetch("https://www.themealdb.com/api/json/v1/1/random.php").then(r => r.json()).then(d => d?.meals?.[0]).catch(() => null)
+      ));
+      const validOnline = batch.filter(Boolean).map(parseMealDbRecipe).find(isRecipeAllowedByDietary);
+      if (validOnline) { openRecipeModal(validOnline); return; }
+      const validStarters = STARTER_RECIPES.filter(isRecipeAllowedByDietary);
+      if (validStarters.length) openRecipeModal(validStarters[Math.floor(Math.random() * validStarters.length)]);
+      else showToast(state.settings.lang === "en" ? "No surprise recipe matched your strict filters — try AI Chef!" : "לא נמצאה הפתעה תואמת לסינון — נסה לבנות אחת ב'שף AI'!");
+    } catch {
+      const fallback = STARTER_RECIPES.find(isRecipeAllowedByDietary) || STARTER_RECIPES[0];
+      openRecipeModal(fallback);
+    } finally { setBusy(false); }
   };
   document.getElementById("btnQuickRandom").onclick = pickSurprise;
   document.getElementById("btnDiscoverSurprise").onclick = pickSurprise;
@@ -3955,6 +4029,59 @@ function bindEvents() {
     await saveUserProfileToCloud(true);
   });
 
+  // ✡️ אירועי סינון כשרות, אלרגיות והחרגות (מתעדכן מיידית בכל האתר + סנכרון לענן)
+  let customExclTimer = null;
+  const applyDietarySettingsNow = async (silent = false) => {
+    state.settings.kosherMode = document.getElementById("settingKosherMode")?.value || "none";
+    state.settings.customExclusions = (document.getElementById("settingCustomExclusions")?.value || "").trim();
+    state.settings.filterSaved = document.getElementById("settingFilterSaved")?.checked !== false;
+    state.settings.updatedAt = new Date().toISOString();
+    state.bypassSavedDietary = false;
+    saveLocal(KEYS.SETTINGS, state.settings);
+    await refreshCustomExclusionsEn();
+    renderActiveDietaryBanner();
+    saveUserProfileToCloud(true);
+    state.deck = [];
+    saveSessionState({ topSwipeRecipe: null });
+    refillSwipeDeck();
+    fetchGlobalRecipes({
+      query: document.getElementById("globalSearchInput")?.value?.trim() || "",
+      category: state.activeDiscoverCat,
+      area: document.getElementById("globalAreaSelect")?.value || ""
+    });
+    renderFavoritesGrid();
+    if (!silent) {
+      showToast(state.settings.lang === "en"
+        ? "🛡️ Dietary & kosher filters updated across the entire site!"
+        : "🛡️ סינון הכשרות והאלרגיות עודכן בכל האתר וסונכרן לענן!");
+    }
+  };
+
+  document.getElementById("settingKosherMode")?.addEventListener("change", () => applyDietarySettingsNow());
+  document.getElementById("settingFilterSaved")?.addEventListener("change", () => applyDietarySettingsNow());
+  document.getElementById("settingCustomExclusions")?.addEventListener("input", () => {
+    clearTimeout(customExclTimer);
+    customExclTimer = setTimeout(() => applyDietarySettingsNow(true), 650);
+  });
+  document.querySelectorAll("#settingAllergiesGrid .allergy-chip").forEach(btn => {
+    btn.onclick = () => {
+      const key = btn.dataset.allergy;
+      const set = new Set(state.settings.allergies || []);
+      if (set.has(key)) set.delete(key); else set.add(key);
+      state.settings.allergies = Array.from(set);
+      btn.classList.toggle("active", set.has(key));
+      applyDietarySettingsNow();
+    };
+  });
+  document.getElementById("btnResetDietary")?.addEventListener("click", () => {
+    state.settings.kosherMode = "none";
+    state.settings.allergies = [];
+    state.settings.customExclusions = "";
+    state.settings.filterSaved = true;
+    populateSettingsUI();
+    applyDietarySettingsNow();
+  });
+
   document.querySelectorAll("[data-toggle-vis]").forEach(btn => {
     btn.onclick = () => {
       const inp = document.getElementById(btn.dataset.toggleVis);
@@ -3967,6 +4094,9 @@ function bindEvents() {
   document.getElementById("btnSaveSettings").onclick = async () => {
     state.settings.lang = document.getElementById("settingLang")?.value === "en" ? "en" : "he";
     state.settings.aiTranslate = document.getElementById("settingAiTranslate")?.checked !== false;
+    state.settings.kosherMode = document.getElementById("settingKosherMode")?.value || "none";
+    state.settings.customExclusions = (document.getElementById("settingCustomExclusions")?.value || "").trim();
+    state.settings.filterSaved = document.getElementById("settingFilterSaved")?.checked !== false;
     state.settings.geminiKey = document.getElementById("inpGeminiKey").value.trim();
     state.settings.groqKey = document.getElementById("inpGroqKey").value.trim();
     state.settings.openrouterKey = document.getElementById("inpOpenRouterKey").value.trim();
@@ -4228,14 +4358,15 @@ function bindEvents() {
   state.pendingScrollY = sess.scrollY || 0;
   state.scrollRestoreGuardUntil = state.pendingScrollY > 0 ? Date.now() + 4500 : 0;
 
-  if (sess.topSwipeRecipe && sess.topSwipeRecipe.id && !state.savedRecipes[sess.topSwipeRecipe.id]) {
+  if (sess.topSwipeRecipe && sess.topSwipeRecipe.id && !state.savedRecipes[sess.topSwipeRecipe.id] && isRecipeAllowedByDietary(sess.topSwipeRecipe)) {
     state.deck.unshift(sess.topSwipeRecipe);
   }
 
   bindEvents();
   populateSettingsUI();
   applyLanguage();
-
+  refreshCustomExclusionsEn();
+  
   // שחזור בחירות UI (קטגוריות, חיפוש ומיון)
   document.querySelectorAll("#swipeCategoryPills .pill").forEach(p => p.classList.toggle("active", p.dataset.swipeCat === state.deckCat));
   document.querySelectorAll("#discoverCategoryTabs .cat-tab").forEach(b => b.classList.toggle("active", b.dataset.cat === state.activeDiscoverCat));
