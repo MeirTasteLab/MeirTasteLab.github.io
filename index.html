@@ -1,0 +1,461 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#090d16" />
+  <meta name="author" content="מאיר חדד (Meir Hadad)" />
+  <title>Meir Chef's Cut — המטבח החכם</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;600;800;900&family=Outfit:wght@700;900&display=swap" rel="stylesheet" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/png" href="./icon.png" />
+  <link rel="apple-touch-icon" href="./icon.png" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="globalTopLoader" class="global-top-loader hidden"></div>
+
+  <!-- Auth Gate -->
+  <div id="authGate" class="auth-gate hidden">
+    <div class="auth-card glass">
+      <img src="./icon.png" onerror="this.style.display='none'" alt="Meir Chef's Cut" class="auth-logo" />
+      <div dir="ltr"><span class="brand-cut-pill" style="font-size:1.05rem;padding:6px 16px;">MEIR CHEF’S CUT</span></div>
+      <p class="muted-text">מאגר מתכונים עולמי, שף AI חכם, חישוב מנות וכמויות מדויק, סרטונים לפי שלב וסנכרון מלא בענן.</p>
+      <div id="authStatusMsg" class="badge badge-gold hidden" style="justify-content:center;padding:8px;"></div>
+      <button id="btnGoogleLoginGate" class="btn btn-primary full-width">🔐 התחבר עם Google (שמירה בענן)</button>
+      <button id="btnGateSignOut" class="btn btn-danger full-width hidden">🚪 החלף חשבון Google</button>
+      <button id="btnContinueLocal" class="btn btn-glass full-width">המשך במצב מקומי (ללא ענן כרגע)</button>
+    </div>
+  </div>
+
+  <!-- Top Header -->
+  <header class="top-header glass">
+    <div id="btnHeaderHome" class="header-left" title="חזור למאגר המתכונים">
+      <img src="./icon.png" onerror="this.style.display='none'" alt="Logo" class="header-logo" />
+      <div>
+        <div dir="ltr"><span class="brand-cut-pill">MEIR CHEF’S CUT</span></div>
+        <div id="syncBadge" class="sync-badge">🟠 מצב מקומי</div>
+      </div>
+    </div>
+    <div class="header-actions">
+      <button id="btnQuickRandom" class="icon-btn" title="מה לבשל היום? (הפתעה)">🎲</button>
+      <button id="btnQuickShopping" class="icon-btn" title="רשימת קניות">
+        🛒<span id="headerCartBadge" class="cart-badge hidden">0</span>
+      </button>
+      <button id="btnInstallPwa" class="icon-btn hidden" title="התקן אפליקציה">📲</button>
+      <button id="btnHeaderAccount" class="avatar-btn" title="חשבון והגדרות">
+        <span id="headerAvatarFallback">👤</span>
+        <img id="headerAvatarImg" class="hidden" alt="User" />
+      </button>
+    </div>
+  </header>
+
+  <main class="main-container">
+    <!-- TAB 1: DISCOVER & MASSIVE ONLINE DATABASE -->
+    <section id="view-discover" class="view active">
+      <div class="section-header">
+        <div>
+          <h2>🍽️ מאגר המתכונים העולמי</h2>
+          <p class="muted-text">אלפי מתכונים מהרשת לפי קטגוריות, מטבחים ורכיבים — עם תרגום חכם לעברית וסרטונים.</p>
+        </div>
+        <div class="btn-row">
+          <button id="btnDiscoverSurprise" class="btn btn-sm btn-accent">🎲 תפתיע אותי</button>
+          <button id="btnReloadGlobal" class="btn btn-sm btn-glass">🔄 רענן מאגר</button>
+        </div>
+      </div>
+
+      <form id="globalSearchForm" class="panel-box glass">
+        <div class="form-row">
+          <input id="globalSearchInput" type="search" class="input-glass" placeholder="חפש מתכון או רכיב (למשל: סלמון, פסטה, עדשים, עוף, מרק, שוקולד)..." />
+          <select id="globalAreaSelect" class="input-glass">
+            <option value="">🌍 כל המטבחים בעולם</option>
+            <option value="Italian">🇮🇹 איטלקי</option>
+            <option value="Japanese">🇯🇵 יפני</option>
+            <option value="Mexican">🇲🇽 מקסיקני</option>
+            <option value="Indian">🇮🇳 הודי</option>
+            <option value="American">🇺🇸 אמריקאי</option>
+            <option value="French">🇫🇷 צרפתי</option>
+            <option value="Greek">🇬🇷 יווני</option>
+            <option value="Thai">🇹🇭 תאילנדי</option>
+            <option value="Moroccan">🇲🇦 מרוקאי</option>
+          </select>
+          <select id="globalSortSelect" class="input-glass">
+            <option value="default">מיון: מומלץ</option>
+            <option value="fast">זמן הכנה (מהיר קודם)</option>
+            <option value="title">לפי שם (א-ת)</option>
+          </select>
+          <button type="submit" id="btnGlobalSearch" class="btn btn-primary">🔍 חפש ברשת</button>
+        </div>
+      </form>
+
+      <div class="category-tabs" id="discoverCategoryTabs">
+        <button class="cat-tab active" data-cat="all">✨ מומלצים והכל</button>
+        <button class="cat-tab" data-cat="Seafood">🐟 דגים וסלמון</button>
+        <button class="cat-tab" data-cat="Chicken">🍗 עוף</button>
+        <button class="cat-tab" data-cat="Beef">🥩 בשר ועיקריות</button>
+        <button class="cat-tab" data-cat="Pasta">🍝 פסטות ואורז</button>
+        <button class="cat-tab" data-cat="Soup">🍲 מרקים ותבשילים</button>
+        <button class="cat-tab" data-cat="Vegetarian">🥗 צמחוני ובריאות</button>
+        <button class="cat-tab" data-cat="Breakfast">🍳 בוקר ומהיר</button>
+        <button class="cat-tab" data-cat="Dessert">🍰 קינוחים ומאפים</button>
+      </div>
+
+      <div id="discoverStatus" class="muted-text" style="margin-bottom:10px;"></div>
+      <div id="discoverGrid" class="recipe-grid"></div>
+    </section>
+
+    <!-- TAB 2: AI SMART CHEF -->
+    <section id="view-ai" class="view">
+      <div class="section-header">
+        <div>
+          <h2>🤖 שף AI אישי</h2>
+          <p class="muted-text">כתוב בחופשיות מה בא לך, מה יש לך במקרר, כמה זמן או מגבלות — וה-AI יבנה ויתאים מתכון מושלם.</p>
+        </div>
+      </div>
+
+      <div class="panel-box glass">
+        <form id="aiChefForm" style="display:flex;flex-direction:column;gap:10px;">
+          <textarea id="aiChefInput" rows="3" class="input-glass" placeholder="למשל: יש לי פילה סלמון, בטטה ואורז, רוצה ארוחת ערב בריאה ועשירה בחלבון תוך 25 דקות במחבת אינדוקציה ל-2 אנשים..."></textarea>
+          <div class="form-row">
+            <select id="aiChefPeople" class="input-glass">
+              <option value="1">👤 למנה אישית (1)</option>
+              <option value="2" selected>👥 ל-2 אנשים</option>
+              <option value="4">👨‍👩‍👧‍👦 ל-4 אנשים</option>
+              <option value="6">🎉 ל-6 אנשים</option>
+              <option value="8">🍽️ לאירוח (8 אנשים)</option>
+            </select>
+            <select id="aiChefDiet" class="input-glass">
+              <option value="">ללא הגבלה תזונתית</option>
+              <option value="כשר">כשר</option>
+              <option value="עשיר בחלבון ונקי">עשיר בחלבון ונקי</option>
+              <option value="צמחוני">צמחוני</option>
+              <option value="טבעוני">טבעוני</option>
+              <option value="דל פחמימות">דל פחמימות</option>
+              <option value="מהיר עד 20 דקות">מהיר עד 20 דקות</option>
+            </select>
+            <button type="submit" id="btnAiChefGo" class="btn btn-accent">✨ בחר ובנה לי מתכון</button>
+          </div>
+        </form>
+
+        <div class="ai-chips">
+          <button type="button" class="chip-btn" data-ai-prompt="מרק עדשים וירקות עשיר, מחמם ובריא בסיר אחד">🍲 מרק עדשים וירקות</button>
+          <button type="button" class="chip-btn" data-ai-prompt="פילה סלמון עסיסי עם אורז וירקות מוקפצים ב-20 דקות">🐟 סלמון ואורז מהיר</button>
+          <button type="button" class="chip-btn" data-ai-prompt="ארוחת ערב קלה, משביעה ועשירה בחלבון ב-15 דקות">⚡ חלבון מהיר לערב</button>
+          <button type="button" class="chip-btn" data-ai-prompt="קינוח שוקולד ביתי מרשים וקל להכנה בלי מיקסר">🍫 קינוח שוקולד קל</button>
+        </div>
+
+        <div id="aiChefStatus" class="muted-text"></div>
+      </div>
+
+      <div id="aiChefResults" class="recipe-grid"></div>
+    </section>
+
+    <!-- TAB 3: SMART UPLOAD (IMAGE OR TEXT -> AI STRUCTURES & COMPLETES) -->
+    <section id="view-upload" class="view">
+      <div class="section-header">
+        <div>
+          <h2>📸 העלאה וסידור מתכון חכם (AI)</h2>
+          <p class="muted-text">העלה תמונה של מנה, צילום מסך של מתכון, או הדבק טקסט מבולגן — ה-AI יסדר הכל בצורה מקצועית וישלים כל פרט שחסר.</p>
+        </div>
+      </div>
+
+      <div class="panel-box glass">
+        <div class="btn-row">
+          <label class="btn btn-primary" style="cursor:pointer;">
+            📷 העלה תמונה של מנה / מתכון
+            <input id="uploadRecipeImgInput" type="file" accept="image/*" hidden />
+          </label>
+          <button type="button" id="btnClearUploadImg" class="btn btn-sm btn-danger hidden">✕ הסר תמונה</button>
+        </div>
+        <div id="uploadImgPreviewWrap" class="hidden" style="max-width:340px;">
+          <img id="uploadImgPreview" src="" alt="תצוגה מקדימה" style="width:100%;max-height:220px;object-fit:contain;border-radius:14px;border:1px solid var(--border-gold);background:#0f172a;" />
+        </div>
+
+        <textarea id="uploadRecipeTextInput" rows="5" class="input-glass" placeholder="הדבק כאן טקסט של מתכון מוואטסאפ / אתר / הערות אישיות, או כתוב רק שם מנה וכמה רכיבים (ה-AI ישלים את הכמויות, ההכנות מראש, הזמנים והשלבים המדויקים)..."></textarea>
+
+        <div class="btn-row">
+          <button type="button" id="btnAiStructureRecipe" class="btn btn-accent">✨ נתח, סדר והשלם עם AI</button>
+          <button type="button" id="btnManualBlankRecipe" class="btn btn-glass">✍️ צור מתכון ריק ידנית</button>
+        </div>
+        <div id="uploadAiStatus" class="muted-text"></div>
+      </div>
+
+      <!-- Editable Structured Form -->
+      <form id="recipeEditorForm" class="panel-box glass hidden">
+        <input type="hidden" id="edRecipeId" />
+        <h3 id="editorFormHeading">📝 עריכת מתכון מסודר</h3>
+        <div class="form-row">
+          <div>
+            <label class="muted-text">שם המתכון</label>
+            <input id="edTitle" required class="input-glass" />
+          </div>
+          <div>
+            <label class="muted-text">קטגוריה</label>
+            <select id="edCategory" class="input-glass">
+              <option value="Seafood">🐟 דגים וסלמון</option>
+              <option value="Chicken">🍗 עוף</option>
+              <option value="Beef">🥩 בשר ועיקריות</option>
+              <option value="Pasta">🍝 פסטות ואורז</option>
+              <option value="Soup">🍲 מרקים ותבשילים</option>
+              <option value="Vegetarian">🥗 צמחוני ובריאות</option>
+              <option value="Breakfast">🍳 בוקר ומהיר</option>
+              <option value="Dessert">🍰 קינוחים ומאפים</option>
+            </select>
+          </div>
+        </div>
+
+        <div>
+          <label class="muted-text">תיאור קצר וברור</label>
+          <textarea id="edDesc" rows="2" class="input-glass"></textarea>
+        </div>
+
+        <div class="form-row">
+          <div><label class="muted-text">מנות בסיס</label><input id="edServings" type="number" min="1" value="4" class="input-glass" /></div>
+          <div><label class="muted-text">זמן הכנה (דק׳)</label><input id="edPrepTime" type="number" min="0" value="15" class="input-glass" /></div>
+          <div><label class="muted-text">זמן בישול (דק׳)</label><input id="edCookTime" type="number" min="0" value="25" class="input-glass" /></div>
+          <div><label class="muted-text">קלוריות למנה (משוער)</label><input id="edCalories" type="number" min="0" value="400" class="input-glass" /></div>
+        </div>
+
+        <div>
+          <label class="muted-text">קישור סרטון הדרכה ראשי (YouTube — אופציונלי)</label>
+          <input id="edVideoUrl" dir="ltr" placeholder="https://www.youtube.com/watch?v=..." class="input-glass" />
+        </div>
+
+        <div>
+          <label class="muted-text">הכנות מראש (שורה לכל פעולה: קיצוץ, השריה, חימום תנור...)</label>
+          <textarea id="edPrepAhead" rows="3" class="input-glass"></textarea>
+        </div>
+
+        <div>
+          <label class="muted-text">רכיבים (שורה לכל רכיב בפורמט: כמות | יחידה | שם הרכיב — למשל: 2 | כפות | שמן זית)</label>
+          <textarea id="edIngredients" rows="6" class="input-glass"></textarea>
+        </div>
+
+        <div>
+          <label class="muted-text">שלבי הכנה מסודרים (שורה לכל שלב; להוספת סרטון לשלב ספציפי הוסף: | https://youtu.be/...)</label>
+          <textarea id="edSteps" rows="6" class="input-glass"></textarea>
+        </div>
+
+        <div>
+          <label class="muted-text">טיפים של שף והגשה</label>
+          <textarea id="edTips" rows="2" class="input-glass"></textarea>
+        </div>
+
+        <div class="btn-row">
+          <button type="submit" class="btn btn-success">💾 שמור בספר המתכונים ובענן</button>
+          <button type="button" id="btnCancelEdit" class="btn btn-glass">ביטול</button>
+        </div>
+      </form>
+    </section>
+
+    <!-- TAB 4: FAVORITES & MY COOKBOOK -->
+    <section id="view-favorites" class="view">
+      <div class="section-header">
+        <div>
+          <h2>❤️ ספר המתכונים והמועדפים שלי</h2>
+          <p class="muted-text">כל המתכונים ששמרת, אהבת, הכנת או העלית — מסונכרנים בענן.</p>
+        </div>
+        <input id="favSearchInput" type="search" class="input-glass" style="max-width:300px;" placeholder="חפש בספר שלי..." />
+      </div>
+
+      <div class="category-tabs" id="favFilterTabs">
+        <button class="cat-tab active" data-fav-cat="all">📚 הכל (<span id="cnt-fav-all">0</span>)</button>
+        <button class="cat-tab" data-fav-cat="favorite">❤️ מועדפים (<span id="cnt-fav-favorite">0</span>)</button>
+        <button class="cat-tab" data-fav-cat="want">📌 רוצה להכין (<span id="cnt-fav-want">0</span>)</button>
+        <button class="cat-tab" data-fav-cat="cooked">✅ הכנתי ואהבתי (<span id="cnt-fav-cooked">0</span>)</button>
+        <button class="cat-tab" data-fav-cat="mine">👨‍🍳 המתכונים שלי (<span id="cnt-fav-mine">0</span>)</button>
+      </div>
+
+      <div id="favoritesGrid" class="recipe-grid"></div>
+    </section>
+
+    <!-- TAB 5: SMART SHOPPING LIST -->
+    <section id="view-shopping" class="view">
+      <div class="section-header">
+        <div>
+          <h2>🛒 רשימת קניות חכמה</h2>
+          <p class="muted-text">מתעדכנת ישירות מהמתכונים לפי כמות המנות שבחרת — ומסונכרנת בענן.</p>
+        </div>
+        <div class="btn-row">
+          <button id="btnShareShopping" class="btn btn-sm btn-success">📤 העתק / שתף לוואטסאפ</button>
+          <button id="btnClearBought" class="btn btn-sm btn-glass">🧹 נקה שנקנו</button>
+          <button id="btnClearAllShopping" class="btn btn-sm btn-danger">🗑️ רוקן הכל</button>
+        </div>
+      </div>
+
+      <form id="addShoppingForm" class="panel-box glass">
+        <div class="btn-row">
+          <input id="manualShopInput" type="text" class="input-glass" style="flex:1;" placeholder="הוסף מצרך ידנית (למשל: 500 גרם פילה סלמון)..." required />
+          <button type="submit" class="btn btn-primary">➕ הוסף</button>
+        </div>
+      </form>
+
+      <div id="shoppingListContainer" class="sub-card"></div>
+    </section>
+
+    <!-- TAB 6: ACCOUNT, CLOUD, API KEYS, BACKUP & ADMIN -->
+    <section id="view-account" class="view">
+      <div class="section-header">
+        <h2>⚙️ חשבון, ענן, מפתחות API וניהול</h2>
+      </div>
+
+      <div class="settings-grid">
+        <div class="glass panel-box">
+          <h3>☁️ חשבון Google וסנכרון ענן</h3>
+          <div id="accountUserBox" class="muted-text"></div>
+          <div class="btn-row">
+            <button id="btnGoogleSignIn" class="btn btn-primary">🔐 התחבר עם Google</button>
+            <button id="btnGoogleSignOut" class="btn btn-danger hidden">🚪 התנתק ונקה מטמון</button>
+            <button id="btnForceSync" class="btn btn-glass hidden">🔄 סנכרן עכשיו</button>
+          </div>
+        </div>
+
+        <div class="glass panel-box">
+          <h3>📦 גיבוי ושחזור מלא (כולל מפתחות והגדרות)</h3>
+          <p class="muted-text">מייצא את כל המתכונים, המועדפים, רשימת הקניות, ההגדרות ומפתחות ה-API.</p>
+          <div class="btn-row">
+            <button id="btnExportJson" class="btn btn-accent">⬇️ גיבוי מלא (JSON)</button>
+            <button id="btnExportTxt" class="btn btn-glass">📄 ייצוא טקסט (TXT)</button>
+            <label class="btn btn-primary" style="cursor:pointer;">
+              ⬆️ ייבוא גיבוי
+              <input id="inputImportBackup" type="file" accept=".json,.txt" hidden />
+            </label>
+          </div>
+        </div>
+
+        <div class="glass panel-box full-span">
+          <h3>🔑 מפתחות API (נשמרים ומסונכרנים אוטומטית בענן שלך)</h3>
+          <p class="muted-text">מאגר TheMealDB והחיפוש החינמי פועלים ללא מפתח. להוספת סריקת תמונות, AI מהיר ו-360,000+ מתכונים נוספים — הזן מפתחות חינמיים:</p>
+
+          <div class="form-row">
+            <div>
+              <div style="display:flex;justify-content:space-between;margin-bottom:4px;">
+                <label class="muted-text">Google Gemini API Key (תמונות + AI חכם)</label>
+                <a href="https://aistudio.google.com/app/apikey" target="_blank" style="color:#fbbf24;font-size:0.78rem;font-weight:700;">השג חינם ↗</a>
+              </div>
+              <input id="inpGeminiKey" type="password" dir="ltr" class="input-glass" placeholder="AIzaSy..." />
+            </div>
+            <div>
+              <div style="display:flex;justify-content:space-between;margin-bottom:4px;">
+                <label class="muted-text">Groq API Key (גיבוי AI מהיר)</label>
+                <a href="https://console.groq.com/keys" target="_blank" style="color:#fbbf24;font-size:0.78rem;font-weight:700;">השג חינם ↗</a>
+              </div>
+              <input id="inpGroqKey" type="password" dir="ltr" class="input-glass" placeholder="gsk_..." />
+            </div>
+            <div>
+              <div style="display:flex;justify-content:space-between;margin-bottom:4px;">
+                <label class="muted-text">OpenRouter API Key (אופציונלי)</label>
+                <a href="https://openrouter.ai/keys" target="_blank" style="color:#fbbf24;font-size:0.78rem;font-weight:700;">השג חינם ↗</a>
+              </div>
+              <input id="inpOpenRouterKey" type="password" dir="ltr" class="input-glass" placeholder="sk-or-..." />
+            </div>
+            <div>
+              <div style="display:flex;justify-content:space-between;margin-bottom:4px;">
+                <label class="muted-text">Spoonacular API Key (360K+ מתכונים)</label>
+                <a href="https://spoonacular.com/food-api/console#Profile" target="_blank" style="color:#fbbf24;font-size:0.78rem;font-weight:700;">השג חינם ↗</a>
+              </div>
+              <input id="inpSpoonacularKey" type="password" dir="ltr" class="input-glass" placeholder="מפתח Spoonacular חינמי..." />
+            </div>
+          </div>
+
+          <div>
+            <label class="muted-text">הגדרות Firebase Config (JSON — הדבק כאן את הפרטים מהפרויקט החדש שלך ב-Firebase Console)</label>
+            <textarea id="inpFirebaseCfg" rows="4" dir="ltr" class="input-glass" style="font-family:monospace;font-size:0.8rem;" placeholder='{"apiKey":"...","authDomain":"...","projectId":"..."}'></textarea>
+          </div>
+
+          <div class="btn-row">
+            <button id="btnSaveSettings" class="btn btn-primary">💾 שמור וסנכרן לענן</button>
+            <button id="btnTestAiKeys" class="btn btn-glass">🧪 בדוק חיבור AI</button>
+          </div>
+          <div id="apiTestOut" class="muted-text"></div>
+        </div>
+
+        <!-- Admin Panel (ONLY for meirhadad74@gmail.com & meirhadad75@gmail.com) -->
+        <div id="adminUsersPanel" class="glass panel-box full-span hidden">
+          <h3>👑 ניהול ואישור משתמשים (אדמין בלבד)</h3>
+          <form id="adminAddEmailForm" class="btn-row">
+            <input id="adminAddEmailInput" type="email" dir="ltr" class="input-glass" style="flex:1;" placeholder="אשר מראש כתובת Gmail..." required />
+            <button type="submit" class="btn btn-accent">✅ הוסף ואשר</button>
+          </form>
+          <div id="adminUsersList" style="display:flex;flex-direction:column;gap:8px;"></div>
+        </div>
+      </div>
+
+      <footer class="site-footer">
+        <span>© <span id="copyrightYear">2026</span> Meir Chef's Cut — כל הזכויות שמורות למאיר חדד. אין להעתיק או להפיץ ללא אישור.</span>
+        <button id="btnOpenLegal" class="footer-link" style="margin-right:8px;">תנאי שימוש וזכויות יוצרים ⚖️</button>
+      </footer>
+    </section>
+  </main>
+
+  <!-- Bottom Navigation -->
+  <nav class="bottom-nav glass">
+    <button class="nav-item active" data-view="discover"><span class="nav-icon">🍽️</span><span class="nav-text">מאגר</span></button>
+    <button class="nav-item" data-view="ai"><span class="nav-icon">🤖</span><span class="nav-text">שף AI</span></button>
+    <button class="nav-item" data-view="upload"><span class="nav-icon">📸</span><span class="nav-text">העלאה</span></button>
+    <button class="nav-item" data-view="favorites"><span class="nav-icon">❤️</span><span class="nav-text">הספר שלי</span></button>
+    <button class="nav-item" data-view="shopping"><span class="nav-icon">🛒</span><span class="nav-text">קניות</span></button>
+    <button class="nav-item" data-view="account"><span class="nav-icon">⚙️</span><span class="nav-text">חשבון</span></button>
+  </nav>
+
+  <!-- Smart Scroll Dock -->
+  <div id="scrollDock" class="scroll-dock is-hidden">
+    <button id="scrollTopBtn" class="scroll-btn" title="למעלה">▲</button>
+    <div id="scrollDockDiv" class="scroll-dock-divider"></div>
+    <button id="scrollBotBtn" class="scroll-btn" title="למטה">▼</button>
+  </div>
+
+  <!-- Floating Cooking Timer Dock -->
+  <div id="timerDock" class="timer-dock hidden">
+    <div>
+      <div id="timerLabel" style="font-size:0.74rem;color:var(--text-muted);">טיימר בישול</div>
+      <div id="timerDisplay" class="timer-num">00:00</div>
+    </div>
+    <button id="timerAddMinBtn" class="btn btn-xs btn-glass">+1 דק׳</button>
+    <button id="timerStopBtn" class="btn btn-xs btn-danger">✕</button>
+  </div>
+
+  <!-- Recipe Full Detail Modal -->
+  <div id="recipeModalOverlay" class="modal-overlay hidden">
+    <div class="modal-bubble glass">
+      <button id="btnCloseRecipeModal" class="modal-close-btn">✕</button>
+      <div id="recipeModalContent" class="modal-content"></div>
+    </div>
+  </div>
+
+  <!-- Fullscreen Cooking Mode Modal -->
+  <div id="cookingModeOverlay" class="modal-overlay hidden">
+    <div class="modal-bubble cooking-mode-box glass">
+      <button id="btnCloseCookingMode" class="modal-close-btn">✕</button>
+      <div style="display:flex;justify-content:space-between;align-items:center;padding-left:42px;">
+        <h3 id="cookModeTitle">👨‍🍳 מצב בישול</h3>
+        <span id="cookModeCounter" class="badge badge-gold">שלב 1/1</span>
+      </div>
+      <div id="cookModeStepText" class="cooking-step-big"></div>
+      <div id="cookModeExtra" class="btn-row"></div>
+      <div class="btn-row" style="justify-content:space-between;">
+        <button id="cookPrevBtn" class="btn btn-glass">→ שלב קודם</button>
+        <button id="cookNextBtn" class="btn btn-accent">שלב הבא ←</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Legal Modal -->
+  <div id="legalModalOverlay" class="modal-overlay hidden">
+    <div class="modal-bubble glass" style="max-width:480px;padding:22px;gap:14px;">
+      <button id="btnCloseLegal" class="modal-close-btn hidden">✕</button>
+      <h3>⚖️ זכויות יוצרים ותנאי שימוש</h3>
+      <div class="sub-card" style="border-right:4px solid var(--accent);">
+        <p>כל הזכויות ב-<strong>Meir Chef's Cut</strong>, בעיצוב ובקוד שמורות למאיר חדד. אין להעתיק או להפיץ ללא אישור מראש.</p>
+        <p class="muted-text" style="margin-top:6px;">המתכונים האישיים, המועדפים ומפתחות ה-API שלך פרטיים ומאובטחים בחשבון ה-Google שלך בלבד.</p>
+      </div>
+      <button id="btnAcceptLegal" class="btn btn-primary full-width">✅ הבנתי ומאשר</button>
+    </div>
+  </div>
+
+  <div id="toastContainer" class="toast-container"></div>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
