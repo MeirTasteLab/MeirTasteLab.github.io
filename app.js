@@ -22,7 +22,8 @@ const KEYS = {
   SETTINGS: "mcc_settings_v1",
   TRANS: "mcc_trans_cache_v1",
   LEGAL: "mcc_legal_ack_v1",
-  LOCAL_BYPASS: "mcc_local_bypass_v1"
+  LOCAL_BYPASS: "mcc_local_bypass_v1",
+  SWIPE_MEM: "mcc_swipe_mem_v1"
 };
 
 // =========================================================================
@@ -156,6 +157,14 @@ const state = {
   discoverList: [...STARTER_RECIPES],
   activeDiscoverCat: "all",
   activeFavCat: "all",
+  activeView: "swipe",
+  // Tinder-style Swipe Deck State
+  deck: [],
+  deckCat: "all",
+  seenIds: new Set(loadLocal(KEYS.SWIPE_MEM, [])),
+  swipeHistory: [],
+  isLoadingDeck: false,
+  // Active Modal & Scaler
   currentRecipe: null,
   scaleMode: "servings", // 'servings' | 'people'
   scaleServings: 4,
@@ -249,7 +258,15 @@ const I18N = {
     saveSettingsBtn: "💾 שמור וסנכרן לענן", testAiBtn: "🧪 בדוק חיבור AI",
     adminH3: "👑 ניהול ואישור משתמשים (אדמין בלבד)",
     adminPh: "אשר מראש כתובת Gmail...", adminAddBtn: "✅ הוסף ואשר",
-    navDiscover: "מאגר", navAi: "שף AI", navUpload: "העלאה", navFav: "הספר שלי", navShop: "קניות", navAcc: "חשבון",
+    navSwipe: "גלה", navDiscover: "מאגר", navAi: "שף AI", navUpload: "העלאה", navFav: "הספר שלי", navShop: "קניות", navAcc: "חשבון",
+    swipeUndo: "חזור", swipeLoader: "טוען מתכונים מותאמים לטעם שלך...",
+    swipeHints: "ימינה: אהבתי • שמאלה: לא בשבילי • למעלה: הכנתי • למטה: הסתר • לחיצה: מתכון מלא",
+    tapCardHint: "לחץ על הכרטיס למתכון המלא, כמויות, הכנות וסרטון ▲",
+    stampLike: "♥ אהבתי", stampNope: "✕ לא בשבילי", stampCooked: "👨‍🍳 הכנתי", stampHide: "🚫 הסתר",
+    matchPct: (p) => `🎯 ${p}% התאמה לטעם שלך`,
+    userRatingTitle: "⭐ הדירוג האישי שלך (מלמד את מנוע הטעם)",
+    userRatingHint: "בחר 1–10 כדי לדייק את המתכונים שיופיעו בהחלקות",
+    userRated: (n) => `דירגת ${n}/10 (לחץ שוב להסרה)`,
     loadingGlobal: "⏳ טוען ומתרגם מתכונים מהמאגר העולמי...",
     showingCount: (n) => `מוצגים ${n} מתכונים מוכנים להכנה`,
     noRecipesFound: "לא נמצאו מתכונים.",
@@ -333,7 +350,15 @@ const I18N = {
     saveSettingsBtn: "💾 Save & Sync to Cloud", testAiBtn: "🧪 Test AI Connection",
     adminH3: "👑 User Management & Approval (Admin Only)",
     adminPh: "Pre-approve Gmail address...", adminAddBtn: "✅ Add & Approve",
-    navDiscover: "Explore", navAi: "AI Chef", navUpload: "Upload", navFav: "Cookbook", navShop: "Shopping", navAcc: "Account",
+    navSwipe: "Swipe", navDiscover: "Catalog", navAi: "AI Chef", navUpload: "Upload", navFav: "Cookbook", navShop: "Shopping", navAcc: "Account",
+    swipeUndo: "Undo", swipeLoader: "Loading recipes matched to your taste...",
+    swipeHints: "Right: LIKE • Left: NOPE • Up: COOKED • Down: HIDE • Tap: Full Recipe",
+    tapCardHint: "Tap card for full recipe, scaler, prep & video ▲",
+    stampLike: "♥ LIKE", stampNope: "✕ NOPE", stampCooked: "👨‍🍳 COOKED", stampHide: "🚫 HIDE",
+    matchPct: (p) => `🎯 ${p}% Taste Match`,
+    userRatingTitle: "⭐ Your Personal Rating (Trains Taste Engine)",
+    userRatingHint: "Pick 1–10 to personalize your swipe feed",
+    userRated: (n) => `Rated ${n}/10 (tap again to clear)`,
     loadingGlobal: "⏳ Loading & translating recipes from global database...",
     showingCount: (n) => `Showing ${n} recipes ready to cook`,
     noRecipesFound: "No recipes found.",
@@ -494,6 +519,25 @@ function applyLanguage() {
     if (CAT_LABELS[o.value]) o.textContent = CAT_LABELS[o.value][lang];
   });
 
+ // Swipe Main Page
+  setText("#swipeLoaderText", t("swipeLoader"));
+  setText("#swipeHints", t("swipeHints"));
+  const undoSpan = document.querySelector("#btnUndoSwipe span");
+  if (undoSpan) undoSpan.textContent = t("swipeUndo");
+  const swipePillLabels = {
+    all: isHe ? "✨ הכל" : "✨ All",
+    Seafood: isHe ? "🐟 דגים" : "🐟 Seafood",
+    Chicken: isHe ? "🍗 עוף" : "🍗 Chicken",
+    Beef: isHe ? "🥩 בשר" : "🥩 Beef",
+    Pasta: isHe ? "🍝 פסטה" : "🍝 Pasta",
+    Soup: isHe ? "🍲 מרקים" : "🍲 Soups",
+    Vegetarian: isHe ? "🥗 צמחוני" : "🥗 Veggie",
+    Dessert: isHe ? "🍰 קינוחים" : "🍰 Desserts"
+  };
+  document.querySelectorAll("#swipeCategoryPills .pill").forEach(p => {
+    if (swipePillLabels[p.dataset.swipeCat]) p.textContent = swipePillLabels[p.dataset.swipeCat];
+  });
+
   // Favorites
   setText("#view-favorites .section-header h2", t("favH2"));
   setText("#view-favorites .section-header p", t("favSub"));
@@ -502,8 +546,10 @@ function applyLanguage() {
     all: isHe ? "📚 הכל" : "📚 All",
     favorite: isHe ? "❤️ מועדפים" : "❤️ Favorites",
     want: isHe ? "📌 רוצה להכין" : "📌 Want to Cook",
-    cooked: isHe ? "✅ הכנתי ואהבתי" : "✅ Cooked",
-    mine: isHe ? "👨‍🍳 המתכונים שלי" : "👨‍🍳 My Recipes"
+    cooked: isHe ? "👨‍🍳 הכנתי" : "👨‍🍳 Cooked",
+    mine: isHe ? "📝 המתכונים שלי" : "📝 My Recipes",
+    nope: isHe ? "❌ לא בשבילי" : "❌ Nope",
+    hide: isHe ? "🚫 מוסתרים" : "🚫 Hidden"
   };
   document.querySelectorAll("#favFilterTabs .cat-tab").forEach(b => {
     const k = b.dataset.favCat;
@@ -540,7 +586,7 @@ function applyLanguage() {
   setText('#adminAddEmailForm button[type="submit"]', t("adminAddBtn"));
 
   // Bottom Nav
-  const navMap = { discover: "navDiscover", ai: "navAi", upload: "navUpload", favorites: "navFav", shopping: "navShop", account: "navAcc" };
+  const navMap = { swipe: "navSwipe", discover: "navDiscover", ai: "navAi", upload: "navUpload", favorites: "navFav" };
   document.querySelectorAll(".bottom-nav .nav-item").forEach(b => {
     const span = b.querySelector(".nav-text");
     if (span && navMap[b.dataset.view]) span.textContent = t(navMap[b.dataset.view]);
@@ -1215,6 +1261,337 @@ function getYoutubeId(url = "") {
   return m ? m[1] : "";
 }
 
+// =========================================================================
+// 🔥 מנוע ההחלקות בסגנון טינדר (4 כיוונים) + מנוע למידת טעם חכם למתכונים
+// =========================================================================
+function buildRecipeTasteProfile() {
+  const catScores = {};
+  const areaScores = {};
+  Object.values(state.savedRecipes).forEach(r => {
+    let w = 0;
+    const ur = Number(r.userRating || 0);
+    if (ur >= 1 && ur <= 10) w = ur >= 8 ? 4 : (ur >= 6 ? 1.5 : -3);
+    else if (r.favTag === "favorite") w = 3.2;
+    else if (r.favTag === "cooked") w = 3.6;
+    else if (r.favTag === "want") w = 2.0;
+    else if (r.favTag === "nope") w = -2.8;
+    else if (r.favTag === "hide") w = -4.5;
+
+    if (r.category) catScores[r.category] = (catScores[r.category] || 0) + w;
+    if (r.area) areaScores[r.area] = (areaScores[r.area] || 0) + w * 0.7;
+  });
+  const topCats = Object.entries(catScores).filter(([, s]) => s > 0).sort((a, b) => b[1] - a[1]).map(([c]) => c);
+  return { catScores, areaScores, topCats };
+}
+
+function scoreRecipeForUser(r, profile) {
+  let score = 0;
+  if (r.category && profile.catScores[r.category]) score += profile.catScores[r.category] * 2.2;
+  if (r.area && profile.areaScores[r.area]) score += profile.areaScores[r.area] * 1.6;
+  if (r.videoUrl) score += 1.5;
+  score += Math.random() * 2.5;
+  const matchScore = Math.max(70, Math.min(99, Math.round(78 + score * 1.4)));
+  return { rawScore: score, matchScore };
+}
+
+function saveSwipeMemory() {
+  const arr = Array.from(state.seenIds).slice(-1200);
+  saveLocal(KEYS.SWIPE_MEM, arr);
+  saveUserProfileToCloud();
+}
+
+async function refillSwipeDeck() {
+  if (state.isLoadingDeck || state.deck.length >= 6) return;
+  state.isLoadingDeck = true;
+  const loader = document.getElementById("swipeDeckLoader");
+  if (loader) loader.classList.toggle("hidden", state.deck.length > 0);
+
+  try {
+    const profile = buildRecipeTasteProfile();
+    const inDeckIds = new Set(state.deck.map(d => d.id));
+    const candidates = [];
+    const seenBatch = new Set();
+
+    const addCandidate = (rec) => {
+      if (!rec || !rec.id || !rec.image) return;
+      if (state.savedRecipes[rec.id] || state.seenIds.has(rec.id) || inDeckIds.has(rec.id) || seenBatch.has(rec.id)) return;
+      seenBatch.add(rec.id);
+      const { rawScore, matchScore } = scoreRecipeForUser(rec, profile);
+      candidates.push({ ...rec, _rawScore: rawScore, matchScore });
+    };
+
+    // 1) מתכוני בסיס תואמים
+    STARTER_RECIPES.forEach(r => {
+      if (state.deckCat === "all" || r.category === state.deckCat) {
+        addCandidate({ ...JSON.parse(JSON.stringify(r)), _sourceLang: "he" });
+      }
+    });
+
+    // 2) משיכה אינסופית מ-TheMealDB לפי טעם המשתמש / קטגוריה + אקראיים לגיוון
+    const reqs = [];
+    const targetCats = state.deckCat !== "all"
+      ? [state.deckCat]
+      : (profile.topCats.length ? [profile.topCats[0], "Seafood", "Chicken", "Pasta"] : ["Seafood", "Chicken", "Pasta", "Vegetarian"]);
+
+    if (state.deckCat === "Soup") {
+      reqs.push(fetch("https://www.themealdb.com/api/json/v1/1/search.php?s=soup").then(r => r.json()).then(d => d.meals || []).catch(() => []));
+    } else {
+      const pickCat = targetCats[Math.floor(Math.random() * targetCats.length)];
+      reqs.push(
+        fetch(`https://www.themealdb.com/api/json/v1/1/filter.php?c=${encodeURIComponent(pickCat)}`)
+          .then(r => r.json())
+          .then(async (d) => {
+            const stubs = (d.meals || []).sort(() => Math.random() - 0.5).slice(0, 6);
+            const fulls = await Promise.all(stubs.map(s =>
+              fetch(`https://www.themealdb.com/api/json/v1/1/lookup.php?i=${encodeURIComponent(s.idMeal)}`)
+                .then(x => x.json()).then(j => j.meals?.[0]).catch(() => null)
+            ));
+            return fulls.filter(Boolean);
+          }).catch(() => [])
+      );
+    }
+
+    if (state.deckCat === "all") {
+      for (let i = 0; i < 4; i++) {
+        reqs.push(fetch("https://www.themealdb.com/api/json/v1/1/random.php").then(r => r.json()).then(d => d.meals || []).catch(() => []));
+      }
+    }
+
+    const mealsBatches = (await Promise.all(reqs)).flat();
+    mealsBatches.forEach(m => { if (m && m.idMeal) addCandidate(parseMealDbRecipe(m)); });
+
+    // אם אזלו כל הפריטים שלא נראו בקטגוריה — מאפשר רענון חלק של פריטים שלא נשמרו
+    if (candidates.length === 0 && mealsBatches.length > 0) {
+      mealsBatches.forEach(m => {
+        const parsed = parseMealDbRecipe(m);
+        if (!state.savedRecipes[parsed.id] && !inDeckIds.has(parsed.id) && !seenBatch.has(parsed.id)) {
+          seenBatch.add(parsed.id);
+          candidates.push({ ...parsed, _rawScore: Math.random(), matchScore: 84 });
+        }
+      });
+    }
+
+    candidates.sort((a, b) => b._rawScore - a._rawScore);
+    const chosen = candidates.slice(0, 8);
+    const lang = state.settings.lang;
+
+    // תרגום מהיר לכותרות ולתיאורי הכרטיסים הראשונים לפני הצגה
+    await Promise.all(chosen.slice(0, 3).map(async (c) => {
+      if (needsTranslationTo(c.title, lang)) c.title = await translateTextSmart(c.title, lang);
+      if (needsTranslationTo(c.description, lang)) c.description = await translateTextSmart(c.description, lang);
+      if (c.ingredients?.length) {
+        await Promise.all(c.ingredients.slice(0, 4).map(async (ing) => {
+          if (needsTranslationTo(ing.name, lang)) ing.name = await translateTextSmart(ing.name, lang);
+        }));
+      }
+    }));
+
+    state.deck.push(...chosen);
+    renderSwipeDeck();
+
+    // תרגום ברקע לשאר הכרטיסים בחפיסה
+    chosen.slice(3).forEach(async (c) => {
+      if (needsTranslationTo(c.title, lang)) c.title = await translateTextSmart(c.title, lang);
+      if (needsTranslationTo(c.description, lang)) c.description = await translateTextSmart(c.description, lang);
+    });
+  } catch (err) {
+    console.warn("Swipe deck refill error:", err);
+  } finally {
+    state.isLoadingDeck = false;
+    if (loader) loader.classList.toggle("hidden", state.deck.length > 0);
+  }
+}
+
+function buildSwipeCardHtml(r) {
+  const totalMins = (Number(r.prepTime) || 15) + (Number(r.cookTime) || 25);
+  const ingPreview = (r.ingredients || []).slice(0, 4).map(i => `<span class="ing-mini-pill">${esc(i.name)}</span>`).join("");
+  return `
+    <img class="card-poster-bg" src="${esc(r.image || './icon.png')}" alt="${esc(r.title)}" draggable="false" />
+    <div class="card-gradient-overlay"></div>
+
+    <div class="swipe-stamp stamp-like">${t("stampLike")}</div>
+    <div class="swipe-stamp stamp-nope">${t("stampNope")}</div>
+    <div class="swipe-stamp stamp-cooked">${t("stampCooked")}</div>
+    <div class="swipe-stamp stamp-hide">${t("stampHide")}</div>
+
+    <div class="card-top-bar">
+      <span class="badge badge-gold">${esc(catLabel(r.category))}</span>
+      ${r.matchScore ? `<span class="badge badge-match">${t("matchPct", r.matchScore)}</span>` : ""}
+      ${r.area ? `<span class="badge badge-blue">🌍 ${esc(areaLabel(r.area))}</span>` : ""}
+      ${r.videoUrl ? `<span class="badge">${t("videoBadge")}</span>` : ""}
+    </div>
+
+    <div class="card-bottom-info">
+      <div class="card-big-title">${esc(r.title)}</div>
+      <div class="card-meta-row">
+        <span>⏱️ ${totalMins} ${t("mins")}</span>
+        <span>🍽️ ${r.servings || 4} ${t("servingsLbl")}</span>
+        ${r.calories ? `<span>🔥 ~${r.calories} ${t("kcalPerServing")}</span>` : ""}
+        ${(r.ingredients || []).length ? `<span>🧺 ${r.ingredients.length}</span>` : ""}
+      </div>
+      ${ingPreview ? `<div class="card-ing-pills">${ingPreview}</div>` : ""}
+      ${r.description ? `<p class="card-overview">${esc(r.description)}</p>` : ""}
+      <div class="card-tap-hint">${t("tapCardHint")}</div>
+    </div>
+  `;
+}
+
+function createSwipeCardEl(r, isTop) {
+  const card = document.createElement("div");
+  card.className = `tinder-card ${isTop ? "top-card" : "under-card"}`;
+  card.dataset.recId = r.id;
+  card.innerHTML = buildSwipeCardHtml(r);
+  if (isTop) attachRecipeSwipePhysics(card, r);
+  return card;
+}
+
+function renderSwipeDeck() {
+  const stack = document.getElementById("cardStack");
+  if (!stack) return;
+  stack.innerHTML = "";
+  const visible = state.deck.slice(0, 2);
+  document.getElementById("btnUndoSwipe").disabled = state.swipeHistory.length === 0;
+  if (!visible.length) { refillSwipeDeck(); return; }
+
+  // טעינה מוקדמת של תמונות הכרטיסים הבאים
+  state.deck.slice(0, 4).forEach(it => { if (it.image) { const im = new Image(); im.src = it.image; } });
+
+  visible.slice().reverse().forEach((r, idx) => {
+    const isTop = idx === visible.length - 1;
+    stack.appendChild(createSwipeCardEl(r, isTop));
+  });
+}
+
+function attachRecipeSwipePhysics(card, recipe) {
+  let startX = 0, startY = 0, dx = 0, dy = 0, dragging = false, rafId = null, activeStamp = null;
+  const sLike = card.querySelector(".stamp-like");
+  const sNope = card.querySelector(".stamp-nope");
+  const sCooked = card.querySelector(".stamp-cooked");
+  const sHide = card.querySelector(".stamp-hide");
+
+  const clearStamps = () => { if (activeStamp) { activeStamp.style.opacity = "0"; activeStamp = null; } };
+
+  const applyFrame = () => {
+    rafId = null;
+    if (!dragging) return;
+    card.style.transform = `translate3d(${dx}px, ${dy}px, 0) rotate(${dx * 0.055}deg)`;
+    let next = null, op = 0;
+    if (Math.abs(dx) >= Math.abs(dy)) {
+      if (dx > 18) { next = sLike; op = Math.min(1, dx / 95); }
+      else if (dx < -18) { next = sNope; op = Math.min(1, -dx / 95); }
+    } else {
+      if (dy < -18) { next = sCooked; op = Math.min(1, -dy / 95); }
+      else if (dy > 18) { next = sHide; op = Math.min(1, dy / 95); }
+    }
+    if (activeStamp && activeStamp !== next) activeStamp.style.opacity = "0";
+    if (next) { next.style.opacity = op.toFixed(2); activeStamp = next; } else activeStamp = null;
+  };
+
+  card.addEventListener("dragstart", e => e.preventDefault());
+  card.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 && e.pointerType === "mouse") return;
+    dragging = true; startX = e.clientX; startY = e.clientY; dx = 0; dy = 0;
+    card.classList.add("dragging");
+    try { card.setPointerCapture(e.pointerId); } catch {}
+  });
+  card.addEventListener("pointermove", (e) => {
+    if (!dragging) return;
+    dx = e.clientX - startX; dy = e.clientY - startY;
+    if (!rafId) rafId = requestAnimationFrame(applyFrame);
+  });
+
+  const finish = (e) => {
+    if (!dragging) return;
+    dragging = false;
+    if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
+    try { if (e?.pointerId !== undefined) card.releasePointerCapture(e.pointerId); } catch {}
+    card.classList.remove("dragging");
+
+    if (Math.hypot(dx, dy) < 12) {
+      card.style.transform = ""; clearStamps();
+      openRecipeModal(recipe);
+      return;
+    }
+    const threshold = 85;
+    if (Math.abs(dx) >= Math.abs(dy)) {
+      if (dx > threshold) return commitRecipeSwipe("favorite", card, recipe);
+      if (dx < -threshold) return commitRecipeSwipe("nope", card, recipe);
+    } else {
+      if (dy < -threshold) return commitRecipeSwipe("cooked", card, recipe);
+      if (dy > threshold) return commitRecipeSwipe("hide", card, recipe);
+    }
+    card.style.transform = ""; clearStamps();
+  };
+  card.addEventListener("pointerup", finish);
+  card.addEventListener("pointercancel", finish);
+}
+
+async function commitRecipeSwipe(action, cardEl = null, recObj = null) {
+  const recipe = recObj || state.deck[0];
+  if (!recipe) return;
+  if (navigator.vibrate) navigator.vibrate(14);
+
+  const stack = document.getElementById("cardStack");
+  const card = cardEl || stack?.querySelector(".tinder-card.top-card");
+  if (card) {
+    card.classList.remove("top-card", "dragging");
+    card.classList.add("exiting-card");
+    const stampSel = { favorite: ".stamp-like", nope: ".stamp-nope", cooked: ".stamp-cooked", hide: ".stamp-hide" }[action];
+    const st = card.querySelector(stampSel);
+    if (st) st.style.opacity = "1";
+    const vectors = {
+      favorite: "translate3d(520px, -40px, 0) rotate(24deg)",
+      nope: "translate3d(-520px, -40px, 0) rotate(-24deg)",
+      cooked: "translate3d(0, -620px, 0) scale(0.95)",
+      hide: "translate3d(0, 620px, 0) scale(0.92)"
+    };
+    card.style.transition = "transform 0.3s cubic-bezier(.22,.61,.36,1), opacity 0.26s ease";
+    card.style.transform = vectors[action];
+    card.style.opacity = "0";
+    setTimeout(() => card.remove(), 320);
+  }
+
+  state.deck.shift();
+  state.seenIds.add(recipe.id);
+  state.swipeHistory.push({ recipe, prevSaved: state.savedRecipes[recipe.id] ? { ...state.savedRecipes[recipe.id] } : null });
+  document.getElementById("btnUndoSwipe").disabled = state.swipeHistory.length === 0;
+
+  const promoted = stack?.querySelector(".tinder-card.under-card");
+  if (promoted && state.deck[0]) {
+    promoted.classList.remove("under-card");
+    promoted.classList.add("top-card");
+    attachRecipeSwipePhysics(promoted, state.deck[0]);
+    if (state.deck[1]) stack.insertBefore(createSwipeCardEl(state.deck[1], false), promoted);
+  } else if (state.deck.length > 0) {
+    renderSwipeDeck();
+  }
+
+  saveSwipeMemory();
+  refillSwipeDeck();
+
+  await saveRecipeToLibrary({ ...recipe, favTag: action });
+}
+
+async function undoLastSwipe() {
+  const last = state.swipeHistory.pop();
+  if (!last) return;
+  if (last.prevSaved) {
+    await saveRecipeToLibrary(last.prevSaved);
+  } else {
+    delete state.savedRecipes[last.recipe.id];
+    saveLocal(KEYS.SAVED, state.savedRecipes);
+    if (state.user && state.isApproved && state.db) {
+      deleteDoc(doc(state.db, "users", state.user.uid, "recipes", last.recipe.id)).catch(() => {});
+    }
+  }
+  state.seenIds.delete(last.recipe.id);
+  state.deck.unshift(last.recipe);
+  saveSwipeMemory();
+  renderSwipeDeck();
+  renderFavoritesGrid();
+  showToast(`↩️ ${state.settings.lang === "en" ? "Undone" : "בוטלה החלקה"}: ${last.recipe.title}`);
+}
+
 function detectMinutesInStep(text = "") {
   const m = String(text).match(/(\d+)\s*(?:דקות|דק׳|דקה|mins?|minutes?)/i);
   if (m) return Number(m[1]);
@@ -1279,6 +1656,19 @@ function renderRecipeModalContent() {
         <button id="btnOpenCookingMode" class="btn btn-sm btn-primary">${t("cookModeBtn")}</button>
         <button id="btnRetranslateAi" class="btn btn-sm btn-glass">${t("retranslateAiBtn")}</button>
         <button id="btnEditRecipeInForm" class="btn btn-sm btn-glass">${t("editRecipeBtn")}</button>
+      </div>
+
+      <!-- Personal Rating 1-10 (Trains Taste Engine) -->
+      <div class="user-rating-box">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;font-size:0.86rem;">
+          <strong>${t("userRatingTitle")}</strong>
+          <span class="muted-text">${saved?.userRating ? t("userRated", saved.userRating) : t("userRatingHint")}</span>
+        </div>
+        <div class="rating-pills">
+          ${Array.from({ length: 10 }, (_, i) => i + 1).map(n =>
+            `<button type="button" class="rate-pill ${Number(saved?.userRating) === n ? "active" : ""}" data-rec-rate="${n}">${n}</button>`
+          ).join("")}
+        </div>
       </div>
 
       <div class="scaler-box">
@@ -1396,10 +1786,22 @@ function renderRecipeModalContent() {
 
   const saveWithTag = async (tag) => {
     const nextTag = state.savedRecipes[r.id]?.favTag === tag ? "saved" : tag;
-    await saveRecipeToLibrary({ ...r, favTag: nextTag });
+    await saveRecipeToLibrary({ ...r, userRating: state.savedRecipes[r.id]?.userRating || r.userRating || null, favTag: nextTag });
+    if (state.deck[0]?.id === r.id) { state.deck.shift(); state.seenIds.add(r.id); saveSwipeMemory(); renderSwipeDeck(); refillSwipeDeck(); }
     renderRecipeModalContent();
     showToast(isHe ? "✅ נשמר בספר המתכונים!" : "✅ Saved to your cookbook!");
   };
+  content.querySelectorAll("[data-rec-rate]").forEach(btn => {
+    btn.onclick = async () => {
+      const val = Number(btn.dataset.recRate);
+      const nextRate = Number(state.savedRecipes[r.id]?.userRating) === val ? null : val;
+      r.userRating = nextRate;
+      const curTag = state.savedRecipes[r.id]?.favTag || (nextRate && nextRate >= 7 ? "cooked" : "saved");
+      await saveRecipeToLibrary({ ...r, favTag: curTag, userRating: nextRate });
+      renderRecipeModalContent();
+      showToast(nextRate ? `⭐ ${isHe ? `דירגת ${nextRate}/10 — מנוע הטעם עודכן!` : `Rated ${nextRate}/10 — Taste engine updated!`}` : (isHe ? "הדירוג הוסר" : "Rating cleared"));
+    };
+  });
   document.getElementById("btnToggleFav").onclick = () => saveWithTag("favorite");
   document.getElementById("btnTagWant").onclick = () => saveWithTag("want");
   document.getElementById("btnTagCooked").onclick = () => saveWithTag("cooked");
@@ -1586,20 +1988,25 @@ function renderDiscoverGrid() {
 }
 
 function renderFavoritesGrid() {
+  const isHe = state.settings.lang !== "en";
   const all = Object.values(state.savedRecipes).sort((a, b) => String(b.updatedAt || "").localeCompare(String(a.updatedAt || "")));
-  const counts = { all: all.length, favorite: 0, want: 0, cooked: 0, mine: 0 };
+  const counts = { all: 0, favorite: 0, want: 0, cooked: 0, mine: 0, nope: 0, hide: 0 };
   all.forEach(r => {
+    if (r.favTag !== "nope" && r.favTag !== "hide") counts.all++;
     if (r.favTag === "favorite") counts.favorite++;
     if (r.favTag === "want") counts.want++;
     if (r.favTag === "cooked") counts.cooked++;
+    if (r.favTag === "nope") counts.nope++;
+    if (r.favTag === "hide") counts.hide++;
     if (r.source === "mine" || r.source === "ai") counts.mine++;
   });
   Object.entries(counts).forEach(([k, v]) => { const el = document.getElementById(`cnt-fav-${k}`); if (el) el.textContent = v; });
 
   const q = (document.getElementById("favSearchInput")?.value || "").trim().toLowerCase();
   const filtered = all.filter(r => {
+    if (state.activeFavCat === "all" && (r.favTag === "nope" || r.favTag === "hide")) return false;
     if (state.activeFavCat === "mine" && !(r.source === "mine" || r.source === "ai")) return false;
-    if (["favorite", "want", "cooked"].includes(state.activeFavCat) && r.favTag !== state.activeFavCat) return false;
+    if (["favorite", "want", "cooked", "nope", "hide"].includes(state.activeFavCat) && r.favTag !== state.activeFavCat) return false;
     if (!q) return true;
     return (r.title + " " + (r.description || "") + " " + (r.ingredients || []).map(i => i.name).join(" ")).toLowerCase().includes(q);
   });
@@ -1609,20 +2016,40 @@ function renderFavoritesGrid() {
     <article class="recipe-card">
       <div class="recipe-img-wrap" data-open-rec="${esc(r.id)}">
         <img src="${esc(r.image || './icon.png')}" alt="${esc(r.title)}" loading="lazy" />
-        <div class="recipe-badges-top"><span class="badge badge-gold">${esc(r.category || 'כללי')}</span></div>
+        <div class="recipe-badges-top">
+          <span class="badge badge-gold">${esc(catLabel(r.category))}</span>
+          ${r.userRating ? `<span class="badge badge-green">⭐ ${r.userRating}/10</span>` : ""}
+        </div>
       </div>
       <div class="recipe-body">
         <h3 class="recipe-title" data-open-rec="${esc(r.id)}">${esc(r.title)}</h3>
         ${r.description ? `<p class="recipe-desc">${esc(r.description)}</p>` : ""}
         <div class="recipe-card-actions">
-          <button class="btn btn-xs btn-primary" data-open-rec="${esc(r.id)}">📖 פתח</button>
+          <select class="input-glass" style="padding:4px 6px;font-size:0.75rem;flex:1;" data-move-tag="${esc(r.id)}">
+            <option value="favorite" ${r.favTag === "favorite" ? "selected" : ""}>❤️ ${isHe ? "מועדפים" : "Favorite"}</option>
+            <option value="want" ${r.favTag === "want" ? "selected" : ""}>📌 ${isHe ? "רוצה להכין" : "Want"}</option>
+            <option value="cooked" ${r.favTag === "cooked" ? "selected" : ""}>👨‍🍳 ${isHe ? "הכנתי" : "Cooked"}</option>
+            <option value="nope" ${r.favTag === "nope" ? "selected" : ""}>❌ ${isHe ? "לא בשבילי" : "Nope"}</option>
+            <option value="hide" ${r.favTag === "hide" ? "selected" : ""}>🚫 ${isHe ? "מוסתר" : "Hidden"}</option>
+          </select>
+          <button class="btn btn-xs btn-primary" data-open-rec="${esc(r.id)}" style="flex:0 0 auto;">${t("openShort")}</button>
           <button class="btn btn-xs btn-danger" data-del-rec="${esc(r.id)}" style="flex:0 0 auto;">🗑️</button>
         </div>
       </div>
     </article>
-  `).join("") : `<div class="muted-text" style="padding:20px;">אין עדיין מתכונים בקטגוריה זו — שמור מתכונים מהמאגר או העלה מתכון משלך!</div>`;
+  `).join("") : `<div class="muted-text" style="padding:20px;">${t("emptyFav")}</div>`;
 
   bindCardButtons(grid, filtered);
+  grid.querySelectorAll("[data-move-tag]").forEach(sel => {
+    sel.onchange = async () => {
+      const rec = state.savedRecipes[sel.dataset.moveTag];
+      if (!rec) return;
+      rec.favTag = sel.value;
+      await saveRecipeToLibrary(rec);
+      renderFavoritesGrid();
+      showToast(isHe ? "✅ הקטגוריה עודכנה" : "✅ Category updated");
+    };
+  });
   grid.querySelectorAll("[data-del-rec]").forEach(btn => {
     btn.onclick = async () => {
       const id = btn.dataset.delRec;
@@ -1631,7 +2058,7 @@ function renderFavoritesGrid() {
       saveLocal(KEYS.SAVED, state.savedRecipes);
       if (state.user && state.isApproved && state.db) deleteDoc(doc(state.db, "users", state.user.uid, "recipes", id)).catch(() => {});
       renderFavoritesGrid();
-      showToast(`נמחק: ${backup.title}`, () => saveRecipeToLibrary(backup));
+      showToast(`${isHe ? "נמחק" : "Deleted"}: ${backup.title}`, () => saveRecipeToLibrary(backup));
     };
   });
 }
@@ -1699,6 +2126,7 @@ async function saveUserProfileToCloud(force = false) {
   await setDoc(doc(state.db, "users", state.user.uid), {
     settings: state.settings,
     shoppingList: state.shoppingList,
+    seenIds: Array.from(state.seenIds).slice(-1200),
     updatedAt: new Date().toISOString()
   }, { merge: true }).catch(console.error);
 }
@@ -1786,6 +2214,10 @@ function startCloudListeners(uid) {
         saveLocal(KEYS.SHOPPING, state.shoppingList);
         renderShoppingList();
       }
+      if (Array.isArray(d.seenIds)) {
+        d.seenIds.forEach(id => state.seenIds.add(id));
+        saveLocal(KEYS.SWIPE_MEM, Array.from(state.seenIds).slice(-1200));
+      }
     } else if (!snap.exists()) {
       saveUserProfileToCloud(true);
     }
@@ -1859,10 +2291,15 @@ function populateSettingsUI() {
 // 🧭 Navigation, Backup, Events & Boot
 // =========================================================================
 function switchView(name) {
+  state.activeView = name;
+  document.body.classList.toggle("is-swipe-view", name === "swipe");
   document.querySelectorAll(".view").forEach(v => v.classList.remove("active"));
   document.getElementById(`view-${name}`)?.classList.add("active");
   document.querySelectorAll(".nav-item").forEach(b => b.classList.toggle("active", b.dataset.view === name));
-  window.scrollTo({ top: 0, behavior: "smooth" });
+  document.getElementById("btnQuickShopping")?.classList.toggle("active-nav", name === "shopping");
+  document.getElementById("btnHeaderAccount")?.classList.toggle("active-nav", name === "account");
+  if (name !== "swipe") window.scrollTo({ top: 0, behavior: "smooth" });
+  if (name === "swipe") { renderSwipeDeck(); refillSwipeDeck(); }
   if (name === "favorites") renderFavoritesGrid();
   if (name === "shopping") renderShoppingList();
   if (name === "account") { populateSettingsUI(); renderAccountUI(); }
@@ -1875,10 +2312,42 @@ function closeModal(id) {
 
 function bindEvents() {
   document.getElementById("copyrightYear").textContent = new Date().getFullYear();
-  document.getElementById("btnHeaderHome").onclick = () => switchView("discover");
+  document.getElementById("btnHeaderHome").onclick = () => switchView("swipe");
   document.getElementById("btnHeaderAccount").onclick = () => switchView("account");
   document.getElementById("btnQuickShopping").onclick = () => switchView("shopping");
   document.querySelectorAll(".nav-item").forEach(b => b.onclick = () => switchView(b.dataset.view));
+
+  // Swipe Category Pills, Action FABs, Undo & Keyboard Shortcuts
+  document.querySelectorAll("#swipeCategoryPills .pill").forEach(p => {
+    p.onclick = () => {
+      document.querySelectorAll("#swipeCategoryPills .pill").forEach(x => x.classList.remove("active"));
+      p.classList.add("active");
+      state.deckCat = p.dataset.swipeCat;
+      state.deck = [];
+      renderSwipeDeck();
+      refillSwipeDeck();
+    };
+  });
+  document.querySelectorAll("[data-swipe-action]").forEach(btn => {
+    btn.onclick = () => commitRecipeSwipe(btn.dataset.swipeAction);
+  });
+  document.getElementById("btnUndoSwipe").onclick = undoLastSwipe;
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      closeModal("recipeModalOverlay");
+      closeModal("cookingModeOverlay");
+      return;
+    }
+    if (["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)) return;
+    if (state.activeView !== "swipe") return;
+    if (!document.getElementById("recipeModalOverlay").classList.contains("hidden")) return;
+    if (e.key === "ArrowRight") commitRecipeSwipe("favorite");
+    else if (e.key === "ArrowLeft") commitRecipeSwipe("nope");
+    else if (e.key === "ArrowUp") { e.preventDefault(); commitRecipeSwipe("cooked"); }
+    else if (e.key === "ArrowDown") { e.preventDefault(); commitRecipeSwipe("hide"); }
+    else if (e.key === "Enter" && state.deck[0]) openRecipeModal(state.deck[0]);
+  });
 
   // Discover
   document.getElementById("globalSearchForm").onsubmit = (e) => {
@@ -2039,6 +2508,8 @@ function bindEvents() {
     saveLocal(KEYS.SETTINGS, state.settings);
     applyLanguage();
     await saveUserProfileToCloud(true);
+    state.deck = [];
+    refillSwipeDeck();
     fetchGlobalRecipes({ category: state.activeDiscoverCat, area: document.getElementById("globalAreaSelect")?.value || "" });
     renderFavoritesGrid();
     if (state.currentRecipe && !document.getElementById("recipeModalOverlay").classList.contains("hidden")) {
@@ -2161,6 +2632,7 @@ applyLanguage();
 renderFavoritesGrid();
 renderShoppingList();
 initFirebase();
+switchView("swipe");
 fetchGlobalRecipes({ category: "all" });
 setTimeout(() => {
   if (!state.isAdmin && localStorage.getItem(KEYS.LEGAL) !== "1") {
