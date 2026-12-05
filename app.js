@@ -439,9 +439,7 @@ function applyLanguage() {
   document.documentElement.dir = isHe ? "rtl" : "ltr";
   document.title = t("pageTitle");
 
-  const quickLangBtn = document.getElementById("btnQuickLang");
-  if (quickLangBtn) quickLangBtn.textContent = isHe ? "EN" : "עב";
-  const langSel = document.getElementById("settingLang");
+  const langSel = document.getElementById("settingLang");;
   if (langSel) langSel.value = lang;
   const aiTrCb = document.getElementById("settingAiTranslate");
   if (aiTrCb) aiTrCb.checked = state.settings.aiTranslate !== false;
@@ -2865,9 +2863,6 @@ function bindEvents() {
     showToast(state.settings.lang === "en" ? "🌐 Language switched to English" : "🌐 השפה הוחלפה לעברית");
   };
 
-  document.getElementById("btnQuickLang")?.addEventListener("click", () => {
-    switchSiteLanguage(state.settings.lang === "he" ? "en" : "he");
-  });
   document.getElementById("settingLang")?.addEventListener("change", (e) => {
     switchSiteLanguage(e.target.value);
   });
