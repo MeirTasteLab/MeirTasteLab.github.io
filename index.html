@@ -295,19 +295,38 @@
       </form>
     </section>
 
-    <!-- TAB 4: FAVORITES & MY COOKBOOK -->
+    <!-- TAB 4: MY CHOICES & COOKBOOK -->
     <section id="view-favorites" class="view">
       <div class="section-header">
         <div>
-          <h2>❤️ ספר המתכונים והמועדפים שלי</h2>
-          <p class="muted-text">כל המתכונים ששמרת, אהבת, הכנת או העלית — מסונכרנים בענן.</p>
+          <h2>📖 הבחירות והספר שלי</h2>
+          <p class="muted-text">מרכז את כל הבחירות שלך (אהבתי, לא בשבילי, הכנתי, מוסתרים והמתכונים שלי) — מסונכרן לענן וזמין להורדה מלאה.</p>
         </div>
-        <input id="favSearchInput" type="search" class="input-glass" style="max-width:300px;" placeholder="חפש בספר שלי..." />
+        <div class="choices-toolbar">
+          <input id="favSearchInput" type="search" class="input-glass" placeholder="חפש בבחירות, רכיבים או מתכונים..." />
+          <select id="favSortSelect" class="input-glass">
+            <option value="updated">עודכן לאחרונה</option>
+            <option value="rating">הדירוג שלי (גבוה קודם)</option>
+            <option value="fast">זמן הכנה (מהיר קודם)</option>
+            <option value="title">לפי שם (א-ת)</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- סרגל סיכום + סנכרון ענן + הורדה מלאה של כל הבחירות והמתכונים -->
+      <div class="choices-summary-bar glass">
+        <div id="choicesStatsPills" class="btn-row" style="gap:6px;"></div>
+        <div class="btn-row" style="gap:6px;">
+          <button id="btnFavSyncCloud" type="button" class="btn btn-xs btn-primary">☁️ סנכרן לענן</button>
+          <button id="btnFavExportTxt" type="button" class="btn btn-xs btn-accent">📄 הורד הכל (TXT מלא)</button>
+          <button id="btnFavExportJson" type="button" class="btn btn-xs btn-glass">⬇️ גיבוי (JSON)</button>
+        </div>
       </div>
 
       <div class="category-tabs" id="favFilterTabs">
-        <button class="cat-tab active" data-fav-cat="all">📚 הכל (<span id="cnt-fav-all">0</span>)</button>
-        <button class="cat-tab" data-fav-cat="favorite">❤️ מועדפים (<span id="cnt-fav-favorite">0</span>)</button>
+        <button class="cat-tab active" data-fav-cat="allChoices">📋 כל הבחירות (<span id="cnt-fav-allChoices">0</span>)</button>
+        <button class="cat-tab" data-fav-cat="cookbook">📚 הספר הפעיל (<span id="cnt-fav-cookbook">0</span>)</button>
+        <button class="cat-tab" data-fav-cat="favorite">❤️ אהבתי (<span id="cnt-fav-favorite">0</span>)</button>
         <button class="cat-tab" data-fav-cat="want">📌 רוצה להכין (<span id="cnt-fav-want">0</span>)</button>
         <button class="cat-tab" data-fav-cat="cooked">👨‍🍳 הכנתי (<span id="cnt-fav-cooked">0</span>)</button>
         <button class="cat-tab" data-fav-cat="mine">📝 המתכונים שלי (<span id="cnt-fav-mine">0</span>)</button>
@@ -519,7 +538,7 @@
     <button class="nav-item" data-view="discover"><span class="nav-icon">🍽️</span><span class="nav-text">מאגר</span></button>
     <button class="nav-item" data-view="ai"><span class="nav-icon">🤖</span><span class="nav-text">שף AI</span></button>
     <button class="nav-item" data-view="upload"><span class="nav-icon">📸</span><span class="nav-text">העלאה</span></button>
-    <button class="nav-item" data-view="favorites"><span class="nav-icon">❤️</span><span class="nav-text">הספר שלי</span></button>
+    <button class="nav-item" data-view="favorites"><span class="nav-icon">📖</span><span class="nav-text">הבחירות שלי</span></button>
   </nav>
 
   <!-- Smart Scroll Dock -->
