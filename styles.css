@@ -240,9 +240,114 @@ body {
 }
 .step-video-frame iframe, .step-video-frame video { width: 100%; height: 100%; border: 0; display: block; }
 
-/* Video Main Frame */
-.main-video-wrap { width: 100%; aspect-ratio: 16 / 9; border-radius: 16px; overflow: hidden; background: #000; border: 1px solid var(--border-gold); }
-.main-video-wrap iframe { width: 100%; height: 100%; border: 0; display: block; }
+/* Clean API Keys Grid & Cards */
+.api-keys-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+  gap: 12px;
+}
+.api-key-card {
+  padding: 14px;
+  border-radius: 16px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.api-card-featured {
+  border-color: var(--border-gold);
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.1), rgba(15, 23, 42, 0.85));
+}
+.api-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.api-card-title-wrap { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.api-title { font-weight: 800; font-size: 0.94rem; color: #f8fafc; }
+.api-card-desc { font-size: 0.78rem; color: var(--text-muted); line-height: 1.48; }
+.api-link-pill {
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(245, 158, 11, 0.16);
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  color: #fde68a;
+  font-size: 0.75rem;
+  font-weight: 800;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.api-link-pill:hover { background: rgba(245, 158, 11, 0.32); color: #fff; }
+.api-input-wrap { display: flex; gap: 6px; align-items: center; margin-top: auto; }
+.api-input-wrap .input-glass { flex: 1; font-family: monospace; font-size: 0.82rem; padding: 9px 11px; }
+.api-eye-btn {
+  width: 38px; height: 38px; flex-shrink: 0; border-radius: 10px;
+  border: 1px solid var(--border); background: rgba(255,255,255,0.06);
+  color: #e2e8f0; cursor: pointer; font-size: 0.95rem;
+}
+.api-eye-btn:hover { background: rgba(255,255,255,0.14); }
+.api-status-dot { font-size: 0.72rem; font-weight: 800; }
+.api-status-dot.active { color: #34d399; }
+.api-status-dot.empty { color: #64748b; }
+
+.advanced-details {
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: rgba(255,255,255,0.03);
+  border: 1px dashed var(--border);
+  font-size: 0.83rem;
+  color: var(--text-muted);
+}
+.advanced-details summary { cursor: pointer; font-weight: 700; color: #cbd5e1; }
+
+/* Multi-Platform Video Hub & Universal Player */
+.main-video-wrap {
+  width: 100%; aspect-ratio: 16 / 9; border-radius: 16px;
+  overflow: hidden; background: #000; border: 1px solid var(--border-gold);
+}
+.main-video-wrap.is-vertical { max-width: 360px; aspect-ratio: 9 / 16; margin: 0 auto; }
+.main-video-wrap iframe, .main-video-wrap video { width: 100%; height: 100%; border: 0; display: block; background: #000; }
+
+.video-platform-links { display: flex; flex-wrap: wrap; gap: 6px; }
+.video-plat-chip {
+  display: inline-flex; align-items: center; gap: 4px; padding: 4px 10px;
+  border-radius: 999px; font-size: 0.75rem; font-weight: 700; text-decoration: none;
+  background: rgba(255,255,255,0.07); border: 1px solid var(--border); color: #e2e8f0;
+  transition: 0.15s;
+}
+.video-plat-chip:hover { background: rgba(245,158,11,0.22); border-color: var(--border-gold); color: #fff; }
+
+.video-gallery-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 10px;
+  margin-top: 6px;
+}
+.video-result-card {
+  border-radius: 14px;
+  overflow: hidden;
+  background: rgba(15, 23, 42, 0.88);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  transition: 0.16s;
+}
+.video-result-card:hover { border-color: var(--border-gold); transform: translateY(-2px); }
+.video-result-thumb {
+  position: relative; aspect-ratio: 16 / 9; background: #0b1120;
+  display: flex; align-items: center; justify-content: center; cursor: pointer; overflow: hidden;
+}
+.video-result-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.video-plat-badge {
+  position: absolute; top: 6px; inset-inline-start: 6px;
+  padding: 2px 8px; border-radius: 999px; font-size: 0.68rem; font-weight: 800;
+  background: rgba(9, 13, 22, 0.88); border: 1px solid rgba(255,255,255,0.2); color: #fde68a;
+}
+.video-result-body { padding: 9px 10px; display: flex; flex-direction: column; gap: 6px; flex: 1; }
+.video-result-title { font-size: 0.8rem; font-weight: 700; line-height: 1.35; word-break: break-word; }
 
 /* Floating Cooking Timer Dock */
 .timer-dock {
