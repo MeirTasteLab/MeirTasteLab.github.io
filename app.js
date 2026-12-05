@@ -197,10 +197,11 @@ function loadSettings() {
   return {
     lang: raw.lang === "en" ? "en" : "he",
     aiTranslate: raw.aiTranslate !== false,
-    geminiKey: raw.geminiKey || "",
+   geminiKey: raw.geminiKey || "",
     groqKey: raw.groqKey || "",
     openrouterKey: raw.openrouterKey || "",
     spoonacularKey: raw.spoonacularKey || "",
+    youtubeKey: raw.youtubeKey || "",
     firebaseConfig: raw.firebaseConfig || null,
     updatedAt: raw.updatedAt || ""
   };
@@ -1068,23 +1069,28 @@ async function ensureFullRecipeLoaded(recipe, { forceAi = false } = {}) {
 // =========================================================================
 // 🤖 מנוע AI מאוחד (Gemini + Groq + OpenRouter + חינמי)
 // =========================================================================
-async function runAI(systemPrompt, userPrompt, { imageBase64 = null } = {}) {
+async function runAI(systemPrompt, userPrompt, { imageBase64 = null, useWebSearch = false } = {}) {
   const s = state.settings;
   const callGemini = async () => {
     for (const model of ["gemini-2.5-flash", "gemini-2.0-flash"]) {
-      const parts = [{ text: `${systemPrompt}\n\n${userPrompt}` }];
-      if (imageBase64) {
-        const b64 = imageBase64.includes(",") ? imageBase64.split(",")[1] : imageBase64;
-        parts.push({ inline_data: { mime_type: "image/jpeg", data: b64 } });
-      }
-      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(s.geminiKey)}`, {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ contents: [{ parts }], generationConfig: { temperature: 0.3 } })
-      });
-      const json = await res.json().catch(() => ({}));
-      if (res.ok) {
-        const txt = json?.candidates?.[0]?.content?.parts?.map(p => p.text || "").join("").trim();
-        if (txt) return { text: txt, engine: `Gemini (${model})` };
+      const modes = (useWebSearch && !imageBase64) ? [true, false] : [false];
+      for (const withSearch of modes) {
+        const parts = [{ text: `${systemPrompt}\n\n${userPrompt}` }];
+        if (imageBase64) {
+          const b64 = imageBase64.includes(",") ? imageBase64.split(",")[1] : imageBase64;
+          parts.push({ inline_data: { mime_type: "image/jpeg", data: b64 } });
+        }
+        const body = { contents: [{ parts }], generationConfig: { temperature: 0.3 } };
+        if (withSearch) body.tools = [{ google_search: {} }];
+        const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(s.geminiKey)}`, {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body)
+        });
+        const json = await res.json().catch(() => ({}));
+        if (res.ok) {
+          const txt = json?.candidates?.[0]?.content?.parts?.map(p => p.text || "").join("").trim();
+          if (txt) return { text: txt, engine: `Gemini ${model}${withSearch ? " + חיפוש חי" : ""}` };
+        }
       }
     }
     throw new Error("Gemini API error");
@@ -1254,11 +1260,187 @@ function populateEditorForm(rec) {
 }
 
 // =========================================================================
-// 🎬 YouTube Embed Helper + Recipe Full Detail Modal (with Per-Step Videos & Timers)
+// 🎬 מנוע סרטוני הדרכה אוניברסלי ורב-פלטפורמי (YouTube, TikTok, Reels, Vimeo, Dailymotion, PeerTube, Archive, MP4 + AI)
 // =========================================================================
-function getYoutubeId(url = "") {
-  const m = String(url).match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?v=|embed\/|shorts\/))([A-Za-z0-9_-]{6,20})/);
-  return m ? m[1] : "";
+function parseAnyVideoUrl(rawUrl = "") {
+  const url = String(rawUrl || "").trim();
+  if (!url) return null;
+
+  // 1. YouTube (Watch / Shorts / Embed / youtu.be)
+  const yt = url.match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?v=|embed\/|shorts\/))([A-Za-z0-9_-]{6,20})/);
+  if (yt) return { platform: "YouTube", embedType: "iframe", vertical: url.includes("/shorts/"), src: `https://www.youtube-nocookie.com/embed/${yt[1]}?rel=0`, rawUrl: url };
+
+  // 2. Vimeo
+  const vm = url.match(/vimeo\.com\/(?:video\/)?(\d{5,15})/);
+  if (vm) return { platform: "Vimeo", embedType: "iframe", vertical: false, src: `https://player.vimeo.com/video/${vm[1]}?dnt=1`, rawUrl: url };
+
+  // 3. Dailymotion
+  const dm = url.match(/(?:dailymotion\.com\/(?:video|embed\/video)\/|dai\.ly\/)([A-Za-z0-9]+)/);
+  if (dm) return { platform: "Dailymotion", embedType: "iframe", vertical: false, src: `https://geo.dailymotion.com/player.html?video=${dm[1]}`, rawUrl: url };
+
+  // 4. TikTok
+  const tt = url.match(/tiktok\.com\/.*\/video\/(\d+)/);
+  if (tt) return { platform: "TikTok", embedType: "iframe", vertical: true, src: `https://www.tiktok.com/embed/v2/${tt[1]}`, rawUrl: url };
+
+  // 5. Instagram Reels / Posts
+  const ig = url.match(/instagram\.com\/(reel|p|tv)\/([A-Za-z0-9_-]+)/);
+  if (ig) return { platform: "Instagram", embedType: "iframe", vertical: true, src: `https://www.instagram.com/${ig[1]}/${ig[2]}/embed`, rawUrl: url };
+
+  // 6. Facebook Videos / Reels
+  if (/facebook\.com\/.*\/(videos|reel)|fb\.watch\//i.test(url)) {
+    return { platform: "Facebook", embedType: "iframe", vertical: url.includes("/reel"), src: `https://www.facebook.com/plugins/video.php?href=${encodeURIComponent(url)}&show_text=false`, rawUrl: url };
+  }
+
+  // 7. Internet Archive
+  const ar = url.match(/archive\.org\/(?:details|embed)\/([A-Za-z0-9._-]+)/);
+  if (ar) return { platform: "Archive.org", embedType: "iframe", vertical: false, src: `https://archive.org/embed/${ar[1]}`, rawUrl: url };
+
+  // 8. PeerTube / Generic Embed URL
+  if (/\/videos\/embed\//i.test(url)) {
+    return { platform: "PeerTube", embedType: "iframe", vertical: false, src: url, rawUrl: url };
+  }
+
+  // 9. Direct MP4 / WebM / MOV
+  if (/\.(mp4|webm|ogg|mov)(\?|$)/i.test(url)) {
+    return { platform: "Video", embedType: "video", vertical: false, src: url, rawUrl: url };
+  }
+
+  // 10. Any external culinary video/article page (Foody, Tasty, 10dakot, Mako, etc.)
+  if (/^https?:\/\//i.test(url)) {
+    return { platform: "Web", embedType: "external", vertical: false, src: url, rawUrl: url };
+  }
+  return null;
+}
+
+function renderUniversalPlayerHtml(rawUrl, isStep = false) {
+  const parsed = parseAnyVideoUrl(rawUrl);
+  if (!parsed) return "";
+  const cls = isStep ? "step-video-frame" : `main-video-wrap ${parsed.vertical ? "is-vertical" : ""}`;
+  if (parsed.embedType === "iframe") {
+    return `<div class="${cls}"><iframe src="${esc(parsed.src)}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen" allowfullscreen loading="lazy"></iframe></div>`;
+  }
+  if (parsed.embedType === "video") {
+    return `<div class="${cls}"><video src="${esc(parsed.src)}" controls playsinline preload="metadata"></video></div>`;
+  }
+  return `
+    <div class="check-item" style="justify-content:space-between;align-items:center;">
+      <span class="item-txt">🎬 קישור הדרכה חיצוני (${esc(parsed.platform)})</span>
+      <a href="${esc(parsed.rawUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-xs btn-accent">▶️ פתח הדרכה ↗</a>
+    </div>
+  `;
+}
+
+function buildMultiPlatformSearchChipsHtml(queryText) {
+  const isHe = state.settings.lang !== "en";
+  const q = encodeURIComponent(queryText);
+  const links = [
+    { icon: "▶️", name: "YouTube", url: `https://www.youtube.com/results?search_query=${q}` },
+    { icon: "🎵", name: "TikTok", url: `https://www.tiktok.com/search?q=${q}` },
+    { icon: "📸", name: "Instagram Reels", url: `https://www.google.com/search?q=${encodeURIComponent(`site:instagram.com/reel ${queryText}`)}` },
+    { icon: "📺", name: "Dailymotion", url: `https://www.dailymotion.com/search/${q}/videos` },
+    { icon: "🎞️", name: "Vimeo", url: `https://vimeo.com/search?q=${q}` },
+    isHe
+      ? { icon: "🍳", name: "Foody / 10 דקות", url: `https://www.google.com/search?q=${encodeURIComponent(`(site:foody.co.il OR site:10dakot.co.il OR site:mako.co.il/food-recipes) ${queryText}`)}` }
+      : { icon: "🍳", name: "Tasty / Serious Eats", url: `https://www.google.com/search?q=${encodeURIComponent(`(site:tasty.co OR site:seriouseats.com) ${queryText}`)}` }
+  ];
+  return `<div class="video-platform-links">${links.map(l => `<a href="${l.url}" target="_blank" rel="noopener noreferrer" class="video-plat-chip">${l.icon} ${l.name} ↗</a>`).join("")}</div>`;
+}
+
+async function discoverMultiPlatformVideos(recipeTitle, extraQuery = "") {
+  const isHe = state.settings.lang !== "en";
+  const baseQ = extraQuery ? `${extraQuery}` : recipeTitle;
+  const qEn = await translateTextSmart(baseQ, "en");
+  const searchEn = `${qEn} recipe cooking`.trim();
+  const searchLocal = isHe ? `מתכון ${baseQ}`.trim() : searchEn;
+  const videos = [];
+  const seen = new Set();
+
+  const pushVid = (v) => {
+    if (!v || !v.url || seen.has(v.url)) return;
+    seen.add(v.url);
+    videos.push(v);
+  };
+
+  const reqs = [];
+
+  // 1) Dailymotion Public API (חינמי ללא מפתח — מוטמע ישירות באפליקציה!)
+  reqs.push(
+    fetch(`https://api.dailymotion.com/videos?search=${encodeURIComponent(searchEn)}&fields=id,title,thumbnail_240_url,duration,url&limit=4`)
+      .then(r => r.json())
+      .then(d => (d.list || []).forEach(v => pushVid({
+        platform: "Dailymotion",
+        title: v.title || "Cooking Tutorial",
+        thumb: v.thumbnail_240_url || "",
+        url: `https://www.dailymotion.com/video/${v.id}`,
+        canEmbed: true
+      })))
+      .catch(() => {})
+  );
+
+  // 2) PeerTube / SepiaSearch Open Video Network (חינמי ללא מפתח — מוטמע ישירות!)
+  reqs.push(
+    fetch(`https://sepiasearch.org/api/v1/search/videos?search=${encodeURIComponent(searchEn)}&count=4&nsfw=false`)
+      .then(r => r.json())
+      .then(d => (d.data || []).forEach(v => {
+        if (!v.embedUrl) return;
+        pushVid({
+          platform: "PeerTube",
+          title: v.name || "Recipe Video",
+          thumb: v.thumbnailUrl || "",
+          url: v.embedUrl,
+          canEmbed: true
+        });
+      }))
+      .catch(() => {})
+  );
+
+  // 3) YouTube Data API v3 (אם המשתמש הזין מפתח אופציונלי — סרטוני YouTube ישירים לנגן!)
+  if (state.settings.youtubeKey) {
+    reqs.push(
+      fetch(`https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&maxResults=4&q=${encodeURIComponent(searchLocal)}&key=${encodeURIComponent(state.settings.youtubeKey)}`)
+        .then(r => r.json())
+        .then(d => (d.items || []).forEach(it => {
+          const vid = it.id?.videoId;
+          if (!vid) return;
+          pushVid({
+            platform: "YouTube",
+            title: it.snippet?.title || "YouTube Tutorial",
+            thumb: it.snippet?.thumbnails?.medium?.url || "",
+            url: `https://www.youtube.com/watch?v=${vid}`,
+            canEmbed: true
+          });
+        }))
+        .catch(() => {})
+    );
+  }
+
+  // 4) Gemini AI + Google Search Grounding (חיפוש חי מכל הרשת: YouTube, TikTok, Reels, Vimeo, Foody, Tasty!)
+  if (state.settings.geminiKey) {
+    reqs.push((async () => {
+      try {
+        const sys = `Find 4–5 real, verified, high-quality cooking tutorial video URLs for the requested dish/technique from diverse platforms (YouTube, TikTok, Instagram Reels, Vimeo, Dailymotion, Foody, 10dakot, Tasty, Serious Eats).
+ONLY return real URLs found via search — NEVER invent fake URLs.
+Return ONLY valid JSON: {"videos":[{"platform":"YouTube|TikTok|Instagram|Vimeo|Dailymotion|Foody|Tasty|Web","title":"Short clear title","url":"https://..."}]}`;
+        const { text } = await runAI(sys, `Find top tutorial videos in ${isHe ? "Hebrew or English" : "English"} for: "${baseQ}"`, { useWebSearch: true });
+        const parsed = extractJson(text);
+        (parsed.videos || []).forEach(v => {
+          if (v?.url && /^https?:\/\//i.test(v.url)) {
+            const parsedV = parseAnyVideoUrl(v.url);
+            pushVid({
+              platform: v.platform || parsedV?.platform || "Web",
+              title: v.title || baseQ,
+              thumb: "",
+              url: v.url,
+              canEmbed: parsedV?.embedType !== "external"
+            });
+          }
+        });
+      } catch {}
+    })());
+  }
+
+  await Promise.all(reqs);
+  return videos;
 }
 
 // =========================================================================
@@ -1630,8 +1812,8 @@ function renderRecipeModalContent() {
   const saved = state.savedRecipes[r.id];
   const factor = getScaleFactor(r);
   const effectiveServings = formatCulinaryNumber((Number(r.servings) || 4) * factor);
-  const mainYtId = getYoutubeId(r.videoUrl);
-  const ytSearchLink = `https://www.youtube.com/results?search_query=${encodeURIComponent((isHe ? "מתכון " : "recipe ") + r.title)}`;
+  const mainPlayerHtml = renderUniversalPlayerHtml(r.videoUrl, false);
+  const mainSearchQ = (isHe ? "מתכון " : "recipe ") + r.title;
   const scaledIngredients = (r.ingredients || []).map(i => smartScaleIngredient(i, factor));
 
   content.innerHTML = `
@@ -1698,11 +1880,15 @@ function renderRecipeModalContent() {
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
           <h3>${t("mainVideoH3")}</h3>
           <div class="btn-row">
-            <button id="btnAttachMainVideo" class="btn btn-xs btn-glass">${t("attachVideoBtn")}</button>
-            <a href="${ytSearchLink}" target="_blank" class="btn btn-xs btn-danger">${t("searchYtBtn")}</a>
+            <button id="btnFindAllVideos" class="btn btn-xs btn-accent">✨ ${isHe ? "מצא סרטונים מכל הרשת" : "Find Videos Across Web"}</button>
+            <button id="btnAttachMainVideo" class="btn btn-xs btn-glass">➕ ${isHe ? "הדבק קישור מכל פלטפורמה" : "Paste Any Video URL"}</button>
           </div>
         </div>
-        ${mainYtId ? `<div class="main-video-wrap"><iframe src="https://www.youtube-nocookie.com/embed/${mainYtId}?rel=0" allowfullscreen></iframe></div>` : `<p class="muted-text">${t("noVideoYet")}</p>`}
+        <div id="mainVideoPlayerSlot">
+          ${mainPlayerHtml || `<p class="muted-text">${isHe ? "לחץ '✨ מצא סרטונים מכל הרשת' להבאת הדרכות מ-Dailymotion, PeerTube, YouTube, TikTok, Reels ו-Vimeo — או בחר פלטפורמה למטה:" : "Click '✨ Find Videos Across Web' to fetch tutorials from Dailymotion, PeerTube, YouTube, TikTok, Reels & Vimeo:"}</p>`}
+        </div>
+        <div id="multiVideoGallerySlot"></div>
+        ${buildMultiPlatformSearchChipsHtml(mainSearchQ)}
       </div>
 
       ${(r.prepAhead || []).length ? `
@@ -1737,9 +1923,9 @@ function renderRecipeModalContent() {
         <h3>${t("stepsH3")}</h3>
         ${(r.steps || []).map((st, idx) => {
           const mins = detectMinutesInStep(st.text);
-          const stepYt = getYoutubeId(st.videoUrl);
-          const hintQ = st.videoSearchHint || st.text.slice(0, 45);
-          const stepYtSearch = `https://www.youtube.com/results?search_query=${encodeURIComponent((isHe ? "איך " : "how to ") + hintQ)}`;
+          const stepPlayerHtml = renderUniversalPlayerHtml(st.videoUrl, true);
+          const hintQ = st.videoSearchHint || st.text.slice(0, 48);
+          const qText = (isHe ? "איך " : "how to ") + hintQ;
           return `
             <div class="step-card ${state.checkedSteps.has(idx) ? 'is-done' : ''}">
               <div class="step-top">
@@ -1749,12 +1935,14 @@ function renderRecipeModalContent() {
               </div>
               <div class="btn-row" style="padding-inline-start:38px;">
                 ${mins > 0 ? `<button class="btn btn-xs btn-accent" data-start-timer="${mins}" data-timer-lbl="${isHe ? 'שלב' : 'Step'} ${idx + 1}: ${esc(r.title.slice(0,22))}">${t("startTimerBtn", mins)}</button>` : ""}
+                <button class="btn btn-xs btn-glass" data-find-step-vid="${idx}" data-step-q="${esc(hintQ)}">✨ ${isHe ? "מצא סרטון לשלב" : "Find Step Video"}</button>
                 <button class="btn btn-xs btn-glass" data-add-step-vid="${idx}">🎥 ${st.videoUrl ? t("changeStepVid") : t("addStepVid")}</button>
-                <a href="${stepYtSearch}" target="_blank" class="btn btn-xs btn-glass">${t("ytDemoBtn")}</a>
+                <a href="https://www.youtube.com/results?search_query=${encodeURIComponent(qText)}" target="_blank" class="btn btn-xs btn-glass">▶️ YouTube ↗</a>
+                <a href="https://www.tiktok.com/search?q=${encodeURIComponent(qText)}" target="_blank" class="btn btn-xs btn-glass">🎵 TikTok ↗</a>
                 <button class="btn btn-xs btn-glass" data-explain-step="${idx}">${t("explainStepBtn")}</button>
               </div>
               <div id="stepExplain-${idx}" class="hidden muted-text" style="padding:8px 12px;background:rgba(99,102,241,0.14);border-radius:10px;"></div>
-              ${stepYt ? `<div class="step-video-frame"><iframe src="https://www.youtube-nocookie.com/embed/${stepYt}?rel=0" allowfullscreen></iframe></div>` : ""}
+              <div id="stepVidSlot-${idx}">${stepPlayerHtml}</div>
             </div>
           `;
         }).join("")}
@@ -1813,13 +2001,111 @@ function renderRecipeModalContent() {
   };
 
   document.getElementById("btnAttachMainVideo").onclick = async () => {
-    const url = prompt(isHe ? "הדבק קישור YouTube לסרטון הראשי:" : "Paste YouTube URL for the main video:", r.videoUrl || "");
+    const url = prompt(isHe ? "הדבק קישור סרטון (YouTube / TikTok / Instagram / Vimeo / Dailymotion / MP4):" : "Paste video URL from any platform:", r.videoUrl || "");
     if (url === null) return;
     r.videoUrl = url.trim();
     await saveRecipeToLibrary(r);
     renderRecipeModalContent();
     showToast(isHe ? "🎥 סרטון ההדרכה עודכן!" : "🎥 Video updated!");
   };
+
+  document.getElementById("btnFindAllVideos").onclick = async () => {
+    const slot = document.getElementById("multiVideoGallerySlot");
+    const btn = document.getElementById("btnFindAllVideos");
+    btn.disabled = true;
+    slot.innerHTML = `<div class="muted-text" style="padding:8px;">⏳ ${isHe ? "מחפש סרטוני הדרכה מומלצים מ-Dailymotion, PeerTube, YouTube, TikTok, Instagram ו-Vimeo..." : "Searching top video tutorials across Dailymotion, PeerTube, YouTube, TikTok, Instagram & Vimeo..."}</div>`;
+    try {
+      const vids = await discoverMultiPlatformVideos(r.title);
+      if (!vids.length) {
+        slot.innerHTML = `<div class="muted-text">${isHe ? "לא נמצאו סרטונים אוטומטיים — השתמש בקישורי החיפוש הישירים למטה." : "No direct videos found — use the platform search buttons below."}</div>`;
+        return;
+      }
+      slot.innerHTML = `
+        <div class="video-gallery-grid">
+          ${vids.map((v, i) => `
+            <div class="video-result-card">
+              <div class="video-result-thumb" data-play-vid-idx="${i}">
+                ${v.thumb ? `<img src="${esc(v.thumb)}" alt="" loading="lazy" />` : `<span style="font-size:2rem;">🎬</span>`}
+                <span class="video-plat-badge">${esc(v.platform)}</span>
+              </div>
+              <div class="video-result-body">
+                <div class="video-result-title">${esc(v.title)}</div>
+                <div class="btn-row" style="margin-top:auto;">
+                  <button type="button" class="btn btn-xs btn-primary" data-play-vid-idx="${i}" style="flex:1;">▶️ ${v.canEmbed ? (isHe ? "נגן כאן" : "Play") : (isHe ? "פתח" : "Open")}</button>
+                  <button type="button" class="btn btn-xs btn-glass" data-pin-vid-idx="${i}" title="${isHe ? "קבע כסרטון ראשי" : "Set as main video"}">📌</button>
+                </div>
+              </div>
+            </div>
+          `).join("")}
+        </div>
+      `;
+      slot.querySelectorAll("[data-play-vid-idx]").forEach(el => {
+        el.onclick = () => {
+          const v = vids[Number(el.dataset.playVidIdx)];
+          if (!v) return;
+          if (!v.canEmbed) { window.open(v.url, "_blank", "noopener"); return; }
+          document.getElementById("mainVideoPlayerSlot").innerHTML = renderUniversalPlayerHtml(v.url, false);
+          document.getElementById("mainVideoPlayerSlot").scrollIntoView({ behavior: "smooth", block: "nearest" });
+        };
+      });
+      slot.querySelectorAll("[data-pin-vid-idx]").forEach(el => {
+        el.onclick = async () => {
+          const v = vids[Number(el.dataset.pinVidIdx)];
+          if (!v) return;
+          r.videoUrl = v.url;
+          await saveRecipeToLibrary(r);
+          renderRecipeModalContent();
+          showToast(isHe ? `📌 הסרטון מ-${v.platform} נשמר כסרטון הראשי!` : `📌 Saved ${v.platform} video as main!`);
+        };
+      });
+    } finally {
+      btn.disabled = false;
+    }
+  };
+
+  content.querySelectorAll("[data-find-step-vid]").forEach(b => {
+    b.onclick = async () => {
+      const idx = Number(b.dataset.findStepVid);
+      const q = b.dataset.stepQ || r.steps[idx]?.text || "";
+      const slot = document.getElementById(`stepVidSlot-${idx}`);
+      b.disabled = true;
+      slot.innerHTML = `<div class="muted-text" style="padding:6px;">⏳ ${isHe ? "מחפש סרטון הדרכה לשלב זה מכל הפלטפורמות..." : "Searching step tutorial across platforms..."}</div>`;
+      try {
+        const vids = await discoverMultiPlatformVideos(r.title, q);
+        if (!vids.length) {
+          slot.innerHTML = `<div class="muted-text">${isHe ? "לא נמצא סרטון ישיר — נסה כפתורי YouTube / TikTok." : "No direct clip found — try YouTube / TikTok buttons."}</div>`;
+          return;
+        }
+        slot.innerHTML = `
+          <div class="video-gallery-grid">
+            ${vids.slice(0, 3).map((v, vi) => `
+              <div class="video-result-card">
+                <div class="video-result-body">
+                  <span class="badge badge-gold" style="align-self:flex-start;">${esc(v.platform)}</span>
+                  <div class="video-result-title">${esc(v.title)}</div>
+                  <div class="btn-row" style="margin-top:auto;">
+                    <button type="button" class="btn btn-xs btn-primary" data-step-use-vid="${vi}" style="flex:1;">▶️ ${isHe ? "נגן ושמור לשלב" : "Play & Save"}</button>
+                  </div>
+                </div>
+              </div>
+            `).join("")}
+          </div>
+        `;
+        slot.querySelectorAll("[data-step-use-vid]").forEach(btnUse => {
+          btnUse.onclick = async () => {
+            const picked = vids[Number(btnUse.dataset.stepUseVid)];
+            if (!picked) return;
+            r.steps[idx].videoUrl = picked.url;
+            await saveRecipeToLibrary(r);
+            slot.innerHTML = renderUniversalPlayerHtml(picked.url, true);
+            showToast(isHe ? `🎥 סרטון מ-${picked.platform} צורף לשלב ${idx + 1}!` : `🎥 ${picked.platform} video attached to step ${idx + 1}!`);
+          };
+        });
+      } finally {
+        b.disabled = false;
+      }
+    };
+  });
 
   document.getElementById("btnSendMissingToCart").onclick = async () => {
     const missing = scaledIngredients.filter((_, idx) => !state.checkedIngs.has(idx));
@@ -2199,6 +2485,7 @@ function startCloudListeners(uid) {
           groqKey: d.settings.groqKey || state.settings.groqKey,
           openrouterKey: d.settings.openrouterKey || state.settings.openrouterKey,
           spoonacularKey: d.settings.spoonacularKey || state.settings.spoonacularKey,
+          youtubeKey: d.settings.youtubeKey || state.settings.youtubeKey,
           firebaseConfig: state.settings.firebaseConfig || d.settings.firebaseConfig,
           updatedAt: d.settings.updatedAt || new Date().toISOString()
         };
@@ -2277,6 +2564,24 @@ function renderAccountUI() {
   }
 }
 
+function updateApiKeyStatusDots() {
+  const isHe = state.settings.lang !== "en";
+  const pairs = [
+    ["status-gemini", state.settings.geminiKey],
+    ["status-groq", state.settings.groqKey],
+    ["status-spoonacular", state.settings.spoonacularKey],
+    ["status-youtube", state.settings.youtubeKey],
+    ["status-openrouter", state.settings.openrouterKey]
+  ];
+  pairs.forEach(([id, val]) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    const ok = Boolean((val || "").trim());
+    el.className = `api-status-dot ${ok ? "active" : "empty"}`;
+    el.textContent = ok ? (isHe ? "● מוזן" : "● Saved") : (isHe ? "○ לא מוזן" : "○ Empty");
+  });
+}
+
 function populateSettingsUI() {
   if (document.getElementById("settingLang")) document.getElementById("settingLang").value = state.settings.lang || "he";
   if (document.getElementById("settingAiTranslate")) document.getElementById("settingAiTranslate").checked = state.settings.aiTranslate !== false;
@@ -2284,7 +2589,9 @@ function populateSettingsUI() {
   document.getElementById("inpGroqKey").value = state.settings.groqKey || "";
   document.getElementById("inpOpenRouterKey").value = state.settings.openrouterKey || "";
   document.getElementById("inpSpoonacularKey").value = state.settings.spoonacularKey || "";
+  if (document.getElementById("inpYoutubeKey")) document.getElementById("inpYoutubeKey").value = state.settings.youtubeKey || "";
   document.getElementById("inpFirebaseCfg").value = state.settings.firebaseConfig ? JSON.stringify(state.settings.firebaseConfig, null, 2) : "";
+  updateApiKeyStatusDots();
 }
 
 // =========================================================================
@@ -2532,6 +2839,15 @@ function bindEvents() {
     await saveUserProfileToCloud(true);
   });
 
+  document.querySelectorAll("[data-toggle-vis]").forEach(btn => {
+    btn.onclick = () => {
+      const inp = document.getElementById(btn.dataset.toggleVis);
+      if (!inp) return;
+      inp.type = inp.type === "password" ? "text" : "password";
+      btn.textContent = inp.type === "password" ? "👁️" : "🙈";
+    };
+  });
+
   document.getElementById("btnSaveSettings").onclick = async () => {
     state.settings.lang = document.getElementById("settingLang")?.value === "en" ? "en" : "he";
     state.settings.aiTranslate = document.getElementById("settingAiTranslate")?.checked !== false;
@@ -2539,12 +2855,14 @@ function bindEvents() {
     state.settings.groqKey = document.getElementById("inpGroqKey").value.trim();
     state.settings.openrouterKey = document.getElementById("inpOpenRouterKey").value.trim();
     state.settings.spoonacularKey = document.getElementById("inpSpoonacularKey").value.trim();
+    state.settings.youtubeKey = (document.getElementById("inpYoutubeKey")?.value || "").trim();
     const fbRaw = document.getElementById("inpFirebaseCfg").value.trim();
     if (fbRaw) {
       try { state.settings.firebaseConfig = JSON.parse(fbRaw); } catch { return showToast("❌ Firebase JSON invalid"); }
     }
     state.settings.updatedAt = new Date().toISOString();
     saveLocal(KEYS.SETTINGS, state.settings);
+    updateApiKeyStatusDots();
     applyLanguage();
     await saveUserProfileToCloud(true);
     showToast(state.settings.lang === "en" ? "✅ Settings & API keys saved & synced to cloud!" : "✅ כל המפתחות וההגדרות נשמרו וסונכרנו לענן!");
@@ -2553,9 +2871,39 @@ function bindEvents() {
 
   document.getElementById("btnTestAiKeys").onclick = async () => {
     const out = document.getElementById("apiTestOut");
-    out.textContent = "⏳ בודק חיבור AI...";
-    try { const r = await runAI("החזר JSON בלבד.", 'החזר {"ok":true}'); out.textContent = `✅ עובד דרך ${r.engine}`; }
-    catch (e) { out.textContent = `❌ ${e.message}`; }
+    const isHe = state.settings.lang !== "en";
+    const gem = document.getElementById("inpGeminiKey").value.trim();
+    const groq = document.getElementById("inpGroqKey").value.trim();
+    const sp = document.getElementById("inpSpoonacularKey").value.trim();
+    const yt = (document.getElementById("inpYoutubeKey")?.value || "").trim();
+    const orKey = document.getElementById("inpOpenRouterKey").value.trim();
+
+    out.textContent = isHe ? "⏳ בודק את כל המפתחות שהוזנו במקביל..." : "⏳ Testing all configured keys...";
+    const checks = await Promise.all([
+      gem
+        ? fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(gem)}`, {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ contents: [{ parts: [{ text: "OK" }] }] })
+          }).then(r => r.ok ? "✅ Gemini תקין" : `❌ Gemini (${r.status})`).catch(() => "❌ Gemini שגיאה")
+        : Promise.resolve("⚪ Gemini"),
+      groq
+        ? fetch("https://api.groq.com/openai/v1/models", { headers: { Authorization: `Bearer ${groq}` } })
+            .then(r => r.ok ? "✅ Groq תקין" : `❌ Groq (${r.status})`).catch(() => "❌ Groq שגיאה")
+        : Promise.resolve("⚪ Groq"),
+      sp
+        ? fetch(`https://api.spoonacular.com/recipes/complexSearch?query=pasta&number=1&apiKey=${encodeURIComponent(sp)}`)
+            .then(r => r.ok ? "✅ Spoonacular תקין" : `❌ Spoonacular (${r.status})`).catch(() => "❌ Spoonacular שגיאה")
+        : Promise.resolve("⚪ Spoonacular"),
+      yt
+        ? fetch(`https://www.googleapis.com/youtube/v3/search?part=snippet&maxResults=1&q=recipe&type=video&key=${encodeURIComponent(yt)}`)
+            .then(r => r.ok ? "✅ YouTube תקין" : `❌ YouTube (${r.status})`).catch(() => "❌ YouTube שגיאה")
+        : Promise.resolve("⚪ YouTube"),
+      orKey
+        ? fetch("https://openrouter.ai/api/v1/auth/key", { headers: { Authorization: `Bearer ${orKey}` } })
+            .then(r => r.ok ? "✅ OpenRouter תקין" : `❌ OpenRouter (${r.status})`).catch(() => "❌ OpenRouter שגיאה")
+        : Promise.resolve("⚪ OpenRouter")
+    ]);
+    out.textContent = checks.join("  |  ");
   };
 
   document.getElementById("adminAddEmailForm").onsubmit = async (e) => {
