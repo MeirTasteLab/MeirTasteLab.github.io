@@ -23,7 +23,8 @@ const KEYS = {
   TRANS: "mcc_trans_cache_v1",
   LEGAL: "mcc_legal_ack_v1",
   LOCAL_BYPASS: "mcc_local_bypass_v1",
-  SWIPE_MEM: "mcc_swipe_mem_v1"
+  SWIPE_MEM: "mcc_swipe_mem_v1",
+  SESSION: "mcc_session_state_v1"
 };
 
 // =========================================================================
@@ -178,11 +179,17 @@ const state = {
   checkedPrep: new Set(),
   checkedSteps: new Set(),
   pendingUploadImage: null,
-  // Cooking mode & timer
+ // Cooking mode, real-time alarm timer & session resume
   cookStepIdx: 0,
   wakeLock: null,
   timerLeftSec: 0,
+  timerEndAt: 0,
+  timerLabel: "",
   timerInterval: null,
+  timerRingInterval: null,
+  timerAudioCtx: null,
+  pendingScrollY: 0,
+  scrollRestoreGuardUntil: 0,
   // Firebase
   fbApp: null, auth: null, db: null, user: null, isApproved: false, isAdmin: false,
   unsubUser: null, unsubRecipes: null, unsubAdmin: null, cloudLoaded: false
@@ -1846,6 +1853,80 @@ function createSwipeCardEl(r, isTop) {
   return card;
 }
 
+function loadSessionState() {
+  const raw = loadLocal(KEYS.SESSION, {}) || {};
+  const validViews = ["swipe", "discover", "ai", "upload", "favorites", "shopping", "account"];
+  return {
+    view: validViews.includes(raw.view) ? raw.view : "swipe",
+    deckCat: raw.deckCat || "all",
+    topSwipeRecipe: raw.topSwipeRecipe || null,
+    discoverCat: raw.discoverCat || "all",
+    discoverArea: raw.discoverArea || "",
+    discoverSort: raw.discoverSort || "default",
+    discoverQuery: raw.discoverQuery || "",
+    favCat: raw.favCat || "allChoices",
+    favSort: raw.favSort || "updated",
+    favQuery: raw.favQuery || "",
+    scrollY: Math.max(0, Number(raw.scrollY) || 0),
+    openRecipeModal: raw.openRecipeModal || null,
+    cookingMode: raw.cookingMode || null,
+    activeTimer: raw.activeTimer || null
+  };
+}
+
+function saveSessionState(patch = {}) {
+  const next = { ...loadSessionState(), ...patch };
+  saveLocal(KEYS.SESSION, next);
+}
+
+function saveRecipeModalSession() {
+  const r = state.currentRecipe;
+  const overlay = document.getElementById("recipeModalOverlay");
+  if (!r || !overlay || overlay.classList.contains("hidden")) {
+    saveSessionState({ openRecipeModal: null, cookingMode: null });
+    return;
+  }
+  const modalContent = document.getElementById("recipeModalContent");
+  // שומר עותק קומפקטי בלי תמונות base64 ענקיות שחורגות ממכסת localStorage
+  const compactRec = { ...r };
+  if (typeof compactRec.image === "string" && compactRec.image.startsWith("data:") && compactRec.image.length > 120000) {
+    compactRec.image = "";
+  }
+  const cookOpen = !document.getElementById("cookingModeOverlay")?.classList.contains("hidden");
+  saveSessionState({
+    openRecipeModal: {
+      recipe: compactRec,
+      scaleMode: state.scaleMode,
+      scaleServings: state.scaleServings,
+      scalePeople: state.scalePeople,
+      scaleAppetite: state.scaleAppetite,
+      checkedIngs: Array.from(state.checkedIngs),
+      checkedPrep: Array.from(state.checkedPrep),
+      checkedSteps: Array.from(state.checkedSteps),
+      modalScrollTop: Math.round(modalContent?.scrollTop || 0)
+    },
+    cookingMode: cookOpen ? { open: true, stepIdx: state.cookStepIdx } : null
+  });
+}
+
+function tryApplyPendingScroll() {
+  if (state.pendingScrollY <= 0) return;
+  if (Date.now() > state.scrollRestoreGuardUntil) {
+    state.pendingScrollY = 0;
+    return;
+  }
+  const targetY = state.pendingScrollY;
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      if (state.pendingScrollY <= 0) return;
+      window.scrollTo({ top: targetY, behavior: "instant" });
+      if (document.documentElement.scrollHeight >= targetY + window.innerHeight * 0.5) {
+        state.pendingScrollY = 0;
+      }
+    });
+  });
+}
+
 function renderSwipeDeck() {
   const stack = document.getElementById("cardStack");
   if (!stack) return;
@@ -1853,6 +1934,10 @@ function renderSwipeDeck() {
   const visible = state.deck.slice(0, 2);
   document.getElementById("btnUndoSwipe").disabled = state.swipeHistory.length === 0;
   if (!visible.length) { refillSwipeDeck(); return; }
+
+  if (visible[0]) {
+    saveSessionState({ topSwipeRecipe: visible[0] });
+  }
 
   // טעינה מוקדמת של תמונות הכרטיסים הבאים
   state.deck.slice(0, 4).forEach(it => { if (it.image) { const im = new Image(); im.src = it.image; } });
@@ -2001,7 +2086,7 @@ function detectMinutesInStep(text = "") {
   return 0;
 }
 
-async function openRecipeModal(rawRecipe) {
+async function openRecipeModal(rawRecipe, restoreOpts = null) {
   const isHe = state.settings.lang !== "en";
   const overlay = document.getElementById("recipeModalOverlay");
   const content = document.getElementById("recipeModalContent");
@@ -2012,15 +2097,18 @@ async function openRecipeModal(rawRecipe) {
   const base = saved ? { ...saved } : rawRecipe;
   const full = await ensureFullRecipeLoaded(base);
   state.currentRecipe = full;
-  state.scaleMode = "servings";
-  state.scaleServings = Number(full.servings) || 4;
-  state.scalePeople = Number(full.servings) || 2;
-  state.scaleAppetite = 1;
-  state.checkedIngs = new Set();
-  state.checkedPrep = new Set();
-  state.checkedSteps = new Set();
+  state.scaleMode = restoreOpts?.scaleMode || "servings";
+  state.scaleServings = Number(restoreOpts?.scaleServings) || Number(full.servings) || 4;
+  state.scalePeople = Number(restoreOpts?.scalePeople) || Number(full.servings) || 2;
+  state.scaleAppetite = Number(restoreOpts?.scaleAppetite) || 1;
+  state.checkedIngs = new Set(restoreOpts?.checkedIngs || []);
+  state.checkedPrep = new Set(restoreOpts?.checkedPrep || []);
+  state.checkedSteps = new Set(restoreOpts?.checkedSteps || []);
 
   renderRecipeModalContent();
+  if (restoreOpts?.modalScrollTop > 0) {
+    requestAnimationFrame(() => { content.scrollTop = restoreOpts.modalScrollTop; });
+  }
 }
 
 function renderRecipeModalContent() {
@@ -2377,15 +2465,19 @@ function renderRecipeModalContent() {
   content.querySelectorAll("[data-prep-idx]").forEach(cb => cb.onchange = () => {
     const i = Number(cb.dataset.prepIdx); cb.checked ? state.checkedPrep.add(i) : state.checkedPrep.delete(i);
     cb.closest(".check-item").classList.toggle("is-done", cb.checked);
+    saveRecipeModalSession();
   });
   content.querySelectorAll("[data-ing-idx]").forEach(cb => cb.onchange = () => {
     const i = Number(cb.dataset.ingIdx); cb.checked ? state.checkedIngs.add(i) : state.checkedIngs.delete(i);
     cb.closest(".check-item").classList.toggle("is-done", cb.checked);
+    saveRecipeModalSession();
   });
   content.querySelectorAll("[data-step-idx]").forEach(cb => cb.onchange = () => {
     const i = Number(cb.dataset.stepIdx); cb.checked ? state.checkedSteps.add(i) : state.checkedSteps.delete(i);
     cb.closest(".step-card").classList.toggle("is-done", cb.checked);
+    saveRecipeModalSession();
   });
+  saveRecipeModalSession();
 
   content.querySelectorAll("[data-start-timer]").forEach(b => b.onclick = () => startTimer(Number(b.dataset.startTimer) * 60, b.dataset.timerLbl));
   content.querySelectorAll("[data-add-step-vid]").forEach(b => b.onclick = async () => {
@@ -2419,11 +2511,12 @@ function renderRecipeModalContent() {
   });
 }
 
-async function openCookingMode(r) {
-  state.cookStepIdx = 0;
+async function openCookingMode(r, startIdx = 0) {
+  state.cookStepIdx = Math.max(0, Math.min(startIdx, (r?.steps?.length || 1) - 1));
   document.getElementById("cookModeTitle").textContent = `👨‍🍳 ${r.title}`;
   document.getElementById("cookingModeOverlay").classList.remove("hidden");
   renderCookStep();
+  saveRecipeModalSession();
   try { if ("wakeLock" in navigator) state.wakeLock = await navigator.wakeLock.request("screen"); } catch {}
 }
 
@@ -2441,28 +2534,142 @@ function renderCookStep() {
   document.getElementById("cookPrevBtn").disabled = state.cookStepIdx === 0;
   document.getElementById("cookPrevBtn").textContent = t("cookPrev");
   document.getElementById("cookNextBtn").textContent = state.cookStepIdx === steps.length - 1 ? t("cookDone") : t("cookNext");
+  saveRecipeModalSession();
 }
 
-function startTimer(sec, label) {
+// 🔔 פתיחת ערוץ שמע וצלצול מטבח ברור (עובד גם במובייל)
+function unlockTimerAudio() {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return null;
+    if (!state.timerAudioCtx) state.timerAudioCtx = new AudioCtx();
+    if (state.timerAudioCtx.state === "suspended") state.timerAudioCtx.resume().catch(() => {});
+    return state.timerAudioCtx;
+  } catch { return null; }
+}
+
+function playKitchenAlarmBurst() {
+  try {
+    const ctx = unlockTimerAudio();
+    if (!ctx) return;
+    const notes = [880, 1174.66, 1318.51, 1760]; // A5 -> D6 -> E6 -> A6
+    notes.forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(freq, ctx.currentTime + i * 0.14);
+      const t0 = ctx.currentTime + i * 0.14;
+      gain.gain.setValueAtTime(0.001, t0);
+      gain.gain.exponentialRampToValueAtTime(0.26, t0 + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.55);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t0);
+      osc.stop(t0 + 0.58);
+    });
+  } catch {}
+}
+
+function stopTimerAlarmAndHide() {
   clearInterval(state.timerInterval);
-  state.timerLeftSec = sec;
-  document.getElementById("timerLabel").textContent = label || t("timerTitle");
-  document.getElementById("timerDock").classList.remove("hidden");
+  clearInterval(state.timerRingInterval);
+  state.timerInterval = null;
+  state.timerRingInterval = null;
+  state.timerEndAt = 0;
+  state.timerLeftSec = 0;
+  const dock = document.getElementById("timerDock");
+  if (dock) {
+    dock.classList.add("hidden");
+    dock.classList.remove("is-finished");
+  }
+  const stopBtn = document.getElementById("timerStopBtn");
+  if (stopBtn) stopBtn.textContent = "✕";
+  saveSessionState({ activeTimer: null });
+}
+
+function triggerTimerFinished(label) {
+  clearInterval(state.timerInterval);
+  clearInterval(state.timerRingInterval);
+  state.timerInterval = null;
+  state.timerEndAt = 0;
+  state.timerLeftSec = 0;
+  saveSessionState({ activeTimer: null });
+
+  const isHe = state.settings.lang !== "en";
+  const dock = document.getElementById("timerDock");
+  const lblEl = document.getElementById("timerLabel");
+  const dispEl = document.getElementById("timerDisplay");
+  const stopBtn = document.getElementById("timerStopBtn");
+
+  if (dock && lblEl && dispEl) {
+    dock.classList.remove("hidden");
+    dock.classList.add("is-finished");
+    lblEl.textContent = label || t("timerTitle");
+    dispEl.textContent = isHe ? "🔔 הזמן הסתיים!" : "🔔 Time's Up!";
+    if (stopBtn) stopBtn.textContent = isHe ? "✓ סגור" : "✓ Done";
+  }
+
+  // צלצול חוזר 4 פעמים (כל 1.7 שניות) עד לחיצה על סגור
+  let rings = 0;
+  playKitchenAlarmBurst();
+  if (navigator.vibrate) navigator.vibrate([260, 120, 260, 120, 400]);
+  state.timerRingInterval = setInterval(() => {
+    rings++;
+    if (rings >= 4) {
+      clearInterval(state.timerRingInterval);
+      state.timerRingInterval = null;
+      return;
+    }
+    playKitchenAlarmBurst();
+    if (navigator.vibrate) navigator.vibrate([240, 100, 240]);
+  }, 1700);
+
+  const msg = isHe ? `🔔 הטיימר הסתיים: ${label}!` : `🔔 Timer finished: ${label}!`;
+  showToast(msg);
+
+  // התראת מערכת קטנה אם ניתנה הרשאה
+  if ("Notification" in window && Notification.permission === "granted") {
+    try {
+      new Notification("Meir Taste Lab 🔔", { body: msg, icon: "./icon.png" });
+    } catch {}
+  }
+}
+
+function startTimer(sec, label, existingEndAt = null) {
+  clearInterval(state.timerInterval);
+  clearInterval(state.timerRingInterval);
+  unlockTimerAudio();
+
+  // מבקש הרשאת התראות בצורה עדינה בהפעלת הטיימר הראשונה
+  if (!existingEndAt && "Notification" in window && Notification.permission === "default") {
+    Notification.requestPermission().catch(() => {});
+  }
+
+  const endAt = existingEndAt || (Date.now() + Math.max(1, Number(sec) || 60) * 1000);
+  state.timerEndAt = endAt;
+  state.timerLabel = label || t("timerTitle");
+  saveSessionState({ activeTimer: { endAt: state.timerEndAt, label: state.timerLabel } });
+
+  const dock = document.getElementById("timerDock");
+  const stopBtn = document.getElementById("timerStopBtn");
+  dock.classList.remove("hidden", "is-finished");
+  if (stopBtn) stopBtn.textContent = "✕";
+  document.getElementById("timerLabel").textContent = state.timerLabel;
+
   const paint = () => {
-    const m = String(Math.floor(state.timerLeftSec / 60)).padStart(2, "0");
-    const s = String(state.timerLeftSec % 60).padStart(2, "0");
+    const remSec = Math.max(0, Math.ceil((state.timerEndAt - Date.now()) / 1000));
+    state.timerLeftSec = remSec;
+    if (remSec <= 0) {
+      triggerTimerFinished(state.timerLabel);
+      return;
+    }
+    const m = String(Math.floor(remSec / 60)).padStart(2, "0");
+    const s = String(remSec % 60).padStart(2, "0");
     document.getElementById("timerDisplay").textContent = `${m}:${s}`;
   };
+
   paint();
-  state.timerInterval = setInterval(() => {
-    state.timerLeftSec--;
-    if (state.timerLeftSec <= 0) {
-      clearInterval(state.timerInterval);
-      document.getElementById("timerDock").classList.add("hidden");
-      showToast(`🔔 ${state.settings.lang === "en" ? "Timer finished" : "הטיימר הסתיים"}: ${label}!`);
-      if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
-    } else paint();
-  }, 1000);
+  state.timerInterval = setInterval(paint, 500);
 }
 // =========================================================================
 // 🃏 Rendering Cards, Favorites & Shopping List
@@ -2526,8 +2733,9 @@ function renderDiscoverGrid() {
   if (sort === "fast") list.sort((a, b) => ((a.prepTime || 15) + (a.cookTime || 30)) - ((b.prepTime || 15) + (b.cookTime || 30)));
   if (sort === "title") list.sort((a, b) => (a.title || "").localeCompare(b.title || "", "he"));
   const grid = document.getElementById("discoverGrid");
-  grid.innerHTML = list.length ? list.map(renderRecipeCardHtml).join("") : `<div class="muted-text">לא נמצאו מתכונים.</div>`;
+  grid.innerHTML = list.length ? list.map(renderRecipeCardHtml).join("") : `<div class="muted-text">${t("noRecipesFound")}</div>`;
   bindCardButtons(grid, list);
+  tryApplyPendingScroll();
 }
 
 function normalizeChoiceTag(tag) {
@@ -2672,6 +2880,7 @@ function renderFavoritesGrid() {
       if (state.activeView === "favorites") renderFavoritesGrid();
     });
   }
+  tryApplyPendingScroll();
 }
 
 function renderShoppingList() {
@@ -2944,24 +3153,42 @@ function populateSettingsUI() {
 // =========================================================================
 // 🧭 Navigation, Backup, Events & Boot
 // =========================================================================
-function switchView(name) {
+function switchView(name, { preserveScroll = false, skipSave = false } = {}) {
   state.activeView = name;
+  if (!preserveScroll) {
+    state.pendingScrollY = 0;
+    state.scrollRestoreGuardUntil = 0;
+  }
+  if (!skipSave) {
+    saveSessionState({ view: name, scrollY: preserveScroll ? Math.round(window.scrollY || 0) : 0 });
+  }
   document.body.classList.toggle("is-swipe-view", name === "swipe");
   document.querySelectorAll(".view").forEach(v => v.classList.remove("active"));
   document.getElementById(`view-${name}`)?.classList.add("active");
   document.querySelectorAll(".nav-item").forEach(b => b.classList.toggle("active", b.dataset.view === name));
   document.getElementById("btnQuickShopping")?.classList.toggle("active-nav", name === "shopping");
   document.getElementById("btnHeaderAccount")?.classList.toggle("active-nav", name === "account");
-  if (name !== "swipe") window.scrollTo({ top: 0, behavior: "smooth" });
+  if (name !== "swipe") {
+    if (preserveScroll) tryApplyPendingScroll();
+    else window.scrollTo({ top: 0, behavior: "smooth" });
+  }
   if (name === "swipe") { renderSwipeDeck(); refillSwipeDeck(); }
   if (name === "favorites") renderFavoritesGrid();
   if (name === "shopping") renderShoppingList();
   if (name === "account") { populateSettingsUI(); renderAccountUI(); }
 }
+
 function closeModal(id) {
   document.getElementById(id)?.classList.add("hidden");
-  if (id === "recipeModalOverlay") document.getElementById("recipeModalContent").innerHTML = "";
-  if (id === "cookingModeOverlay" && state.wakeLock) { state.wakeLock.release().catch(() => {}); state.wakeLock = null; }
+  if (id === "recipeModalOverlay") {
+    document.getElementById("recipeModalContent").innerHTML = "";
+    state.currentRecipe = null;
+    saveSessionState({ openRecipeModal: null, cookingMode: null });
+  }
+  if (id === "cookingModeOverlay") {
+    if (state.wakeLock) { state.wakeLock.release().catch(() => {}); state.wakeLock = null; }
+    saveRecipeModalSession();
+  }
 }
 
 function bindEvents() {
@@ -2977,6 +3204,7 @@ function bindEvents() {
       document.querySelectorAll("#swipeCategoryPills .pill").forEach(x => x.classList.remove("active"));
       p.classList.add("active");
       state.deckCat = p.dataset.swipeCat;
+      saveSessionState({ deckCat: state.deckCat, topSwipeRecipe: null });
       state.deck = [];
       renderSwipeDeck();
       refillSwipeDeck();
@@ -3020,7 +3248,8 @@ function bindEvents() {
       document.querySelectorAll("#discoverCategoryTabs .cat-tab").forEach(x => x.classList.remove("active"));
       btn.classList.add("active");
       state.activeDiscoverCat = btn.dataset.cat;
-      fetchGlobalRecipes({ category: state.activeDiscoverCat });
+      saveSessionState({ discoverCat: state.activeDiscoverCat });
+      fetchGlobalRecipes({ category: state.activeDiscoverCat, area: document.getElementById("globalAreaSelect")?.value || "" });
     };
   });
 
@@ -3111,6 +3340,7 @@ function bindEvents() {
     document.querySelectorAll("#favFilterTabs .cat-tab").forEach(x => x.classList.remove("active"));
     b.classList.add("active");
     state.activeFavCat = b.dataset.favCat;
+    saveSessionState({ favCat: state.activeFavCat });
     renderFavoritesGrid();
   });
   document.getElementById("favSearchInput").oninput = renderFavoritesGrid;
@@ -3140,8 +3370,34 @@ function bindEvents() {
     if (state.cookStepIdx < (state.currentRecipe?.steps?.length || 1) - 1) { state.cookStepIdx++; renderCookStep(); }
     else { closeModal("cookingModeOverlay"); showToast("🎉 בתיאבון!"); }
   };
-  document.getElementById("timerAddMinBtn").onclick = () => { state.timerLeftSec += 60; };
-  document.getElementById("timerStopBtn").onclick = () => { clearInterval(state.timerInterval); document.getElementById("timerDock").classList.add("hidden"); };
+  document.getElementById("timerAddMinBtn").onclick = () => {
+    if (state.timerEndAt > Date.now()) {
+      startTimer(Math.ceil((state.timerEndAt - Date.now()) / 1000) + 60, state.timerLabel);
+    } else {
+      startTimer(60, state.timerLabel || t("timerTitle"));
+    }
+  };
+  document.getElementById("timerStopBtn").onclick = stopTimerAlarmAndHide;
+
+  // שמירה אוטומטית של גלילה, פילטרים ומיון להמשך מדויק בפתיחה הבאה
+  let scrollTimer = null;
+  const persistCurrentScroll = () => {
+    if (state.pendingScrollY > 0 && Date.now() < state.scrollRestoreGuardUntil) return;
+    saveSessionState({ scrollY: Math.max(0, Math.round(window.scrollY || 0)) });
+    if (state.currentRecipe) saveRecipeModalSession();
+  };
+  const cancelPendingScroll = () => { state.pendingScrollY = 0; state.scrollRestoreGuardUntil = 0; };
+  window.addEventListener("wheel", cancelPendingScroll, { passive: true });
+  window.addEventListener("touchmove", cancelPendingScroll, { passive: true });
+  window.addEventListener("scroll", () => { clearTimeout(scrollTimer); scrollTimer = setTimeout(persistCurrentScroll, 150); }, { passive: true });
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") persistCurrentScroll(); });
+  window.addEventListener("pagehide", persistCurrentScroll);
+
+  document.getElementById("globalSearchInput")?.addEventListener("input", (e) => saveSessionState({ discoverQuery: e.target.value }));
+  document.getElementById("globalAreaSelect")?.addEventListener("change", (e) => saveSessionState({ discoverArea: e.target.value }));
+  document.getElementById("globalSortSelect")?.addEventListener("change", (e) => saveSessionState({ discoverSort: e.target.value }));
+  document.getElementById("favSearchInput")?.addEventListener("input", (e) => saveSessionState({ favQuery: e.target.value }));
+  document.getElementById("favSortSelect")?.addEventListener("change", (e) => saveSessionState({ favSort: e.target.value }));
 
   // Auth & Settings & Backup
   const doLogin = async () => {
@@ -3439,15 +3695,64 @@ function bindEvents() {
   document.getElementById("btnInstallPwa").onclick = async () => { if (deferredPwa) { deferredPwa.prompt(); await deferredPwa.userChoice; deferredPwa = null; } };
 }
 
-// Boot
-bindEvents();
-populateSettingsUI();
-applyLanguage();
-renderFavoritesGrid();
-renderShoppingList();
-initFirebase();
-switchView("swipe");
-fetchGlobalRecipes({ category: "all" });
+// Boot — משחזר בדיוק את המסך, הקטגוריה, הכרטיס, הגלילה, המתכון הפתוח והטיימר מהפעם הקודמת!
+(function boot() {
+  if ("scrollRestoration" in history) history.scrollRestoration = "manual";
+  const sess = loadSessionState();
+
+  state.deckCat = sess.deckCat;
+  state.activeDiscoverCat = sess.discoverCat;
+  state.activeFavCat = sess.favCat;
+  state.pendingScrollY = sess.scrollY || 0;
+  state.scrollRestoreGuardUntil = state.pendingScrollY > 0 ? Date.now() + 4500 : 0;
+
+  if (sess.topSwipeRecipe && sess.topSwipeRecipe.id && !state.savedRecipes[sess.topSwipeRecipe.id]) {
+    state.deck.unshift(sess.topSwipeRecipe);
+  }
+
+  bindEvents();
+  populateSettingsUI();
+  applyLanguage();
+
+  // שחזור בחירות UI (קטגוריות, חיפוש ומיון)
+  document.querySelectorAll("#swipeCategoryPills .pill").forEach(p => p.classList.toggle("active", p.dataset.swipeCat === state.deckCat));
+  document.querySelectorAll("#discoverCategoryTabs .cat-tab").forEach(b => b.classList.toggle("active", b.dataset.cat === state.activeDiscoverCat));
+  document.querySelectorAll("#favFilterTabs .cat-tab").forEach(b => b.classList.toggle("active", b.dataset.favCat === state.activeFavCat));
+
+  if (document.getElementById("globalSearchInput")) document.getElementById("globalSearchInput").value = sess.discoverQuery;
+  if (document.getElementById("globalAreaSelect")) document.getElementById("globalAreaSelect").value = sess.discoverArea;
+  if (document.getElementById("globalSortSelect")) document.getElementById("globalSortSelect").value = sess.discoverSort;
+  if (document.getElementById("favSearchInput")) document.getElementById("favSearchInput").value = sess.favQuery;
+  if (document.getElementById("favSortSelect")) document.getElementById("favSortSelect").value = sess.favSort;
+
+  renderFavoritesGrid();
+  renderShoppingList();
+  initFirebase();
+
+  switchView(sess.view, { preserveScroll: true, skipSave: true });
+  fetchGlobalRecipes({ query: sess.discoverQuery, category: state.activeDiscoverCat, area: sess.discoverArea });
+
+  // שחזור אוטומטי של מתכון פתוח / מצב בישול מהפעם הקודמת
+  if (sess.openRecipeModal?.recipe) {
+    openRecipeModal(sess.openRecipeModal.recipe, sess.openRecipeModal).then(() => {
+      if (sess.cookingMode?.open && state.currentRecipe) {
+        openCookingMode(state.currentRecipe, sess.cookingMode.stepIdx || 0);
+      }
+    });
+  }
+
+  // שחזור אוטומטי של טיימר פעיל (או הפעלת התראת סיום אם הסתיים בזמן שהאתר היה סגור)
+  if (sess.activeTimer?.endAt) {
+    const remMs = sess.activeTimer.endAt - Date.now();
+    if (remMs > 0) {
+      startTimer(Math.ceil(remMs / 1000), sess.activeTimer.label, sess.activeTimer.endAt);
+    } else if (remMs > -15 * 60 * 1000) {
+      triggerTimerFinished(sess.activeTimer.label);
+    } else {
+      saveSessionState({ activeTimer: null });
+    }
+  }
+})();
 setTimeout(() => {
   if (!state.isAdmin && localStorage.getItem(KEYS.LEGAL) !== "1") {
     document.getElementById("legalModalOverlay").classList.remove("hidden");
