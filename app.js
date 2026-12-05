@@ -762,10 +762,12 @@ function translateCulinaryUnit(unit = "", targetLang = "he") {
 function needsTranslationTo(text = "", targetLang = "he") {
   const s = String(text || "").trim();
   if (s.length < 2) return false;
-  const hasHe = /[\u0590-\u05FF]/.test(s);
-  const hasLatin = /[A-Za-z]/.test(s);
-  if (targetLang === "he") return hasLatin && !hasHe;
-  return hasHe;
+  const heCount = (s.match(/[\u0590-\u05FF]/g) || []).length;
+  const enCount = (s.match(/[A-Za-z]/g) || []).length;
+  if (targetLang === "he") {
+    return enCount >= 2 && (heCount === 0 || enCount > heCount * 0.35);
+  }
+  return heCount >= 2 && (enCount === 0 || heCount > enCount * 0.35);
 }
 
 async function translateTextSmart(text, targetLang = state.settings.lang) {
@@ -960,11 +962,15 @@ async function fetchGlobalRecipes({ query = "", category = "all", area = "" } = 
     state.discoverList = results;
     renderDiscoverGrid();
 
-    // Translate card titles & descriptions to active UI language
-    await Promise.all(results.slice(0, 20).map(async (r) => {
+    // תרגום אוטומטי מלא של כל כרטיסי המאגר לשפת האתר הנבחרת
+    await Promise.all(results.map(async (r) => {
       if (!r._origCard) r._origCard = { title: r.title, description: r.description, area: r.area };
-      if (needsTranslationTo(r.title, lang)) r.title = await translateTextSmart(r._origCard.title, lang);
-      if (needsTranslationTo(r.description, lang)) r.description = await translateTextSmart(r._origCard.description, lang);
+      if (needsTranslationTo(r._origCard.title, lang)) r.title = await translateTextSmart(r._origCard.title, lang);
+      else r.title = r._origCard.title;
+      if (needsTranslationTo(r._origCard.description, lang)) r.description = await translateTextSmart(r._origCard.description, lang);
+      else r.description = r._origCard.description;
+      if (r._origCard.area && needsTranslationTo(r._origCard.area, lang)) r.area = await translateTextSmart(r._origCard.area, lang);
+      else if (r._origCard.area) r.area = r._origCard.area;
     }));
     renderDiscoverGrid();
     statusEl.textContent = t("showingCount", results.length);
@@ -985,21 +991,35 @@ async function ensureFullRecipeLoaded(recipe, { forceAi = false } = {}) {
     } finally { setBusy(false); }
   }
 
-  // שמירת מקור נקי למניעת שחיקת תרגום במעבר חוזר בין עברית לאנגלית
+  // שמירת מקור נקי (כולל כותרת מקורית לפני תרגום כרטיס) למניעת שחיקת תרגום במעבר בין שפות
   const baseSource = r._orig ? { ...r, ...r._orig } : {
-    title: r.title, description: r.description, area: r.area,
-    prepAhead: r.prepAhead || [], ingredients: r.ingredients || [], steps: r.steps || [], tips: r.tips || ""
+    title: r._origCard?.title || r.originalTitle || r.title,
+    description: r._origCard?.description || r.description,
+    area: r._origCard?.area || r.area,
+    prepAhead: r.prepAhead || [],
+    ingredients: r.ingredients || [],
+    steps: r.steps || [],
+    tips: r.tips || ""
   };
   r._orig = JSON.parse(JSON.stringify({
     title: baseSource.title, description: baseSource.description, area: baseSource.area,
     prepAhead: baseSource.prepAhead, ingredients: baseSource.ingredients, steps: baseSource.steps, tips: baseSource.tips
   }));
 
-  const sampleText = `${baseSource.title} ${baseSource.description} ${(baseSource.steps?.[0]?.text || "")}`;
-  const mustTranslate = forceAi || needsTranslationTo(sampleText, targetLang);
+  // בדיקה יסודית של כל חלקי המתכון בנפרד כדי ששום רכיב או שלב לא יישאר בשפה אחרת
+  const prepSample = (baseSource.prepAhead || []).join(" ");
+  const ingsSample = (baseSource.ingredients || []).map(i => `${i.unit || ""} ${i.name || ""}`).join(" ");
+  const stepsSample = (baseSource.steps || []).map(s => s.text || "").join(" ");
+  const mustTranslate = forceAi ||
+    needsTranslationTo(baseSource.title, targetLang) ||
+    needsTranslationTo(baseSource.description, targetLang) ||
+    needsTranslationTo(baseSource.area, targetLang) ||
+    needsTranslationTo(prepSample, targetLang) ||
+    needsTranslationTo(ingsSample, targetLang) ||
+    needsTranslationTo(stepsSample, targetLang) ||
+    needsTranslationTo(baseSource.tips, targetLang);
 
   if (!mustTranslate) {
-    // מחזיר למקור אם המשתמש חזר לשפת המקור של המתכון
     return {
       ...r, ...r._orig,
       ingredients: (r._orig.ingredients || []).map(i => ({ ...i, unit: translateCulinaryUnit(i.unit, targetLang) })),
@@ -1557,24 +1577,28 @@ async function refillSwipeDeck() {
     const chosen = candidates.slice(0, 8);
     const lang = state.settings.lang;
 
-    // תרגום מהיר לכותרות ולתיאורי הכרטיסים הראשונים לפני הצגה
-    await Promise.all(chosen.slice(0, 3).map(async (c) => {
-      if (needsTranslationTo(c.title, lang)) c.title = await translateTextSmart(c.title, lang);
-      if (needsTranslationTo(c.description, lang)) c.description = await translateTextSmart(c.description, lang);
+    const translateSwipeCardPreview = async (c) => {
+      if (!c._origCard) c._origCard = { title: c.title, description: c.description, area: c.area };
+      if (needsTranslationTo(c._origCard.title, lang)) c.title = await translateTextSmart(c._origCard.title, lang);
+      if (needsTranslationTo(c._origCard.description, lang)) c.description = await translateTextSmart(c._origCard.description, lang);
+      if (c._origCard.area && needsTranslationTo(c._origCard.area, lang)) c.area = await translateTextSmart(c._origCard.area, lang);
       if (c.ingredients?.length) {
         await Promise.all(c.ingredients.slice(0, 4).map(async (ing) => {
           if (needsTranslationTo(ing.name, lang)) ing.name = await translateTextSmart(ing.name, lang);
         }));
       }
-    }));
+    };
 
+    // תרגום אוטומטי מלא לכרטיסים הראשונים לפני ההצגה
+    await Promise.all(chosen.slice(0, 3).map(translateSwipeCardPreview));
     state.deck.push(...chosen);
     renderSwipeDeck();
 
-    // תרגום ברקע לשאר הכרטיסים בחפיסה
-    chosen.slice(3).forEach(async (c) => {
-      if (needsTranslationTo(c.title, lang)) c.title = await translateTextSmart(c.title, lang);
-      if (needsTranslationTo(c.description, lang)) c.description = await translateTextSmart(c.description, lang);
+    // תרגום אוטומטי ברקע לשאר הכרטיסים ועדכון חלק של הכרטיס העליון אם לא נגרר
+    Promise.all(chosen.slice(3).map(translateSwipeCardPreview)).then(() => {
+      if (state.activeView === "swipe" && !document.querySelector(".tinder-card.dragging")) {
+        renderSwipeDeck();
+      }
     });
   } catch (err) {
     console.warn("Swipe deck refill error:", err);
@@ -2347,6 +2371,21 @@ function renderFavoritesGrid() {
       showToast(`${isHe ? "נמחק" : "Deleted"}: ${backup.title}`, () => saveRecipeToLibrary(backup));
     };
   });
+
+  // תרגום אוטומטי ברקע לכרטיסים שמורים שמופיעים בשפה אחרת מהשפה הנבחרת
+  const targetLang = state.settings.lang;
+  const untranslatedFavs = filtered.filter(r => needsTranslationTo(r.title, targetLang) || needsTranslationTo(r.description, targetLang));
+  if (untranslatedFavs.length && !renderFavoritesGrid._translating) {
+    renderFavoritesGrid._translating = true;
+    Promise.all(untranslatedFavs.slice(0, 12).map(async (r) => {
+      if (!r._origCard) r._origCard = { title: r.title, description: r.description, area: r.area };
+      if (needsTranslationTo(r.title, targetLang)) r.title = await translateTextSmart(r.title, targetLang);
+      if (needsTranslationTo(r.description, targetLang)) r.description = await translateTextSmart(r.description, targetLang);
+    })).then(() => {
+      renderFavoritesGrid._translating = false;
+      if (state.activeView === "favorites") renderFavoritesGrid();
+    });
+  }
 }
 
 function renderShoppingList() {
