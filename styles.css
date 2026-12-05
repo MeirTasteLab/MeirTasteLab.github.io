@@ -626,6 +626,7 @@ body.is-swipe-view .main-container {
   padding: 10px 12px; border-radius: 14px;
   background: rgba(255,255,255,0.04); border: 1px solid var(--border);
 }
+.btn-starred-active { background: linear-gradient(135deg, #fbbf24, #d97706); color: #090d16; font-weight: 900; box-shadow: 0 0 14px rgba(245, 158, 11, 0.45); }
 .btn-cooked-active { background: linear-gradient(135deg, #06b6d4, #0891b2); color: #041d24; font-weight: 800; }
 .btn-hide-active { background: linear-gradient(135deg, #a855f7, #7e22ce); color: #fff; font-weight: 800; }
 
