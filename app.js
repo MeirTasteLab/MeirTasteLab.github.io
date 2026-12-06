@@ -229,7 +229,7 @@ function loadSettings() {
 
 const I18N = {
   he: {
-    pageTitle: "Meir Chef's Cut — המטבח החכם",
+    pageTitle: "MEIR TASTE LAB — המטבח החכם",
     authSubtitle: "מאגר מתכונים עולמי, שף AI חכם, חישוב מנות וכמויות מדויק, סרטונים לפי שלב וסנכרון מלא בענן.",
     loginGoogle: "🔐 התחבר עם Google (שמירה בענן)",
     switchGoogle: "🚪 החלף חשבון Google",
@@ -316,16 +316,16 @@ const I18N = {
     emptyFav: "אין עדיין מתכונים בקטגוריה זו — שמור מתכונים מהמאגר או העלה מתכון משלך!",
     emptyShop: "רשימת הקניות ריקה 🛒 — פתח מתכון ולחץ 'שלח חסרים לרשימת הקניות'.",
     fromRecipe: "מתוך:",
-    footerText: (y) => `© ${y} Meir Chef's Cut — כל הזכויות שמורות למאיר חדד. אין להעתיק או להפיץ ללא אישור.`,
+    footerText: (y) => `© ${y} MEIR TASTE LAB — כל הזכויות שמורות למאיר חדד. אין להעתיק או להפיץ ללא אישור.`,
     legalLink: "תנאי שימוש וזכויות יוצרים ⚖️",
     legalTitle: "⚖️ זכויות יוצרים ותנאי שימוש",
-    legalBody1: "כל הזכויות ב-Meir Chef's Cut, בעיצוב ובקוד שמורות למאיר חדד. אין להעתיק או להפיץ ללא אישור מראש.",
+    legalBody1: "כל הזכויות ב-MEIR TASTE LAB, בעיצוב ובקוד שמורות למאיר חדד. אין להעתיק או להפיץ ללא אישור מראש.",
     legalBody2: "המתכונים האישיים, המועדפים ומפתחות ה-API שלך פרטיים ומאובטחים בחשבון ה-Google שלך בלבד.",
     legalAccept: "✅ הבנתי ומאשר",
     timerTitle: "טיימר בישול", addMin: "+1 דק׳", undo: "↩️ בטל"
   },
   en: {
-    pageTitle: "Meir Chef's Cut — Smart Kitchen",
+    pageTitle: "MEIR TASTE LAB — Smart Kitchen",
     authSubtitle: "Global recipe database, smart AI chef, reliable serving scaler, step-by-step videos, and secure cloud sync.",
     loginGoogle: "🔐 Sign in with Google (Cloud Sync)",
     switchGoogle: "🚪 Switch Google Account",
@@ -412,10 +412,10 @@ const I18N = {
     emptyFav: "No recipes in this list yet — save recipes from Explore or upload your own!",
     emptyShop: "Your shopping list is empty 🛒 — open a recipe and click 'Send Missing to Shopping List'.",
     fromRecipe: "From:",
-    footerText: (y) => `© ${y} Meir Chef's Cut — All rights reserved to Meir Hadad. Unauthorized copying is prohibited.`,
+    footerText: (y) => `© ${y} MEIR TASTE LAB — All rights reserved to Meir Hadad. Unauthorized copying is prohibited.`,
     legalLink: "Terms & Copyright ⚖️",
     legalTitle: "⚖️ Copyright & Terms of Use",
-    legalBody1: "All rights to Meir Chef's Cut, its design, and code belong exclusively to Meir Hadad. Copying or redistribution without permission is prohibited.",
+    legalBody1: "All rights to MEIR TASTE LAB, its design, and code belong exclusively to Meir Hadad. Copying or redistribution without permission is prohibited.",
     legalBody2: "Your personal recipes, favorites, and API keys are strictly private and secured under your Google account.",
     legalAccept: "✅ Understood & Agree",
     timerTitle: "Cooking Timer", addMin: "+1 min", undo: "↩️ Undo"
@@ -3942,7 +3942,7 @@ function bindEvents() {
   document.getElementById("btnClearBought").onclick = () => { state.shoppingList = state.shoppingList.filter(i => !i.done); saveShoppingAndSync(); };
   document.getElementById("btnClearAllShopping").onclick = () => { if (confirm("לרוקן את רשימת הקניות?")) { state.shoppingList = []; saveShoppingAndSync(); } };
   document.getElementById("btnShareShopping").onclick = () => {
-    const txt = "🛒 רשימת קניות — Meir Chef's Cut:\n" + state.shoppingList.filter(i => !i.done).map(i => `• ${i.text}`).join("\n");
+    const txt = "🛒 רשימת קניות — MEIR TASTE LAB:\n" + state.shoppingList.filter(i => !i.done).map(i => `• ${i.text}`).join("\n");
     navigator.clipboard.writeText(txt).then(() => showToast("📋 הרשימה הועתקה לשיתוף בוואטסאפ!"));
   };
 
@@ -4188,7 +4188,7 @@ function bindEvents() {
   };
 
   window.exportSingleRecipeTxt = (r, factor = 1) => {
-    const txt = `==================================================\nMEIR CHEF'S CUT — FULL RECIPE\n==================================================\n\n${formatSingleRecipeText(r, factor)}\n`;
+    const txt = `==================================================\nMEIR TASTE LAB — FULL RECIPE\n==================================================\n\n${formatSingleRecipeText(r, factor)}\n`;
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob(["\uFEFF" + txt], { type: "text/plain;charset=utf-8" }));
     a.download = `${(r.title || "recipe").replace(/[^\w\u0590-\u05FF-]+/g, "_")}.txt`;
@@ -4217,7 +4217,7 @@ function bindEvents() {
 
   const exportFullJsonFile = () => {
     const payload = {
-      app: "Meir Chef's Cut",
+      app: "MEIR TASTE LAB",
       schema: 2,
       exportedAt: new Date().toISOString(),
       savedRecipes: state.savedRecipes,
