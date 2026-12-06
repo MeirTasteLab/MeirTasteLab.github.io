@@ -213,6 +213,7 @@ function loadSettings() {
     lang: raw.lang === "en" ? "en" : "he",
     aiTranslate: raw.aiTranslate !== false,
     kosherMode: validKosher.includes(raw.kosherMode) ? raw.kosherMode : "none",
+    noFishDairy: Boolean(raw.noFishDairy),
     allergies: Array.isArray(raw.allergies) ? raw.allergies : [],
     customExclusions: typeof raw.customExclusions === "string" ? raw.customExclusions : "",
     filterSaved: raw.filterSaved !== false,
@@ -679,6 +680,9 @@ function applyLanguage() {
   setText("#lblCustomExclusions", isHe ? "🚫 רכיבים נוספים להחרגה (מופרדים בפסיק)" : "🚫 Extra Excluded Ingredients (comma-separated)");
   setPh("#settingCustomExclusions", isHe ? "למשל: כוסברה, פטריות, בצל, חריף..." : "e.g. cilantro, mushrooms, onion, spicy...");
   setText("#lblAllergies", isHe ? "⚠️ אלרגיות ורגישויות (לחץ לסימון)" : "⚠️ Allergies & Intolerances (click to toggle)");
+  setText("#lblNoFishDairy", isHe
+    ? "🐟🥛 הפרד גם דג וחלב (מנהג רוב הספרדים; כבוי = כשרות מקלה ביותר)"
+    : "🐟🥛 Also separate fish & dairy (Sephardic custom; off = most lenient kosher)");
   setText("#lblFilterSaved", isHe
     ? "🛡️ החל את הסינון גם על \"הבחירות והספר שלי\" (מסתיר זמנית מתכונים חורגים בלי למחוק אותם)"
     : "🛡️ Also apply filter to \"My Choices\" (temporarily hides conflicting recipes without deleting them)");
@@ -893,54 +897,56 @@ const ALLERGY_DEFS = {
   gluten: {
     icon: "🌾", he: "גלוטן", en: "Gluten", spoonacular: "gluten",
     strip: /\b(gluten[- ]?free|rice flour|almond flour|coconut flour|chickpea flour|corn ?flour|cornstarch|oat flour|potato flour|buckwheat|tapioca|rice noodles?|glass noodles?)\b|ללא גלוטן|קמח שקדים|קמח תירס|קמח אורז|קמח חומוס|קמח קוקוס|קמח תפוחי אדמה|אטריות אורז|אטריות שעועית/gi,
-    rx: /\b(wheat|flour|barley|rye|spelt|semolina|couscous|bulgur|bread|breadcrumbs?|panko|pasta|spaghetti|penne|macaroni|fusilli|fettuccine|linguine|tagliatelle|noodles?|lasagn[ae]|tortilla|pita|brioche|baguette|croissant|pastry|puff pastry|pie crust|biscuit|cracker|soy sauce|seitan|malt|beer|orzo|gnocchi|ramen|udon|dumpling|wonton|noodle)\b|גלוטן|קמח|חיטה|שעורה|שיפון|כוסמין|סולת|קוסקוס|בורגול|לחם|פירורי לחם|פנקו|פסטה|ספגטי|פנה|מקרוני|פטוצ׳יני|אטריות|לזניה|פיתה|לאפה|טורטייה|בצק|עוגיות|רוטב סויה|בירה|ניוקי/i
+    rx: /\b(wheat|flour|barley|rye|spelt|semolina|couscous|bulgur|bread|breadcrumbs?|panko|pasta|spaghetti|penne|macaroni|fusilli|fettuccine|linguine|tagliatelle|noodles?|lasagn[ae]|tortilla|pita|brioche|baguette|croissant|pastry|puff pastry|pie crust|biscuit|cracker|soy sauce|seitan|malt|beer|orzo|gnocchi|ramen|udon|dumpling|wonton|noodle)\b|(?:^|[^\u0590-\u05FF])(?:[והבכלמש])?(?:גלוטן|קמח|חיטה|שעורה|שיפון|כוסמין|סולת|קוסקוס|בורגול|לחם|פירורי לחם|פנקו|פסטה|ספגטי|פנה|מקרוני|פטוצ׳יני|אטריות|לזניה|פיתה|לאפה|טורטייה|בצק|עוגיות|רוטב סויה|בירה|ניוקי)(?![\u0590-\u05FF])/i
   },
   dairy: {
     icon: "🥛", he: "חלב / לקטוז", en: "Dairy / Lactose", spoonacular: "dairy",
-    strip: /\b(coconut milk|coconut cream|almond milk|oat milk|soy milk|soya milk|rice milk|cashew milk|peanut butter|almond butter|cashew butter|cocoa butter|shea butter|butternut|cream of tartar|vegan cheese|vegan butter|dairy[- ]?free|plant[- ]?based cream)\b|חלב קוקוס|קרם קוקוס|חלב שקדים|חלב שיבולת שועל|חלב סויה|חמאת בוטנים|חמאת שקדים|חמאת קקאו|דלורית|שמנת צמחית|שמנת פרווה|חמאה טבעונית|גבינה טבעונית|ללא חלב|ללא לקטוז/gi,
-    rx: /\b(milk|cream|heavy cream|double cream|single cream|sour cream|whipping cream|cr[eè]me fra[iî]che|butter|ghee|cheese|cheddar|mozzarella|parmesan|parmigiano|feta|ricotta|mascarpone|brie|gouda|pecorino|gruy[eè]re|halloumi|paneer|yogurt|yoghurt|kefir|buttermilk|whey|casein|ice cream|custard|b[eé]chamel|condensed milk|evaporated milk|half[- ]and[- ]half|clotted cream|cottage cheese|cream cheese)\b|חלב|שמנת|חמאה|גבינה|גבינת|פרמזן|מוצרלה|צ׳דר|פטה|בולגרית|ריקוטה|מסקרפונה|חלומי|יוגורט|קוטג׳|לבנה|גלידה|בשמל|שמנת חמוצה|שמנת מתוקה|שמנת לבישול/i
+    strip: /\b(coconut milk|coconut cream|almond milk|oat milk|soy milk|soya milk|rice milk|cashew milk|hemp milk|peanut butter|almond butter|cashew butter|sunflower butter|apple butter|cocoa butter|shea butter|butternut|butter beans?|buttercup|cream of tartar|vegan cheese|vegan butter|vegan cream|dairy[- ]?free|non[- ]?dairy|plant[- ]?based (?:milk|cream|butter|cheese)|margarine)\b|חלב קוקוס|קרם קוקוס|חלב שקדים|חלב שיבולת שועל|חלב סויה|חמאת בוטנים|חמאת שקדים|חמאת קקאו|דלורית|שמנת צמחית|שמנת פרווה|חמאה טבעונית|גבינה טבעונית|מרגרינה|ללא חלב|ללא לקטוז/gi,
+    rx: /\b(milk|cream|heavy cream|double cream|single cream|sour cream|whipping cream|cr[eè]me fra[iî]che|butter|ghee|cheese|cheeseburgers?|cheddar|mozzarella|parmesan|parmigiano|feta|ricotta|mascarpone|burrata|brie|camembert|gouda|pecorino|gruy[eè]re|emmental|provolone|manchego|roquefort|gorgonzola|stilton|edam|havarti|halloumi|paneer|yogurt|yoghurt|kefir|buttermilk|whey|casein|ice cream|gelato|custard|b[eé]chamel|mornay|alfredo|tzatziki|raita|condensed milk|evaporated milk|half[- ]and[- ]half|clotted cream|cottage cheese|cream cheese|milk chocolate|white chocolate|dulce de leche)\b|(?:^|[^\u0590-\u05FF])(?:[והבכלמש])?(?:חלב|חלבי|חלבית|שמנת|חמאה|גבינה|גבינות|גבינת|פרמזן|מוצרלה|צ׳דר|פטה|בולגרית|ריקוטה|מסקרפונה|בוראטה|חלומי|יוגורט|קוטג׳|לבנה|גלידה|בשמל|אלפרדו|צזיקי|ריבת חלב|שוקולד חלב|שוקולד לבן|שמנת חמוצה|שמנת מתוקה|שמנת לבישול)(?![\u0590-\u05FF])/i
   },
   eggs: {
     icon: "🥚", he: "ביצים", en: "Eggs", spoonacular: "egg",
     strip: /\b(eggplant|aubergine|egg[- ]?free)\b|חציל|ללא ביצים/gi,
-    rx: /\b(eggs?|egg yolks?|egg whites?|mayonnaise|mayo|aioli|meringue|hollandaise|carbonara|omelette|omelet|frittata|shakshuka|quiche)\b|ביצה|ביצים|חלמון|חלבון ביצה|מיונז|איולי|מרנג|חביתה|שקשוקה/i
+    rx: /\b(eggs?|egg yolks?|egg whites?|mayonnaise|mayo|aioli|meringue|hollandaise|carbonara|omelette|omelet|frittata|shakshuka|quiche)\b|(?:^|[^\u0590-\u05FF])(?:[והבכלמש])?(?:ביצה|ביצים|חלמון|חלבון ביצה|מיונז|איולי|מרנג|חביתה|שקשוקה)(?![\u0590-\u05FF])/i
   },
   peanuts: {
     icon: "🥜", he: "בוטנים", en: "Peanuts", spoonacular: "peanut",
     strip: null,
-    rx: /\b(peanuts?|peanut butter|peanut oil|groundnuts?|satay)\b|בוטן|בוטנים|חמאת בוטנים|שמן בוטנים/i
+    rx: /\b(peanuts?|peanut butter|peanut oil|groundnuts?|satay)\b|(?:^|[^\u0590-\u05FF])(?:[והבכלמש])?(?:בוטן|בוטנים|חמאת בוטנים|שמן בוטנים)(?![\u0590-\u05FF])/i
   },
   tree_nuts: {
     icon: "🌰", he: "אגוזים ושקדים", en: "Tree Nuts", spoonacular: "tree nut",
-    strip: /\b(nutmeg|coconut|butternut|peanuts?|water chestnut)\b|אגוז מוסקט|קוקוס|דלורית|בוטן|בוטנים/gi,
-    rx: /\b(almonds?|walnuts?|cashews?|pistachios?|pecans?|hazelnuts?|macadamia|pine nuts?|brazil nuts?|chestnuts?|marzipan|praline|nutella|pesto|mixed nuts)\b|שקד|שקדים|אגוז|אגוזי|קשיו|פיסטוק|פקאן|אגוזי לוז|מקדמיה|צנובר|צנוברים|ערמונים|מרציפן|נוטלה|פסטו/i
+    strip: /\b(nutmeg|coconut|butternut|peanuts?|water chestnut)\b|אגוז מוסקט|קוקוס|דלורית|בוטן|בוטנים|שקדי מרק/gi,
+    rx: /\b(almonds?|walnuts?|cashews?|pistachios?|pecans?|hazelnuts?|macadamia|pine nuts?|brazil nuts?|chestnuts?|marzipan|praline|nutella|pesto|mixed nuts)\b|(?:^|[^\u0590-\u05FF])(?:[והבכלמש])?(?:שקד|שקדים|אגוז|אגוזים|אגוזי|קשיו|פיסטוק|פקאן|אגוזי לוז|מקדמיה|צנובר|צנוברים|ערמונים|מרציפן|נוטלה|פסטו)(?![\u0590-\u05FF])/i
   },
   soy: {
     icon: "🫘", he: "סויה", en: "Soy", spoonacular: "soy",
     strip: null,
-    rx: /\b(soy|soya|soy sauce|tofu|tempeh|edamame|miso|tamari|teriyaki|hoisin)\b|סויה|טופו|טמפה|אדממה|מיסו|טריאקי/i
+    rx: /\b(soy|soya|soy sauce|tofu|tempeh|edamame|miso|tamari|teriyaki|hoisin)\b|(?:^|[^\u0590-\u05FF])(?:[והבכלמש])?(?:סויה|טופו|טמפה|אדממה|מיסו|טריאקי)(?![\u0590-\u05FF])/i
   },
   sesame: {
     icon: "🫓", he: "שומשום / טחינה", en: "Sesame / Tahini", spoonacular: "sesame",
     strip: null,
-    rx: /\b(sesame|tahini|halva|hummus|za'?atar|gomashio)\b|שומשום|טחינה|חלווה|חומוס|זעתר/i
+    rx: /\b(sesame|tahini|halva|hummus|za'?atar|gomashio)\b|(?:^|[^\u0590-\u05FF])(?:[והבכלמש])?(?:שומשום|טחינה|חלווה|חומוס|זעתר)(?![\u0590-\u05FF])/i
   },
   fish: {
     icon: "🐟", he: "דגים", en: "Fish", spoonacular: "seafood",
-    strip: /\b(shellfish|crawfish|crayfish|starfish)\b/gi,
-    rx: /\b(salmon|tuna|cod|haddock|trout|mackerel|sardines?|anchov(y|ies)|halibut|tilapia|sea bass|herring|pollock|snapper|tilapia|fish|fish sauce|worcestershire)\b|סלמון|טונה|בקלה|פורל|מקרל|סרדין|סרדינים|אנשובי|אמנון|דניס|לברק|דג|דגים|רוטב דגים/i
+    strip: /\b(shellfish|crawfish|crayfish|starfish|jellyfish|cuttlefish)\b/gi,
+    rx: /\b(salmon|tuna|cod|haddock|trout|mackerel|sardines?|anchov(y|ies)|halibut|tilapia|sea bass|bass|herring|pollock|pollack|snapper|sole|plaice|flounder|sea bream|bream|dorade|carp|perch|pike|whitefish|kipper|sprat|mullet|mahi[- ]?mahi|grouper|whiting|hake|coley|pilchard|fish|fish sauce|nam pla|nuoc mam|worcestershire|dashi|bonito|katsuobushi|tarama|bottarga)\b|(?:^|[^\u0590-\u05FF])(?:[והבכלמש])?(?:סלמון|טונה|בקלה|קוד|פורל|מקרל|סרדין|סרדינים|אנשובי|אמנון|מושט|דניס|לברק|קרפיון|הרינג|מליח|בורי|לוקוס|פארידה|סול|דג|דגים|רוטב דגים|ווסטרשייר|דאשי|בוניטו)(?![\u0590-\u05FF])/i
   },
   shellfish: {
     icon: "🦐", he: "פירות ים ורכיכות", en: "Shellfish", spoonacular: "shellfish",
-    strip: null,
-    rx: /\b(shrimps?|prawns?|crabs?|lobsters?|clams?|mussels?|oysters?|scallops?|squids?|calamari|octopus|crawfish|crayfish|langoustine|oyster sauce|shellfish|seafood mix|cockles?|whelks?)\b|שרימפס|חסילון|חסילונים|סרטן|סרטנים|לובסטר|צדפות|מולים|קלמארי|דיונון|תמנון|פירות ים|רוטב צדפות/i
+    strip: /\b(oyster mushrooms?|king oyster|vegetarian oyster sauce|vegan oyster sauce|mushroom oyster sauce)\b|פטריות אויסטר|פטריית אויסטר|רוטב צדפות צמחוני|רוטב פטריות/gi,
+    rx: /\b(shrimps?|prawns?|king prawns?|tiger prawns?|scampi|crabs?|soft[- ]?shell crab|crab sticks?|surimi|imitation crab|lobsters?|clams?|clam juice|mussels?|oysters?|oyster sauce|scallops?|squids?|calamari|calamar|octopus|cuttlefish|crawfish|crayfish|langoustines?|shellfish|seafood mix|seafood stock|fruits de mer|mariscos|cockles?|whelks?|winkles?|periwinkles?|conch|abalone|sea urchin|uni|barnacles?|sea cucumber|jellyfish|krill|mollus[ck]s?|crustaceans?|bivalves?|cephalopods?|shrimp paste|prawn paste|belacan|terasi|gambas|crevettes?|moules|hu[iî]tres|vongole|cozze|gamberi|gamberetti|polpo|seppia|aragosta|astice|granchio)\b|(?:^|[^\u0590-\u05FF])(?:[והבכלמש])?(?:שרימפ|שרימפס|שרימפסים|חסילון|חסילונים|סרטן|סרטנים|לובסטר|לובסטרים|לנגוסטין|צדפה|צדפות|מולים|אויסטר|אויסטרים|סקאלופ|סקאלופס|קוקי סן ז׳אק|קלמארי|דיונון|תמנון|פירות ים|פרי ים|מאכלי ים|קונכיה|קונכיות|קונכיית ים|קונכיות ים|רכיכה|רכיכות|קיפוד ים|מדוזה|מלפפון ים|סורימי|רוטב צדפות|מחית שרימפס)(?![\u0590-\u05FF])/i
   }
 };
 
+// סינון כשרות מלא (מותאם לכשרות בסיסית/מקלה לספרדים: חלב נוכרי מותר, אוסר כל לא-כשר + בשר בחלב + בשר ודגים)
 const KOSHER_RX = {
-  nonKosher: /\b(pork|bacon|ham|prosciutto|pancetta|salami|pepperoni|chorizo|lard|gammon|spareribs|baby back ribs|pulled pork|kielbasa|bratwurst|mortadella|jam[oó]n|guanciale|shrimps?|prawns?|crabs?|lobsters?|clams?|mussels?|oysters?|scallops?|squids?|calamari|octopus|crawfish|crayfish|langoustine|escargot|snails?|eel|catfish|shark|monkfish|swordfish|sturgeon|caviar|oyster sauce|shellfish|rabbit|frog|alligator|black pudding)\b|חזיר|בייקון|שינקן|פנצ׳טה|פרושוטו|פפרוני|צ׳וריסו|שרימפס|חסילון|סרטן|לובסטר|צדפות|מולים|קלמארי|דיונון|תמנון|פירות ים|רוטב צדפות|צלופח|ארנב|ארנבת/i,
-  meatStrip: /\b(chickpea|chickpeas|coconut meat|eggplant|vegan beef|vegan chicken|plant[- ]?based meat|meatless|vegetarian|vegetable stock|vegetable broth)\b|גרגירי חומוס|ציר ירקות|טבעוני|צמחוני/gi,
-  meat: /\b(beef|steak|veal|lamb|mutton|chicken|turkey|duck|goose|poultry|goat|venison|minced? beef|ground beef|beef stock|chicken stock|beef broth|chicken broth|brisket|sirloin|ribeye|oxtail|liver|sausages?|meatballs?|burgers?|bolognese|pastrami|corned beef|roast beef|schnitzel|shawarma|kebab|kofta|meat)\b|בשר|בקר|עגל|כבש|טלה|עוף|חזה עוף|פרגית|פרגיות|כרעיים|שוקיים|הודו|ברווז|סטייק|אנטריקוט|קציצות בשר|ציר בקר|ציר עוף|מרק עוף|נקניק|נקניקיות|קבב|המבורגר|בולונז|כבד|שניצל עוף|שווארמה/i
+  nonKosherStrip: /\b(oyster mushrooms?|king oyster|vegetarian oyster sauce|vegan oyster sauce|mushroom oyster sauce|turkey bacon|beef bacon|vegan bacon|vegetarian bacon|kosher gelatin|fish gelatin|vegan gelatin|agar[- ]?agar|vegetarian suet|vegetable suet|vegan suet|beef chorizo|kosher salami)\b|פטריות אויסטר|פטריית אויסטר|בייקון טלה|בייקון הודו|בייקון בקר|בייקון טבעוני|ג׳לטין כשר|ג׳לטין דגים|ג׳לטין טבעוני|אגר|רוטב צדפות צמחוני/gi,
+  nonKosher: /\b(pork|pork belly|pork chops?|pork loin|pork shoulder|pork tenderloin|pork mince|ground pork|pork sausage|pork rinds?|pulled pork|bacon|ham|gammon|prosciutto|pancetta|guanciale|lardo|lard|salo|porchetta|carnitas|char siu|tonkotsu|tonkatsu|chicharr[oó]n|salami|pepperoni|chorizo|mortadella|jam[oó]n|serrano ham|parma ham|ib[eé]rico|capicola|coppa|soppressata|nduja|speck|spareribs|baby back ribs|kielbasa|bratwurst|andouille|boudin|morcilla|dinuguan|black pudding|blood sausage|haggis|spam|suet|pig|swine|boar|wild boar|hog|trotters?|gelatine?|shrimps?|prawns?|king prawns?|tiger prawns?|scampi|crabs?|soft[- ]?shell crab|crab sticks?|surimi|imitation crab|lobsters?|clams?|clam juice|mussels?|oysters?|oyster sauce|scallops?|squids?|calamari|calamar|octopus|cuttlefish|crawfish|crayfish|langoustines?|shellfish|seafood mix|seafood stock|fruits de mer|mariscos|cockles?|whelks?|winkles?|periwinkles?|conch|abalone|sea urchin|uni|barnacles?|sea cucumber|jellyfish|krill|mollus[ck]s?|crustaceans?|bivalves?|cephalopods?|shrimp paste|prawn paste|belacan|terasi|gambas|crevettes?|moules|hu[iî]tres|vongole|cozze|gamberi|gamberetti|polpo|seppia|aragosta|astice|granchio|escargot|snails?|eel|unagi|anago|catfish|basa|pangasius|swai|shark|dogfish|skate|stingray|monkfish|anglerfish|swordfish|marlin|sturgeon|caviar|beluga|lamprey|turbot|blowfish|fugu|pufferfish|paddlefish|loach|rabbit|hare|horse|camel|donkey|frog|frogs'? legs|alligator|crocodile|turtle|tortoise|snake|kangaroo|ostrich|emu|squirrel|bear|insects?|crickets?|mealworms?|carmine|cochineal)\b|(?:^|[^\u0590-\u05FF])(?:[והבכלמש])?(?:חזיר|חזירי|חזיר בר|בייקון|שינקן|פנצ׳טה|פרושוטו|פפרוני|צ׳וריסו|מורטדלה|גמון|פורצ׳טה|קרניטס|טונקוטסו|שומן חזיר|שרימפ|שרימפס|שרימפסים|חסילון|חסילונים|סרטן|סרטנים|לובסטר|לובסטרים|לנגוסטין|צדפה|צדפות|מולים|אויסטר|אויסטרים|סקאלופ|סקאלופס|קוקי סן ז׳אק|קלמארי|דיונון|תמנון|פירות ים|פרי ים|מאכלי ים|קונכיה|קונכיות|קונכיית ים|קונכיות ים|רכיכה|רכיכות|שבלול|שבלולים|אסקרגו|קיפוד ים|מדוזה|מלפפון ים|סורימי|רוטב צדפות|מחית שרימפס|צלופח|אונאגי|שפמנון|בסה|פנגסיוס|כריש|דג חרב|מרלין|מונקפיש|שד ים|חדקן|קוויאר|חתול ים|טורבוט|פוגו|אבו נפחא|ארנב|ארנבת|ארנבים|צפרדע|רגלי צפרדע|תנין|צב|נחש|סוס|גמל|חמור|קנגורו|יען|דוב|חרקים|תולעים|דם|נקניקיית דם|ג׳לטין|גלטין)(?![\u0590-\u05FF])/i,
+  meatStrip: /\b(chickpea|chickpeas|coconut meat|eggplant|beefsteak tomato|vegan beef|vegan chicken|vegan meat|plant[- ]?based meat|meatless|vegetarian|vegetable stock|vegetable broth|mushroom gravy)\b|גרגירי חומוס|ציר ירקות|עגבניית ביףסטייק|טבעוני|צמחוני/gi,
+  meat: /\b(beef|steak|veal|lamb|mutton|chicken|turkey|duck|goose|poultry|goat|venison|quail|minced? beef|ground beef|beef stock|chicken stock|beef broth|chicken broth|bone broth|demi[- ]?glace|beef gravy|chicken gravy|brisket|sirloin|ribeye|flank|oxtail|liver|sausages?|meatballs?|meatloaf|burgers?|cheeseburgers?|beefburgers?|bolognese|rag[uù]|pastrami|corned beef|roast beef|schnitzel|shawarma|kebab|kofta|chicken thighs?|chicken breasts?|chicken wings?|drumsticks?|meat)\b|(?:^|[^\u0590-\u05FF])(?:[והבכלמש])?(?:בשר|בשרי|בקר|עגל|כבש|טלה|עוף|עופות|חזה עוף|פרגית|פרגיות|כרעיים|שוקיים|כנפיים|הודו|ברווז|אווז|סטייק|אנטריקוט|אסאדו|צלי|קציצות בשר|ציר בקר|ציר עוף|מרק עוף|נקניק|נקניקיות|קבב|המבורגר|צ׳יזבורגר|בולונז|ראגו|פסטרמה|כבד|שניצל|שווארמה)(?![\u0590-\u05FF])/i
 };
 
 function hasActiveDietaryFilters() {
@@ -963,6 +969,7 @@ function getRecipeSearchableDietaryText(r) {
     ings.forEach(i => parts.push(`${i.unit || ""} ${i.name || ""}`));
   } else {
     parts.push(r.description || "", r._origCard?.description || "");
+    if (Array.isArray(r.steps)) r.steps.forEach(s => parts.push(s.text || ""));
   }
   return parts.join(" , ");
 }
@@ -982,16 +989,20 @@ function checkRecipeDietaryCompliance(recipe) {
   const text = getRecipeSearchableDietaryText(recipe);
   const catLow = String(recipe.category || "").toLowerCase();
 
-  // 1) בדיקת כשרות
+  // 1) בדיקת כשרות מקיפה (לפי כשרות בסיסית/מקלה לספרדים: חלב נוכרי מותר)
   const kMode = state.settings.kosherMode || "none";
   if (kMode !== "none") {
-    const isNonKosher = catLow === "pork" || KOSHER_RX.nonKosher.test(text);
+    const nkClean = text.replace(KOSHER_RX.nonKosherStrip, " ");
+    const isNonKosher = catLow === "pork" || KOSHER_RX.nonKosher.test(nkClean);
     const meatClean = text.replace(KOSHER_RX.meatStrip, " ");
     const hasMeat = ["beef", "chicken", "lamb", "goat"].includes(catLow) || KOSHER_RX.meat.test(meatClean);
     const hasDairy = testAllergyPattern(text, "dairy");
+    const hasFish = testAllergyPattern(text, "fish");
 
-    if (isNonKosher) reasons.push(isHe ? "רכיב לא כשר" : "Non-kosher ingredient");
+    if (isNonKosher) reasons.push(isHe ? "רכיב לא כשר (חזיר / פירות ים / דג או חיה לא כשרים / ג׳לטין)" : "Non-kosher ingredient");
+    if (hasMeat && hasFish) reasons.push(isHe ? "ערבוב בשר ודגים (אסור בכשרות)" : "Meat & fish mix (not kosher)");
     if (kMode === "kosher" && hasMeat && hasDairy) reasons.push(isHe ? "ערבוב בשר וחלב" : "Meat & dairy mix");
+    if (state.settings.noFishDairy && hasFish && hasDairy) reasons.push(isHe ? "ערבוב דג וחלב (מנהג ספרדים)" : "Fish & dairy mix");
     if (kMode === "kosher_parve" && (hasMeat || hasDairy)) reasons.push(isHe ? "לא פרווה (בשרי/חלבי)" : "Not Parve (meat/dairy)");
     if (kMode === "kosher_dairy" && hasMeat) reasons.push(isHe ? "בשרי (הוגדר חלבי)" : "Contains meat (Dairy mode)");
     if (kMode === "kosher_meat" && hasDairy) reasons.push(isHe ? "חלבי (הוגדר בשרי)" : "Contains dairy (Meat mode)");
@@ -1062,10 +1073,13 @@ function buildDietaryAiRulesText() {
   if (!hasActiveDietaryFilters()) return "";
   const lines = [];
   const k = state.settings.kosherMode;
-  if (k === "kosher") lines.push("STRICTLY KOSHER: No pork, no shellfish/seafood without fins & scales, and NEVER mix meat/poultry with dairy.");
-  else if (k === "kosher_parve") lines.push("STRICTLY KOSHER PARVE: No meat/poultry, no dairy, no pork, no shellfish.");
-  else if (k === "kosher_dairy") lines.push("STRICTLY KOSHER DAIRY: No meat/poultry, no pork, no shellfish.");
-  else if (k === "kosher_meat") lines.push("STRICTLY KOSHER MEAT: No dairy/milk/butter/cheese/cream, no pork, no shellfish.");
+  if (k && k !== "none") {
+    lines.push("KOSHER (Lenient Sephardic baseline — Chalav Nochri / standard dairy is allowed): Strictly NO pork/bacon/ham/lard, NO shellfish/mollusks/crustaceans (shrimp, crab, lobster, clams, mussels, oysters, squid, octopus, scallops, oyster sauce, shrimp paste), NO non-kosher fish without fins & scales (eel, catfish, shark, swordfish, monkfish, sturgeon, caviar), NO non-kosher animals/insects/blood/pork-gelatin. NEVER mix meat/poultry with dairy, and NEVER mix meat/poultry with fish (including fish sauce/anchovies/Worcestershire with meat).");
+    if (k === "kosher_parve") lines.push("KOSHER PARVE: Must contain NO meat/poultry and NO dairy.");
+    else if (k === "kosher_dairy") lines.push("KOSHER DAIRY: Must contain NO meat/poultry.");
+    else if (k === "kosher_meat") lines.push("KOSHER MEAT: Must contain NO dairy (milk, butter, cheese, cream, yogurt).");
+    if (state.settings.noFishDairy) lines.push("SEPHARDIC CUSTOM: Do NOT mix fish with dairy.");
+  }
 
   const allergies = (state.settings.allergies || []).map(k => ALLERGY_DEFS[k]?.en || k);
   if (allergies.length) lines.push(`STRICT ALLERGIES (100% FREE OF): ${allergies.join(", ")}.`);
@@ -1426,9 +1440,10 @@ async function fetchGlobalRecipes({ query = "", category = "all", area = "" } = 
       const intolerances = (state.settings.allergies || []).map(k => ALLERGY_DEFS[k]?.spoonacular).filter(Boolean);
       const excludeList = [];
       if (state.settings.kosherMode && state.settings.kosherMode !== "none") {
-        excludeList.push("pork", "bacon", "ham", "shrimp", "prawns", "crab", "lobster", "clams", "mussels", "oysters", "squid");
+        intolerances.push("shellfish");
+        excludeList.push("pork", "bacon", "ham", "prosciutto", "pancetta", "pepperoni", "chorizo", "lard", "shrimp", "prawns", "crab", "lobster", "clams", "mussels", "oysters", "scallops", "squid", "calamari", "octopus", "eel", "catfish", "monkfish", "swordfish", "oyster sauce", "gelatin", "rabbit");
         if (state.settings.kosherMode === "kosher_parve" || state.settings.kosherMode === "kosher_meat") intolerances.push("dairy");
-        if (state.settings.kosherMode === "kosher_parve" || state.settings.kosherMode === "kosher_dairy") excludeList.push("beef", "chicken", "lamb", "turkey");
+        if (state.settings.kosherMode === "kosher_parve" || state.settings.kosherMode === "kosher_dairy") excludeList.push("beef", "chicken", "lamb", "turkey", "duck", "veal");
       }
       if (state.customExclusionsEn?.length) excludeList.push(...state.customExclusionsEn);
       const extraSp = [
@@ -3375,11 +3390,12 @@ function startCloudListeners(uid) {
       const d = snap.data();
       if (d.settings) {
         const prevLang = state.settings.lang;
-        const prevDietSig = JSON.stringify([state.settings.kosherMode, state.settings.allergies, state.settings.customExclusions, state.settings.filterSaved]);
+        const prevDietSig = JSON.stringify([state.settings.kosherMode, state.settings.noFishDairy, state.settings.allergies, state.settings.customExclusions, state.settings.filterSaved]);
         state.settings = {
           lang: d.settings.lang === "en" ? "en" : (d.settings.lang === "he" ? "he" : state.settings.lang),
           aiTranslate: d.settings.aiTranslate !== undefined ? d.settings.aiTranslate : state.settings.aiTranslate,
           kosherMode: d.settings.kosherMode !== undefined ? d.settings.kosherMode : state.settings.kosherMode,
+          noFishDairy: d.settings.noFishDairy !== undefined ? Boolean(d.settings.noFishDairy) : state.settings.noFishDairy,
           allergies: Array.isArray(d.settings.allergies) ? d.settings.allergies : state.settings.allergies,
           customExclusions: d.settings.customExclusions !== undefined ? d.settings.customExclusions : state.settings.customExclusions,
           filterSaved: d.settings.filterSaved !== undefined ? d.settings.filterSaved : state.settings.filterSaved,
@@ -3393,7 +3409,7 @@ function startCloudListeners(uid) {
         };
         saveLocal(KEYS.SETTINGS, state.settings);
         populateSettingsUI();
-        const nextDietSig = JSON.stringify([state.settings.kosherMode, state.settings.allergies, state.settings.customExclusions, state.settings.filterSaved]);
+        const nextDietSig = JSON.stringify([state.settings.kosherMode, state.settings.noFishDairy, state.settings.allergies, state.settings.customExclusions, state.settings.filterSaved]);
         if (prevLang !== state.settings.lang || prevDietSig !== nextDietSig) {
           refreshCustomExclusionsEn().then(() => {
             if (prevLang !== state.settings.lang) applyLanguage();
@@ -3518,6 +3534,7 @@ function populateSettingsUI() {
   if (document.getElementById("settingAiTranslate")) document.getElementById("settingAiTranslate").checked = state.settings.aiTranslate !== false;
   if (document.getElementById("settingKosherMode")) document.getElementById("settingKosherMode").value = state.settings.kosherMode || "none";
   if (document.getElementById("settingCustomExclusions")) document.getElementById("settingCustomExclusions").value = state.settings.customExclusions || "";
+  if (document.getElementById("settingNoFishDairy")) document.getElementById("settingNoFishDairy").checked = Boolean(state.settings.noFishDairy);
   if (document.getElementById("settingFilterSaved")) document.getElementById("settingFilterSaved").checked = state.settings.filterSaved !== false;
   const activeAllergies = new Set(state.settings.allergies || []);
   document.querySelectorAll("#settingAllergiesGrid .allergy-chip").forEach(btn => {
@@ -4012,6 +4029,7 @@ function bindEvents() {
   let customExclTimer = null;
   const applyDietarySettingsNow = async (silent = false) => {
     state.settings.kosherMode = document.getElementById("settingKosherMode")?.value || "none";
+    state.settings.noFishDairy = Boolean(document.getElementById("settingNoFishDairy")?.checked);
     state.settings.customExclusions = (document.getElementById("settingCustomExclusions")?.value || "").trim();
     state.settings.filterSaved = document.getElementById("settingFilterSaved")?.checked !== false;
     state.settings.updatedAt = new Date().toISOString();
@@ -4037,6 +4055,7 @@ function bindEvents() {
   };
 
   document.getElementById("settingKosherMode")?.addEventListener("change", () => applyDietarySettingsNow());
+  document.getElementById("settingNoFishDairy")?.addEventListener("change", () => applyDietarySettingsNow());
   document.getElementById("settingFilterSaved")?.addEventListener("change", () => applyDietarySettingsNow());
   document.getElementById("settingCustomExclusions")?.addEventListener("input", () => {
     clearTimeout(customExclTimer);
@@ -4054,6 +4073,7 @@ function bindEvents() {
   });
   document.getElementById("btnResetDietary")?.addEventListener("click", () => {
     state.settings.kosherMode = "none";
+    state.settings.noFishDairy = false;
     state.settings.allergies = [];
     state.settings.customExclusions = "";
     state.settings.filterSaved = true;
@@ -4074,6 +4094,7 @@ function bindEvents() {
     state.settings.lang = document.getElementById("settingLang")?.value === "en" ? "en" : "he";
     state.settings.aiTranslate = document.getElementById("settingAiTranslate")?.checked !== false;
     state.settings.kosherMode = document.getElementById("settingKosherMode")?.value || "none";
+    state.settings.noFishDairy = Boolean(document.getElementById("settingNoFishDairy")?.checked);
     state.settings.customExclusions = (document.getElementById("settingCustomExclusions")?.value || "").trim();
     state.settings.filterSaved = document.getElementById("settingFilterSaved")?.checked !== false;
     state.settings.geminiKey = document.getElementById("inpGeminiKey").value.trim();
