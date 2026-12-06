@@ -1,4 +1,4 @@
-const CACHE_NAME = 'MeirChefsCut-v2.5';
+const CACHE_NAME = 'MeirChefsCut-v2.6';
 const CORE_ASSETS = ['./', './index.html', './styles.css', './app.js', './manifest.json', './icon.png'];
 
 self.addEventListener('install', (e) => {
