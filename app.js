@@ -289,41 +289,24 @@ const state = {
  // Dietary Filter Runtime Helpers
   customExclusionsEn: [],
   bypassSavedDietary: false,
-  // Prefetch, Cancellation & Stability
-  prefetchedRandom: null,
-  randomPrefetching: false,
-  randomInFlight: false,
+  // Performance, Cancellation, Prefetch & Full CMS
   discoverAbortCtrl: null,
-  deckSeq: 0,
-  // Full CMS State
-  cms: mergeCmsConfig(loadLocal(KEYS.CMS, {})),
-  liveEditMode: false,
-  clickTextEditEnabled: true,
-  liveEditSession: null,
-  liveSessionSnapshot: null,
-  liveSessionDirty: false,
-  cmsDraft: null,
-  cmsStudioTab: "identity",
-  cmsStudioDirty: false,
-  lastJsonRollback: null,
-  lastCustomHtmlTop: null,
-  lastCustomHtmlBottom: null,
-  lastCustomJs: "",
-  // Performance, Strict Video, Random Prefetch & Full CMS
   discoverReqSeq: 0,
   deckReqSeq: 0,
   modalReqSeq: 0,
   randomQueue: [],
   isRandomLoading: false,
   isPrefetchingRandom: false,
-  cms: null,
+  cms: mergeCmsConfig(loadLocal(KEYS.CMS, {})),
+  cmsDraft: null,
+  cmsStudioTab: "identity",
+  cmsStudioDirty: false,
   unsubCms: null,
   liveEditMode: false,
   clickTextEditEnabled: true,
   liveEditSession: null,
   liveSessionSnapshot: null,
   liveSessionDirty: false,
-  studioHasUnsaved: false,
   lastJsonRollback: null,
   lastCustomHtmlTop: null,
   lastCustomHtmlBottom: null,
@@ -333,10 +316,11 @@ const state = {
   unsubUser: null, unsubRecipes: null, unsubAdmin: null, cloudLoaded: false
 };
 
-const IS_SAFE_MODE = new URLSearchParams(window.location.search).get("safemode") === "1";
 const transCache = loadLocal(KEYS.TRANS, {});
-const videoVerifyCache = loadLocal(KEYS.VIDEO_CACHE, {});
+const videoVerifyCache = loadLocal(KEYS.VID_CACHE, {});
 let transCacheSaveTimer = null;
+let vidCacheSaveTimer = null;
+
 function scheduleTransCacheSave() {
   clearTimeout(transCacheSaveTimer);
   transCacheSaveTimer = setTimeout(() => {
@@ -345,23 +329,13 @@ function scheduleTransCacheSave() {
     saveLocal(KEYS.TRANS, transCache);
   }, 400);
 }
-const videoVerifyCache = loadLocal(KEYS.VID_CACHE, {});
-
-async function fetchWithTimeout(url, options = {}, timeoutMs = 7500) {
-  const ctrl = new AbortController();
-  const extSignal = options.signal;
-  const onExtAbort = () => ctrl.abort();
-  if (extSignal) {
-    if (extSignal.aborted) { ctrl.abort(); throw new DOMException("Aborted", "AbortError"); }
-    extSignal.addEventListener("abort", onExtAbort, { once: true });
-  }
-  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
-  try {
-    return await fetch(url, { ...options, signal: ctrl.signal });
-  } finally {
-    clearTimeout(timer);
-    if (extSignal) extSignal.removeEventListener("abort", onExtAbort);
-  }
+function scheduleVidCacheSave() {
+  clearTimeout(vidCacheSaveTimer);
+  vidCacheSaveTimer = setTimeout(() => {
+    const ks = Object.keys(videoVerifyCache);
+    if (ks.length > 260) ks.slice(0, 80).forEach(k => delete videoVerifyCache[k]);
+    saveLocal(KEYS.VID_CACHE, videoVerifyCache);
+  }, 400);
 }
 
 function loadLocal(key, fallback) {
@@ -376,6 +350,7 @@ function loadSettings() {
   return {
     lang: raw.lang === "en" ? "en" : "he",
     aiTranslate: raw.aiTranslate !== false,
+    adFreeVideo: raw.adFreeVideo !== false,
     kosherMode: validKosher.includes(raw.kosherMode) ? raw.kosherMode : "none",
     noFishDairy: Boolean(raw.noFishDairy),
     allergies: Array.isArray(raw.allergies) ? raw.allergies : [],
@@ -1334,15 +1309,13 @@ async function translateTextSmart(text, targetLang = state.settings.lang) {
   if (transCache[cacheKey]) return transCache[cacheKey];
 
   try {
-    const res = await fetch(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${encodeURIComponent(targetLang)}&dt=t&q=${encodeURIComponent(s.slice(0, 1800))}`);
+    const res = await fetchWithTimeout(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${encodeURIComponent(targetLang)}&dt=t&q=${encodeURIComponent(s.slice(0, 1800))}`, {}, 5500);
     const data = await res.json();
     let out = Array.isArray(data?.[0]) ? data[0].map(x => x?.[0] || "").join("").trim() : "";
     if (out) {
       if (targetLang === "he") out = fixCommonCulinaryHebrew(out);
       transCache[cacheKey] = out;
-      const ks = Object.keys(transCache);
-      if (ks.length > 700) ks.slice(0, 150).forEach(k => delete transCache[k]);
-      saveLocal(KEYS.TRANS, transCache);
+      scheduleTransCacheSave();
       return out;
     }
   } catch {}
@@ -1530,55 +1503,69 @@ function parseMealDbRecipe(m) {
   };
 }
 
+function renderStageLoaderHtml(title, sub = "") {
+  return `<div class="stage-loader-box" style="grid-column:1/-1;"><div class="spinner"></div><div class="stage-loader-title">${esc(title)}</div>${sub ? `<div class="stage-loader-sub">${esc(sub)}</div>` : ""}</div>`;
+}
+
 async function fetchGlobalRecipes({ query = "", category = "all", area = "" } = {}) {
-  setBusy(true);
+  state.discoverAbortCtrl?.abort();
+  const ctrl = new AbortController();
+  state.discoverAbortCtrl = ctrl;
+  const reqSeq = ++state.discoverReqSeq;
   const lang = state.settings.lang;
+  const isHe = lang !== "en";
   const statusEl = document.getElementById("discoverStatus");
-  statusEl.textContent = t("loadingGlobal");
+  const grid = document.getElementById("discoverGrid");
+
+  const setStage = (title, sub = "") => {
+    if (reqSeq !== state.discoverReqSeq) return;
+    if (statusEl) statusEl.textContent = title;
+    if (grid) grid.innerHTML = renderStageLoaderHtml(title, sub);
+  };
+
+  setBusy(true);
+  setStage(isHe ? "🔍 שולף מתכונים בזמן אמת..." : "🔍 Fetching recipes in real time...", isHe ? "התוכן יוצג רק לאחר סינון ותרגום מלאים ומדויקים" : "Recipes will appear once fully filtered and translated");
 
   try {
     let results = [];
     const qEn = query ? await translateTextSmart(query, "en") : "";
     const qHe = query ? await translateTextSmart(query, "he") : "";
+    if (reqSeq !== state.discoverReqSeq) return;
 
-    // 1) Local Starters (clones so original Hebrew stays intact for switching)
-    const localHits = STARTER_RECIPES.filter(r => {
+    const localHits = getActiveStarterRecipes().filter(r => {
       const catOk = category === "all" || r.category === category;
-      const hay = (r.title + " " + r.description + " " + r.ingredients.map(i => i.name).join(" ")).toLowerCase();
+      const hay = (r.title + " " + r.description + " " + (r.ingredients || []).map(i => i.name).join(" ")).toLowerCase();
       const qOk = !query || hay.includes(query.toLowerCase()) || (qHe && hay.includes(qHe.toLowerCase()));
       return catOk && qOk && !area;
     }).map(r => ({ ...JSON.parse(JSON.stringify(r)), _sourceLang: "he" }));
     results.push(...localHits);
 
-    // 2) TheMealDB Massive Free API
+    const fJson = (url) => fetchWithTimeout(url, { signal: ctrl.signal }, 6500).then(r => r.json()).catch(() => ({}));
     let meals = [];
     if (qEn) {
       const [byName, byIng] = await Promise.all([
-        fetch(`https://www.themealdb.com/api/json/v1/1/search.php?s=${encodeURIComponent(qEn)}`).then(r => r.json()).catch(() => ({})),
-        fetch(`https://www.themealdb.com/api/json/v1/1/filter.php?i=${encodeURIComponent(qEn)}`).then(r => r.json()).catch(() => ({}))
+        fJson(`https://www.themealdb.com/api/json/v1/1/search.php?s=${encodeURIComponent(qEn)}`),
+        fJson(`https://www.themealdb.com/api/json/v1/1/filter.php?i=${encodeURIComponent(qEn)}`)
       ]);
       meals = [...(byName.meals || [])];
       const existingIds = new Set(meals.map(x => x.idMeal));
       (byIng.meals || []).slice(0, 8).forEach(x => { if (!existingIds.has(x.idMeal)) meals.push(x); });
     } else if (area) {
-      const r = await fetch(`https://www.themealdb.com/api/json/v1/1/filter.php?a=${encodeURIComponent(area)}`).then(x => x.json()).catch(() => ({}));
-      meals = (r.meals || []).slice(0, 16);
+      meals = ((await fJson(`https://www.themealdb.com/api/json/v1/1/filter.php?a=${encodeURIComponent(area)}`)).meals || []).slice(0, 16);
     } else if (category !== "all" && category !== "Soup") {
-      const r = await fetch(`https://www.themealdb.com/api/json/v1/1/filter.php?c=${encodeURIComponent(category)}`).then(x => x.json()).catch(() => ({}));
-      meals = (r.meals || []).slice(0, 16);
+      meals = ((await fJson(`https://www.themealdb.com/api/json/v1/1/filter.php?c=${encodeURIComponent(category)}`)).meals || []).slice(0, 16);
     } else {
-      const r = await fetch(`https://www.themealdb.com/api/json/v1/1/search.php?${category === "Soup" ? "s=soup" : "f=c"}`).then(x => x.json()).catch(() => ({}));
-      meals = (r.meals || []).slice(0, 14);
+      meals = ((await fJson(`https://www.themealdb.com/api/json/v1/1/search.php?${category === "Soup" ? "s=soup" : "f=c"}`)).meals || []).slice(0, 14);
     }
+    if (reqSeq !== state.discoverReqSeq) return;
 
-    // כשסינון כשרות/אלרגיות פעיל — שולף רכיבים מלאים גם לתוצאות מקוצרות כדי לסנן ב-100% דיוק
     const filterActive = hasActiveDietaryFilters();
     const stubsToLookup = filterActive ? meals.filter(m => !m.strInstructions).slice(0, 14) : [];
     const lookedUpMap = new Map();
     if (stubsToLookup.length) {
+      setStage(isHe ? "🛡️ בודק רכיבים מול הגדרות הכשרות והאלרגיות..." : "🛡️ Verifying ingredients against dietary filters...");
       const fullMeals = await Promise.all(stubsToLookup.map(m =>
-        fetch(`https://www.themealdb.com/api/json/v1/1/lookup.php?i=${encodeURIComponent(m.idMeal)}`)
-          .then(x => x.json()).then(j => j.meals?.[0]).catch(() => null)
+        fJson(`https://www.themealdb.com/api/json/v1/1/lookup.php?i=${encodeURIComponent(m.idMeal)}`).then(j => j.meals?.[0] || null)
       ));
       fullMeals.filter(Boolean).forEach(fm => lookedUpMap.set(fm.idMeal, fm));
     }
@@ -1592,14 +1579,13 @@ async function fetchGlobalRecipes({ query = "", category = "all", area = "" } = 
           id: `mdb_${m.idMeal}`, idMeal: m.idMeal, source: "themealdb_stub",
           category: category !== "all" ? category : "Beef", area: area || "International",
           title: m.strMeal, originalTitle: m.strMeal,
-          description: lang === "en" ? "Click to open full recipe + video guide" : "לחץ לפתיחת המתכון המלא (תרגום מדויק אוטומטי) + סרטון",
+          description: lang === "en" ? "Click to open full recipe + verified video" : "לחץ לפתיחת המתכון המלא עם תרגום מדויק ואימות סרטון",
           image: m.strMealThumb, servings: 4, prepTime: 15, cookTime: 30, calories: 420,
           ingredients: [], steps: [], prepAhead: [], needsFetchFull: true, _sourceLang: "en"
         });
       }
     }
 
-    // 3) Optional Spoonacular API (360,000+ recipes) — עם סינון כשרות ואלרגיות מובנה בבקשה!
     if (state.settings.spoonacularKey && (qEn || category !== "all")) {
       const intolerances = (state.settings.allergies || []).map(k => ALLERGY_DEFS[k]?.spoonacular).filter(Boolean);
       const excludeList = [];
@@ -1614,9 +1600,7 @@ async function fetchGlobalRecipes({ query = "", category = "all", area = "" } = 
         intolerances.length ? `&intolerances=${encodeURIComponent([...new Set(intolerances)].join(","))}` : "",
         excludeList.length ? `&excludeIngredients=${encodeURIComponent([...new Set(excludeList)].join(","))}` : ""
       ].join("");
-
-      const spUrl = `https://api.spoonacular.com/recipes/complexSearch?apiKey=${encodeURIComponent(state.settings.spoonacularKey)}&query=${encodeURIComponent(qEn || category)}${extraSp}&addRecipeInformation=true&fillIngredients=true&number=8`;
-      const spRes = await fetch(spUrl).then(r => r.json()).catch(() => ({}));
+      const spRes = await fJson(`https://api.spoonacular.com/recipes/complexSearch?apiKey=${encodeURIComponent(state.settings.spoonacularKey)}&query=${encodeURIComponent(qEn || category)}${extraSp}&addRecipeInformation=true&fillIngredients=true&number=8`);
       (spRes.results || []).forEach(r => {
         results.push({
           id: `sp_${r.id}`, source: "spoonacular", category: category !== "all" ? category : "Beef",
@@ -1633,42 +1617,43 @@ async function fetchGlobalRecipes({ query = "", category = "all", area = "" } = 
       });
     }
 
-    // סינון סופי קפדני לפי כשרות, אלרגיות והחרגות
-    if (filterActive) {
-      results = results.filter(isRecipeAllowedByDietary);
+    if (filterActive) results = results.filter(isRecipeAllowedByDietary);
+    if (reqSeq !== state.discoverReqSeq) return;
+
+    // ממתין לסיום התרגום המלא לפני הצגה כדי לא להציג תוכן חלקי או לא מתורגם
+    if (results.some(c => needsTranslationTo(c.title, lang) || needsTranslationTo(c.description, lang))) {
+      setStage(isHe ? `🌐 מתרגם ${results.length} מתכונים במדויק לעברית...` : `🌐 Translating ${results.length} recipes accurately...`, isHe ? "ממתין להשלמת התרגום המלא לפני הצגת הכרטיסים" : "Waiting for complete translation before display");
+      await translateCardsBatchSmart(results, lang);
     }
+    if (reqSeq !== state.discoverReqSeq) return;
+    if (filterActive) results = results.filter(isRecipeAllowedByDietary);
 
     state.discoverList = results;
     renderDiscoverGrid();
-
-    // תרגום קולינרי חכם ומדויק לכל הכרטיסים לשפת האתר הנבחרת
-    await translateCardsBatchSmart(results, lang);
-    if (filterActive) {
-      results = results.filter(isRecipeAllowedByDietary);
-      state.discoverList = results;
+    if (statusEl) {
+      statusEl.textContent = filterActive
+        ? `${t("showingCount", results.length)} • 🛡️ ${lang === "en" ? "Dietary filter active" : "מסונן לפי כשרות/אלרגיות"}`
+        : t("showingCount", results.length);
     }
-    renderDiscoverGrid();
-    statusEl.textContent = filterActive
-      ? `${t("showingCount", results.length)} • 🛡️ ${lang === "en" ? "Dietary filter active" : "מסונן לפי כשרות/אלרגיות"}`
-      : t("showingCount", results.length);
   } finally {
-    setBusy(false);
+    if (reqSeq === state.discoverReqSeq) setBusy(false);
   }
 }
 
-async function ensureFullRecipeLoaded(recipe, { forceAi = false } = {}) {
+async function ensureFullRecipeLoaded(recipe, { forceAi = false, onProgress = null } = {}) {
   const targetLang = state.settings.lang;
+  const isHe = targetLang !== "en";
   let r = JSON.parse(JSON.stringify(recipe));
 
   if (r.needsFetchFull && r.idMeal) {
+    onProgress?.(isHe ? "📥 טוען את מלוא הרכיבים והשלבים..." : "📥 Loading full ingredients & steps...");
     setBusy(true);
     try {
-      const data = await fetch(`https://www.themealdb.com/api/json/v1/1/lookup.php?i=${encodeURIComponent(r.idMeal)}`).then(x => x.json());
+      const data = await fetchWithTimeout(`https://www.themealdb.com/api/json/v1/1/lookup.php?i=${encodeURIComponent(r.idMeal)}`, {}, 6500).then(x => x.json());
       if (data?.meals?.[0]) r = parseMealDbRecipe(data.meals[0]);
     } finally { setBusy(false); }
   }
 
-  // שמירת מקור נקי (כולל כותרת מקורית לפני תרגום כרטיס) למניעת שחיקת תרגום במעבר בין שפות
   const baseSource = r._orig ? { ...r, ...r._orig } : {
     title: r._origCard?.title || r.originalTitle || r.title,
     description: r._origCard?.description || r.description,
@@ -1683,7 +1668,6 @@ async function ensureFullRecipeLoaded(recipe, { forceAi = false } = {}) {
     prepAhead: baseSource.prepAhead, ingredients: baseSource.ingredients, steps: baseSource.steps, tips: baseSource.tips
   }));
 
-  // בדיקה יסודית של כל חלקי המתכון בנפרד כדי ששום רכיב או שלב לא יישאר בשפה אחרת
   const prepSample = (baseSource.prepAhead || []).join(" ");
   const ingsSample = (baseSource.ingredients || []).map(i => `${i.unit || ""} ${i.name || ""}`).join(" ");
   const stepsSample = (baseSource.steps || []).map(s => s.text || "").join(" ");
@@ -1704,7 +1688,6 @@ async function ensureFullRecipeLoaded(recipe, { forceAi = false } = {}) {
     };
   }
 
-  // בדיקת מטמון תרגום מלא למתכון
   const fullCacheKey = `RECIPE_FULL::${r.id}::${targetLang}`;
   if (!forceAi && transCache[fullCacheKey]) {
     try {
@@ -1715,8 +1698,8 @@ async function ensureFullRecipeLoaded(recipe, { forceAi = false } = {}) {
 
   setBusy(true);
   try {
-    // 1) תרגום קולינרי מקצועי במכה אחת עם AI (כשמופעל ויש מפתח, או לבקשה יזומה)
     if ((state.settings.aiTranslate !== false && hasAnyAiKey()) || forceAi) {
+      onProgress?.(isHe ? "🌐 מתרגם את המתכון במדויק לעברית (תרגום קולינרי חכם)..." : "🌐 Translating recipe accurately with culinary AI...");
       try {
         const aiTranslated = await translateRecipeWithAI({ ...r, ...r._orig }, targetLang);
         transCache[fullCacheKey] = JSON.stringify({
@@ -1724,14 +1707,14 @@ async function ensureFullRecipeLoaded(recipe, { forceAi = false } = {}) {
           prepAhead: aiTranslated.prepAhead, ingredients: aiTranslated.ingredients,
           steps: aiTranslated.steps, tips: aiTranslated.tips, _translatedBy: aiTranslated._translatedBy
         });
-        saveLocal(KEYS.TRANS, transCache);
+        scheduleTransCacheSave();
         return { ...aiTranslated, _orig: r._orig };
       } catch (err) {
         console.warn("AI culinary translation fallback:", err);
       }
     }
 
-    // 2) גיבוי אמין: מילון יחידות קולינרי + Google Translate מדויק לכל שדה
+    onProgress?.(isHe ? "🌐 מתרגם רכיבים, יחידות מידה ושלבי הכנה לעברית..." : "🌐 Translating ingredients, units & cooking steps...");
     const src = r._orig;
     const [trTitle, trDesc, trArea, trPrep, trIngs, trSteps, trTips] = await Promise.all([
       translateTextSmart(src.title, targetLang),
@@ -1756,13 +1739,12 @@ async function ensureFullRecipeLoaded(recipe, { forceAi = false } = {}) {
       title: trTitle, description: trDesc, area: trArea,
       prepAhead: trPrep, ingredients: trIngs, steps: trSteps, tips: trTips, _translatedBy: "Smart Translate"
     });
-    saveLocal(KEYS.TRANS, transCache);
+    scheduleTransCacheSave();
     return out;
   } finally {
     setBusy(false);
   }
 }
-
 // =========================================================================
 // 🤖 מנוע AI מאוחד (Gemini + Groq + OpenRouter + חינמי)
 // =========================================================================
@@ -1779,10 +1761,10 @@ async function runAI(systemPrompt, userPrompt, { imageBase64 = null, useWebSearc
         }
         const body = { contents: [{ parts }], generationConfig: { temperature: 0.3 } };
         if (withSearch) body.tools = [{ google_search: {} }];
-        const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(s.geminiKey)}`, {
+        const res = await fetchWithTimeout(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(s.geminiKey)}`, {
           method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify(body)
-        });
+        }, 14000);
         const json = await res.json().catch(() => ({}));
         if (res.ok) {
           const txt = json?.candidates?.[0]?.content?.parts?.map(p => p.text || "").join("").trim();
@@ -1793,19 +1775,19 @@ async function runAI(systemPrompt, userPrompt, { imageBase64 = null, useWebSearc
     throw new Error("Gemini API error");
   };
   const callCompat = async (url, key, model) => {
-    const res = await fetch(url, {
+    const res = await fetchWithTimeout(url, {
       method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
       body: JSON.stringify({ model, temperature: 0.3, messages: [{ role: "system", content: systemPrompt }, { role: "user", content: userPrompt }] })
-    });
+    }, 12000);
     const j = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(j?.error?.message || `HTTP ${res.status}`);
     return j?.choices?.[0]?.message?.content?.trim();
   };
   const callFree = async () => {
-    const res = await fetch("https://text.pollinations.ai/", {
+    const res = await fetchWithTimeout("https://text.pollinations.ai/", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ model: "openai", private: true, messages: [{ role: "system", content: systemPrompt }, { role: "user", content: userPrompt }] })
-    });
+    }, 11000);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return { text: (await res.text()).trim(), engine: "AI חינמי" };
   };
@@ -1959,187 +1941,273 @@ function populateEditorForm(rec) {
 }
 
 // =========================================================================
-// 🎬 מנוע סרטוני הדרכה אוניברסלי ורב-פלטפורמי (YouTube, TikTok, Reels, Vimeo, Dailymotion, PeerTube, Archive, MP4 + AI)
+// 🎬 מנוע סרטונים מאומת 100% + נגן נקי ללא פרסומות (Ad-Free Direct + No-Cookie)
 // =========================================================================
+const NO_VIDEO_MSG = "לא נמצא סרטון מתאים למתכון זה";
+const ADFREE_PIPED_APIS = ["https://pipedapi.kavin.rocks", "https://api.piped.private.coffee", "https://pipedapi.adminforge.de"];
+const VIDEO_STOP_WORDS = new Set([
+  "the","a","an","and","or","with","in","on","of","for","to","my","our","your","from","by","at","style",
+  "recipe","recipes","how","make","making","cook","cooking","easy","best","quick","simple","homemade","classic",
+  "traditional","authentic","delicious","perfect","amazing","ultimate","minute","minutes","mins","pot","one","pan",
+  "dish","meal","food","video","tutorial","chef","kitchen","dinner","lunch","breakfast","healthy","fresh",
+  "מתכון","למתכון","איך","להכין","הכנה","הכנת","קל","קלה","מהיר","מהירה","ביתי","ביתית","מושלם","מושלמת",
+  "טעים","טעימה","בסיר","אחד","במחבת","עם","של","על","את","ב","ל","הכי","טוב","קלאסי","קלאסית","בבית"
+]);
+const VIDEO_REJECT_RX = /\b(top\s*\d+|compilation|mukbang|asmr|tasting|review|reaction|challenge|ranking|vs\.?|tiktoks|shorts compilation|tier list|grocery haul)\b|לקט|טעימות|אתגר|ביקורת|תגובה/i;
+
+function isAdFreeVideoEnabled() {
+  return state.settings.adFreeVideo !== false && state.cms?.videoAdBlockMode !== "nocookie";
+}
+
 function parseAnyVideoUrl(rawUrl = "") {
   const url = String(rawUrl || "").trim();
   if (!url) return null;
 
-  // 1. YouTube (Watch / Shorts / Embed / youtu.be)
   const yt = url.match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?v=|embed\/|shorts\/))([A-Za-z0-9_-]{6,20})/);
-  if (yt) return { platform: "YouTube", embedType: "iframe", vertical: url.includes("/shorts/"), src: `https://www.youtube-nocookie.com/embed/${yt[1]}?rel=0`, rawUrl: url };
-
-  // 2. Vimeo
+  if (yt) return {
+    platform: "YouTube", videoId: yt[1], embedType: "iframe", vertical: url.includes("/shorts/"),
+    src: `https://www.youtube-nocookie.com/embed/${yt[1]}?rel=0&modestbranding=1&iv_load_policy=3&playsinline=1&cc_load_policy=0`,
+    rawUrl: `https://www.youtube.com/watch?v=${yt[1]}`
+  };
   const vm = url.match(/vimeo\.com\/(?:video\/)?(\d{5,15})/);
-  if (vm) return { platform: "Vimeo", embedType: "iframe", vertical: false, src: `https://player.vimeo.com/video/${vm[1]}?dnt=1`, rawUrl: url };
-
-  // 3. Dailymotion
+  if (vm) return { platform: "Vimeo", videoId: vm[1], embedType: "iframe", vertical: false, src: `https://player.vimeo.com/video/${vm[1]}?dnt=1&title=0&byline=0`, rawUrl: url };
   const dm = url.match(/(?:dailymotion\.com\/(?:video|embed\/video)\/|dai\.ly\/)([A-Za-z0-9]+)/);
-  if (dm) return { platform: "Dailymotion", embedType: "iframe", vertical: false, src: `https://geo.dailymotion.com/player.html?video=${dm[1]}`, rawUrl: url };
-
-  // 4. TikTok
+  if (dm) return { platform: "Dailymotion", videoId: dm[1], embedType: "iframe", vertical: false, src: `https://geo.dailymotion.com/player.html?video=${dm[1]}&ui-start-screen-info=false&sharing-enable=false`, rawUrl: url };
   const tt = url.match(/tiktok\.com\/.*\/video\/(\d+)/);
-  if (tt) return { platform: "TikTok", embedType: "iframe", vertical: true, src: `https://www.tiktok.com/embed/v2/${tt[1]}`, rawUrl: url };
-
-  // 5. Instagram Reels / Posts
+  if (tt) return { platform: "TikTok", videoId: tt[1], embedType: "iframe", vertical: true, src: `https://www.tiktok.com/embed/v2/${tt[1]}`, rawUrl: url };
   const ig = url.match(/instagram\.com\/(reel|p|tv)\/([A-Za-z0-9_-]+)/);
-  if (ig) return { platform: "Instagram", embedType: "iframe", vertical: true, src: `https://www.instagram.com/${ig[1]}/${ig[2]}/embed`, rawUrl: url };
-
-  // 6. Facebook Videos / Reels
-  if (/facebook\.com\/.*\/(videos|reel)|fb\.watch\//i.test(url)) {
-    return { platform: "Facebook", embedType: "iframe", vertical: url.includes("/reel"), src: `https://www.facebook.com/plugins/video.php?href=${encodeURIComponent(url)}&show_text=false`, rawUrl: url };
-  }
-
-  // 7. Internet Archive
+  if (ig) return { platform: "Instagram", videoId: ig[2], embedType: "iframe", vertical: true, src: `https://www.instagram.com/${ig[1]}/${ig[2]}/embed`, rawUrl: url };
+  if (/facebook\.com\/.*\/(videos|reel)|fb\.watch\//i.test(url)) return { platform: "Facebook", embedType: "iframe", vertical: url.includes("/reel"), src: `https://www.facebook.com/plugins/video.php?href=${encodeURIComponent(url)}&show_text=false`, rawUrl: url };
   const ar = url.match(/archive\.org\/(?:details|embed)\/([A-Za-z0-9._-]+)/);
-  if (ar) return { platform: "Archive.org", embedType: "iframe", vertical: false, src: `https://archive.org/embed/${ar[1]}`, rawUrl: url };
+  if (ar) return { platform: "Archive.org", videoId: ar[1], embedType: "iframe", vertical: false, src: `https://archive.org/embed/${ar[1]}`, rawUrl: url };
+  if (/\/videos\/embed\//i.test(url)) return { platform: "PeerTube", embedType: "iframe", vertical: false, src: url, rawUrl: url };
+  if (/\.(mp4|webm|ogg|mov)(\?|$)/i.test(url)) return { platform: "Video", embedType: "video", vertical: false, src: url, rawUrl: url };
+  if (/^https?:\/\//i.test(url)) return { platform: "Web", embedType: "external", vertical: false, src: url, rawUrl: url };
+  return null;
+}
 
-  // 8. PeerTube / Generic Embed URL
-  if (/\/videos\/embed\//i.test(url)) {
-    return { platform: "PeerTube", embedType: "iframe", vertical: false, src: url, rawUrl: url };
-  }
+function extractCoreTokens(text = "") {
+  const clean = stripHebrewNiqqud(String(text || "").toLowerCase()).replace(/[^a-z0-9\u0590-\u05FF\s]/g, " ");
+  return [...new Set(clean.split(/\s+/).map(w => w.replace(/^[והבכלמש](?=[\u0590-\u05FF]{3,})/, "")).filter(w => w.length >= 2 && !VIDEO_STOP_WORDS.has(w)))];
+}
 
-  // 9. Direct MP4 / WebM / MOV
-  if (/\.(mp4|webm|ogg|mov)(\?|$)/i.test(url)) {
-    return { platform: "Video", embedType: "video", vertical: false, src: url, rawUrl: url };
-  }
+function isExactRecipeVideoMatch(videoTitle = "", recipeTitle = "", originalTitle = "", isStepHint = false) {
+  const vRaw = String(videoTitle || "").trim();
+  if (!vRaw || VIDEO_REJECT_RX.test(vRaw)) return false;
+  const vTokens = extractCoreTokens(vRaw);
+  if (!vTokens.length) return false;
+  const vSet = new Set(vTokens);
 
-  // 10. Any external culinary video/article page (Foody, Tasty, 10dakot, Mako, etc.)
-  if (/^https?:\/\//i.test(url)) {
-    return { platform: "Web", embedType: "external", vertical: false, src: url, rawUrl: url };
+  const checkAgainst = (target) => {
+    const tTokens = extractCoreTokens(target);
+    if (!tTokens.length) return false;
+    const matched = tTokens.filter(tk => vSet.has(tk) || vTokens.some(vt => vt.length >= 4 && tk.length >= 4 && (vt.startsWith(tk) || tk.startsWith(vt))));
+    const ratio = matched.length / tTokens.length;
+    if (isStepHint) return matched.length >= Math.min(2, tTokens.length) && ratio >= 0.5;
+    if (tTokens.length <= 2) return matched.length === tTokens.length;
+    return matched.length >= 2 && ratio >= 0.67;
+  };
+  return checkAgainst(originalTitle) || checkAgainst(recipeTitle);
+}
+
+async function verifyVideoAvailabilityAndMatch(rawUrl, recipeTitle = "", originalTitle = "", { isManual = false, isStepHint = false, knownTitle = "" } = {}) {
+  const parsed = parseAnyVideoUrl(rawUrl);
+  if (!parsed || parsed.embedType === "external") return { valid: false, reason: "unsupported" };
+
+  const cacheKey = `v1::${parsed.platform}::${parsed.videoId || parsed.src}::${(originalTitle || recipeTitle).toLowerCase().slice(0, 60)}::${isManual ? 1 : 0}`;
+  const hit = videoVerifyCache[cacheKey];
+  if (hit && (Date.now() - hit.ts < 24 * 60 * 60 * 1000)) return hit.result;
+
+  let available = false;
+  let metaTitle = knownTitle || "";
+  let thumb = "";
+
+  try {
+    if (parsed.platform === "YouTube") {
+      const r = await fetchWithTimeout(`https://www.youtube.com/oembed?url=${encodeURIComponent(parsed.rawUrl)}&format=json`, {}, 4500);
+      if (r.ok) {
+        const d = await r.json().catch(() => null);
+        if (d?.title) { available = true; metaTitle = d.title; thumb = d.thumbnail_url || ""; }
+      }
+    } else if (parsed.platform === "Vimeo") {
+      const r = await fetchWithTimeout(`https://vimeo.com/api/oembed.json?url=${encodeURIComponent(parsed.rawUrl)}`, {}, 4500);
+      if (r.ok) {
+        const d = await r.json().catch(() => null);
+        if (d?.title) { available = true; metaTitle = d.title; thumb = d.thumbnail_url || ""; }
+      }
+    } else if (parsed.platform === "Dailymotion") {
+      const r = await fetchWithTimeout(`https://www.dailymotion.com/services/oembed?url=${encodeURIComponent(parsed.rawUrl)}&format=json`, {}, 4500);
+      if (r.ok) {
+        const d = await r.json().catch(() => null);
+        if (d?.title) { available = true; metaTitle = d.title; thumb = d.thumbnail_url || ""; }
+      }
+    } else if (parsed.platform === "PeerTube" || parsed.platform === "Video" || parsed.platform === "Archive.org") {
+      available = true;
+    } else if (isManual && (parsed.platform === "TikTok" || parsed.platform === "Instagram" || parsed.platform === "Facebook")) {
+      available = true;
+    }
+  } catch { available = false; }
+
+  const matched = available && (isManual || isExactRecipeVideoMatch(metaTitle, recipeTitle, originalTitle, isStepHint));
+  const result = matched
+    ? { valid: true, url: parsed.rawUrl, platform: parsed.platform, title: metaTitle || recipeTitle, thumb }
+    : { valid: false, reason: available ? "mismatch" : "unavailable" };
+
+  videoVerifyCache[cacheKey] = { ts: Date.now(), result };
+  scheduleVidCacheSave();
+  return result;
+}
+
+async function fetchAdFreeYoutubeStream(videoId) {
+  for (const base of ADFREE_PIPED_APIS) {
+    try {
+      const res = await fetchWithTimeout(`${base}/streams/${encodeURIComponent(videoId)}`, {}, 3200);
+      if (!res.ok) continue;
+      const data = await res.json().catch(() => null);
+      const streams = (data?.videoStreams || []).filter(s => !s.videoOnly && s.url && /mp4|webm/i.test(s.mimeType || ""));
+      streams.sort((a, b) => (parseInt(b.quality) || 0) - (parseInt(a.quality) || 0));
+      const best = streams.find(s => (parseInt(s.quality) || 0) <= 720) || streams[0];
+      if (best?.url) return { streamUrl: best.url, poster: data?.thumbnailUrl || "" };
+    } catch {}
   }
   return null;
 }
 
-function renderUniversalPlayerHtml(rawUrl, isStep = false) {
+function renderUniversalPlayerHtml(rawUrl, isStep = false, meta = {}) {
   const parsed = parseAnyVideoUrl(rawUrl);
   if (!parsed) return "";
   const cls = isStep ? "step-video-frame" : `main-video-wrap ${parsed.vertical ? "is-vertical" : ""}`;
-  if (parsed.embedType === "iframe") {
-    return `<div class="${cls}"><iframe src="${esc(parsed.src)}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen" allowfullscreen loading="lazy"></iframe></div>`;
-  }
+  const isYtAdFree = parsed.platform === "YouTube" && isAdFreeVideoEnabled();
+
   if (parsed.embedType === "video") {
     return `<div class="${cls}"><video src="${esc(parsed.src)}" controls playsinline preload="metadata"></video></div>`;
   }
-  return `
-    <div class="check-item" style="justify-content:space-between;align-items:center;">
-      <span class="item-txt">🎬 קישור הדרכה חיצוני (${esc(parsed.platform)})</span>
-      <a href="${esc(parsed.rawUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-xs btn-accent">▶️ פתח הדרכה ↗</a>
-    </div>
-  `;
+  if (parsed.embedType === "iframe") {
+    const uid = `vp_${Math.random().toString(36).slice(2, 8)}`;
+    const toolbar = !isStep ? `
+      <div class="video-player-toolbar">
+        <span class="muted-text" id="${uid}_status">${isYtAdFree ? "🛡️ מצב נגן נקי מפרסומות פעיל" : `🎬 ${esc(parsed.platform)} (No-Cookie / נקי)`}</span>
+        ${parsed.platform === "YouTube" ? `<button type="button" class="btn btn-xs btn-glass" data-toggle-yt-mode="${uid}" data-yt-id="${esc(parsed.videoId)}" data-yt-embed="${esc(parsed.src)}">🔄 החלף מצב נגן</button>` : ""}
+      </div>` : "";
+    if (isYtAdFree) {
+      return `
+        <div class="${cls}" id="${uid}" data-adfree-yt="${esc(parsed.videoId)}" data-yt-embed="${esc(parsed.src)}">
+          <div class="stage-loader-box" style="height:100%;padding:16px;"><div class="spinner"></div><div class="stage-loader-sub">🛡️ טוען זרם וידאו נקי ללא פרסומות...</div></div>
+        </div>${toolbar}`;
+    }
+    return `<div class="${cls}" id="${uid}"><iframe src="${esc(parsed.src)}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen loading="lazy"></iframe></div>${toolbar}`;
+  }
+  return "";
 }
 
-function buildMultiPlatformSearchChipsHtml(queryText) {
-  const isHe = state.settings.lang !== "en";
-  const q = encodeURIComponent(queryText);
-  const links = [
-    { icon: "▶️", name: "YouTube", url: `https://www.youtube.com/results?search_query=${q}` },
-    { icon: "🎵", name: "TikTok", url: `https://www.tiktok.com/search?q=${q}` },
-    { icon: "📸", name: "Instagram Reels", url: `https://www.google.com/search?q=${encodeURIComponent(`site:instagram.com/reel ${queryText}`)}` },
-    { icon: "📺", name: "Dailymotion", url: `https://www.dailymotion.com/search/${q}/videos` },
-    { icon: "🎞️", name: "Vimeo", url: `https://vimeo.com/search?q=${q}` },
-    isHe
-      ? { icon: "🍳", name: "Foody / 10 דקות", url: `https://www.google.com/search?q=${encodeURIComponent(`(site:foody.co.il OR site:10dakot.co.il OR site:mako.co.il/food-recipes) ${queryText}`)}` }
-      : { icon: "🍳", name: "Tasty / Serious Eats", url: `https://www.google.com/search?q=${encodeURIComponent(`(site:tasty.co OR site:seriouseats.com) ${queryText}`)}` }
-  ];
-  return `<div class="video-platform-links">${links.map(l => `<a href="${l.url}" target="_blank" rel="noopener noreferrer" class="video-plat-chip">${l.icon} ${l.name} ↗</a>`).join("")}</div>`;
-}
-
-async function discoverMultiPlatformVideos(recipeTitle, extraQuery = "") {
-  const isHe = state.settings.lang !== "en";
-  const baseQ = extraQuery ? `${extraQuery}` : recipeTitle;
-  const qEn = await translateTextSmart(baseQ, "en");
-  const searchEn = `${qEn} recipe cooking`.trim();
-  const searchLocal = isHe ? `מתכון ${baseQ}`.trim() : searchEn;
-  const videos = [];
-  const seen = new Set();
-
-  const pushVid = (v) => {
-    if (!v || !v.url || seen.has(v.url)) return;
-    seen.add(v.url);
-    videos.push(v);
+async function mountAdFreePlayers(rootEl) {
+  if (!rootEl) return;
+  const loadEmbedFallback = (box, embedSrc, statusEl, note) => {
+    box.innerHTML = `<iframe src="${esc(embedSrc)}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen loading="lazy"></iframe>`;
+    if (statusEl) statusEl.textContent = note;
   };
 
-  const reqs = [];
+  rootEl.querySelectorAll("[data-toggle-yt-mode]").forEach(btn => {
+    btn.onclick = async () => {
+      const box = document.getElementById(btn.dataset.toggleYtMode);
+      const st = document.getElementById(`${btn.dataset.toggleYtMode}_status`);
+      if (!box) return;
+      if (box.querySelector("video")) {
+        loadEmbedFallback(box, btn.dataset.ytEmbed, st, "🎬 נגן YouTube No-Cookie מאובטח");
+      } else {
+        if (st) st.textContent = "🛡️ מנסה זרם ישיר נקי מפרסומות...";
+        const stream = await fetchAdFreeYoutubeStream(btn.dataset.ytId);
+        if (stream) {
+          box.innerHTML = `<video src="${esc(stream.streamUrl)}" poster="${esc(stream.poster)}" controls playsinline preload="metadata"></video>`;
+          if (st) st.textContent = "🛡️ זרם וידאו נקי ללא פרסומות פעיל ✓";
+        } else {
+          loadEmbedFallback(box, btn.dataset.ytEmbed, st, "🛡️ נגן No-Cookie מאובטח (שרת זרם ישיר עמוס כרגע)");
+        }
+      }
+    };
+  });
 
-  // 1) Dailymotion Public API (חינמי ללא מפתח — מוטמע ישירות באפליקציה!)
-  reqs.push(
-    fetch(`https://api.dailymotion.com/videos?search=${encodeURIComponent(searchEn)}&fields=id,title,thumbnail_240_url,duration,url&limit=4`)
+  const slots = Array.from(rootEl.querySelectorAll("[data-adfree-yt]"));
+  await Promise.all(slots.map(async (box) => {
+    const vidId = box.dataset.adfreeYt;
+    const embedSrc = box.dataset.ytEmbed;
+    const st = document.getElementById(`${box.id}_status`);
+    const stream = await fetchAdFreeYoutubeStream(vidId);
+    if (!document.body.contains(box)) return;
+    if (stream?.streamUrl) {
+      box.innerHTML = `<video src="${esc(stream.streamUrl)}" poster="${esc(stream.poster)}" controls playsinline preload="metadata"></video>`;
+      const vEl = box.querySelector("video");
+      if (vEl) vEl.onerror = () => loadEmbedFallback(box, embedSrc, st, "🛡️ נגן YouTube No-Cookie מאובטח");
+      if (st) st.textContent = "🛡️ זרם וידאו נקי ללא פרסומות פעיל ✓";
+    } else {
+      loadEmbedFallback(box, embedSrc, st, "🛡️ נגן YouTube No-Cookie מאובטח + חוסם דומייני פרסומות");
+    }
+  }));
+}
+
+async function discoverMultiPlatformVideos(recipeTitle, extraQuery = "", originalTitle = "") {
+  const isHe = state.settings.lang !== "en";
+  const isStepHint = Boolean(extraQuery);
+  const targetOrig = originalTitle || recipeTitle;
+  const baseQ = extraQuery || targetOrig;
+  const qEn = /[A-Za-z]{3,}/.test(baseQ) && !/[\u0590-\u05FF]/.test(baseQ) ? baseQ : await translateTextSmart(baseQ, "en");
+  const searchEn = `${qEn} recipe`.trim();
+  const searchLocal = isHe ? `מתכון ${extraQuery || recipeTitle}`.trim() : searchEn;
+  const rawCandidates = [];
+  const seen = new Set();
+
+  const pushCand = (v) => {
+    if (!v || !v.url || seen.has(v.url)) return;
+    seen.add(v.url);
+    rawCandidates.push(v);
+  };
+
+  const reqs = [
+    fetchWithTimeout(`https://api.dailymotion.com/videos?search=${encodeURIComponent(searchEn)}&fields=id,title,thumbnail_240_url&limit=6`, {}, 5000)
       .then(r => r.json())
-      .then(d => (d.list || []).forEach(v => pushVid({
-        platform: "Dailymotion",
-        title: v.title || "Cooking Tutorial",
-        thumb: v.thumbnail_240_url || "",
-        url: `https://www.dailymotion.com/video/${v.id}`,
-        canEmbed: true
-      })))
-      .catch(() => {})
-  );
-
-  // 2) PeerTube / SepiaSearch Open Video Network (חינמי ללא מפתח — מוטמע ישירות!)
-  reqs.push(
-    fetch(`https://sepiasearch.org/api/v1/search/videos?search=${encodeURIComponent(searchEn)}&count=4&nsfw=false`)
+      .then(d => (d.list || []).forEach(v => pushCand({ platform: "Dailymotion", title: v.title || "", thumb: v.thumbnail_240_url || "", url: `https://www.dailymotion.com/video/${v.id}` })))
+      .catch(() => {}),
+    fetchWithTimeout(`https://sepiasearch.org/api/v1/search/videos?search=${encodeURIComponent(searchEn)}&count=6&nsfw=false`, {}, 5000)
       .then(r => r.json())
-      .then(d => (d.data || []).forEach(v => {
-        if (!v.embedUrl) return;
-        pushVid({
-          platform: "PeerTube",
-          title: v.name || "Recipe Video",
-          thumb: v.thumbnailUrl || "",
-          url: v.embedUrl,
-          canEmbed: true
-        });
-      }))
+      .then(d => (d.data || []).forEach(v => { if (v.embedUrl) pushCand({ platform: "PeerTube", title: v.name || "", thumb: v.thumbnailUrl || "", url: v.embedUrl }); }))
       .catch(() => {})
-  );
+  ];
 
-  // 3) YouTube Data API v3 (אם המשתמש הזין מפתח אופציונלי — סרטוני YouTube ישירים לנגן!)
   if (state.settings.youtubeKey) {
     reqs.push(
-      fetch(`https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&maxResults=4&q=${encodeURIComponent(searchLocal)}&key=${encodeURIComponent(state.settings.youtubeKey)}`)
+      fetchWithTimeout(`https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoEmbeddable=true&maxResults=6&q=${encodeURIComponent(searchLocal)}&key=${encodeURIComponent(state.settings.youtubeKey)}`, {}, 5000)
         .then(r => r.json())
         .then(d => (d.items || []).forEach(it => {
           const vid = it.id?.videoId;
-          if (!vid) return;
-          pushVid({
-            platform: "YouTube",
-            title: it.snippet?.title || "YouTube Tutorial",
-            thumb: it.snippet?.thumbnails?.medium?.url || "",
-            url: `https://www.youtube.com/watch?v=${vid}`,
-            canEmbed: true
-          });
-        }))
-        .catch(() => {})
+          if (vid) pushCand({ platform: "YouTube", title: it.snippet?.title || "", thumb: it.snippet?.thumbnails?.medium?.url || "", url: `https://www.youtube.com/watch?v=${vid}` });
+        })).catch(() => {})
     );
   }
 
-  // 4) Gemini AI + Google Search Grounding (חיפוש חי מכל הרשת: YouTube, TikTok, Reels, Vimeo, Foody, Tasty!)
   if (state.settings.geminiKey) {
     reqs.push((async () => {
       try {
-        const sys = `Find 4–5 real, verified, high-quality cooking tutorial video URLs for the requested dish/technique from diverse platforms (YouTube, TikTok, Instagram Reels, Vimeo, Dailymotion, Foody, 10dakot, Tasty, Serious Eats).
-ONLY return real URLs found via search — NEVER invent fake URLs.
-Return ONLY valid JSON: {"videos":[{"platform":"YouTube|TikTok|Instagram|Vimeo|Dailymotion|Foody|Tasty|Web","title":"Short clear title","url":"https://..."}]}`;
-        const { text } = await runAI(sys, `Find top tutorial videos in ${isHe ? "Hebrew or English" : "English"} for: "${baseQ}"`, { useWebSearch: true });
+        const sys = `Find ONLY exact-matching cooking tutorial video URLs for the exact dish requested (YouTube, Vimeo, Dailymotion). NEVER return generic or similar dishes. Return ONLY JSON: {"videos":[{"title":"","url":"https://..."}]}`;
+        const { text } = await runAI(sys, `Exact dish video for: "${targetOrig}" (${recipeTitle})`, { useWebSearch: true });
         const parsed = extractJson(text);
-        (parsed.videos || []).forEach(v => {
-          if (v?.url && /^https?:\/\//i.test(v.url)) {
-            const parsedV = parseAnyVideoUrl(v.url);
-            pushVid({
-              platform: v.platform || parsedV?.platform || "Web",
-              title: v.title || baseQ,
-              thumb: "",
-              url: v.url,
-              canEmbed: parsedV?.embedType !== "external"
-            });
-          }
-        });
+        (parsed.videos || []).forEach(v => { if (v?.url) pushCand({ platform: "Web", title: v.title || "", thumb: "", url: v.url }); });
       } catch {}
     })());
   }
 
   await Promise.all(reqs);
-  return videos;
+
+  // אימות קפדני: רק סרטונים שזמינים בפלטפורמה ותואמים ב-100% למתכון המדויק
+  const preFiltered = rawCandidates.filter(c => !c.title || isExactRecipeVideoMatch(c.title, extraQuery || recipeTitle, extraQuery || targetOrig, isStepHint)).slice(0, 8);
+  const verified = (await Promise.all(preFiltered.map(async (c) => {
+    const check = await verifyVideoAvailabilityAndMatch(c.url, extraQuery || recipeTitle, extraQuery || targetOrig, { isStepHint, knownTitle: c.title });
+    return check.valid ? { ...c, ...check, canEmbed: true } : null;
+  }))).filter(Boolean);
+
+  // עדיפות לפלטפורמות ללא פרסומות או YouTube נקי
+  const rank = { PeerTube: 1, Vimeo: 2, YouTube: 3, Dailymotion: 4 };
+  verified.sort((a, b) => (rank[a.platform] || 9) - (rank[b.platform] || 9));
+  return verified;
 }
 
 // =========================================================================
@@ -2185,8 +2253,12 @@ function saveSwipeMemory() {
 async function refillSwipeDeck() {
   if (state.isLoadingDeck || state.deck.length >= 6) return;
   state.isLoadingDeck = true;
+  const reqSeq = ++state.deckReqSeq;
+  const isHe = state.settings.lang !== "en";
   const loader = document.getElementById("swipeDeckLoader");
+  const loaderTxt = document.getElementById("swipeLoaderText");
   if (loader) loader.classList.toggle("hidden", state.deck.length > 0);
+  if (loaderTxt) loaderTxt.textContent = isHe ? "🔍 טוען מתכונים מותאמים לטעם שלך..." : t("swipeLoader");
 
   try {
     const profile = buildRecipeTasteProfile();
@@ -2203,51 +2275,41 @@ async function refillSwipeDeck() {
       candidates.push({ ...rec, _rawScore: rawScore, matchScore });
     };
 
-    // 1) מתכוני בסיס תואמים
-    STARTER_RECIPES.forEach(r => {
+    getActiveStarterRecipes().forEach(r => {
       if (state.deckCat === "all" || r.category === state.deckCat) {
         addCandidate({ ...JSON.parse(JSON.stringify(r)), _sourceLang: "he" });
       }
     });
 
-    // 2) משיכה אינסופית מ-TheMealDB לפי טעם המשתמש / קטגוריה + אקראיים לגיוון
+    const fJson = (url) => fetchWithTimeout(url, {}, 6000).then(r => r.json()).catch(() => ({}));
     const reqs = [];
     const noMeat = state.settings.kosherMode === "kosher_parve" || state.settings.kosherMode === "kosher_dairy";
     const defaultSwipeCats = noMeat ? ["Vegetarian", "Seafood", "Pasta", "Dessert"] : ["Seafood", "Chicken", "Pasta", "Vegetarian"];
-    const targetCats = state.deckCat !== "all"
-      ? [state.deckCat]
-      : (profile.topCats.length ? [profile.topCats[0], ...defaultSwipeCats] : defaultSwipeCats);
+    const targetCats = state.deckCat !== "all" ? [state.deckCat] : (profile.topCats.length ? [profile.topCats[0], ...defaultSwipeCats] : defaultSwipeCats);
 
     if (state.deckCat === "Soup") {
-      reqs.push(fetch("https://www.themealdb.com/api/json/v1/1/search.php?s=soup").then(r => r.json()).then(d => d.meals || []).catch(() => []));
+      reqs.push(fJson("https://www.themealdb.com/api/json/v1/1/search.php?s=soup").then(d => d.meals || []));
     } else {
       const pickCat = targetCats[Math.floor(Math.random() * targetCats.length)];
       const stubLimit = hasActiveDietaryFilters() ? 10 : 6;
       reqs.push(
-        fetch(`https://www.themealdb.com/api/json/v1/1/filter.php?c=${encodeURIComponent(pickCat)}`)
-          .then(r => r.json())
-          .then(async (d) => {
-            const stubs = (d.meals || []).sort(() => Math.random() - 0.5).slice(0, stubLimit);
-            const fulls = await Promise.all(stubs.map(s =>
-              fetch(`https://www.themealdb.com/api/json/v1/1/lookup.php?i=${encodeURIComponent(s.idMeal)}`)
-                .then(x => x.json()).then(j => j.meals?.[0]).catch(() => null)
-            ));
-            return fulls.filter(Boolean);
-          }).catch(() => [])
+        fJson(`https://www.themealdb.com/api/json/v1/1/filter.php?c=${encodeURIComponent(pickCat)}`).then(async (d) => {
+          const stubs = (d.meals || []).sort(() => Math.random() - 0.5).slice(0, stubLimit);
+          const fulls = await Promise.all(stubs.map(s => fJson(`https://www.themealdb.com/api/json/v1/1/lookup.php?i=${encodeURIComponent(s.idMeal)}`).then(j => j.meals?.[0] || null)));
+          return fulls.filter(Boolean);
+        })
       );
     }
 
     if (state.deckCat === "all") {
-      const randCount = hasActiveDietaryFilters() ? 7 : 4;
-      for (let i = 0; i < randCount; i++) {
-        reqs.push(fetch("https://www.themealdb.com/api/json/v1/1/random.php").then(r => r.json()).then(d => d.meals || []).catch(() => []));
-      }
+      const randCount = hasActiveDietaryFilters() ? 6 : 4;
+      for (let i = 0; i < randCount; i++) reqs.push(fJson("https://www.themealdb.com/api/json/v1/1/random.php").then(d => d.meals || []));
     }
 
     const mealsBatches = (await Promise.all(reqs)).flat();
+    if (reqSeq !== state.deckReqSeq) return;
     mealsBatches.forEach(m => { if (m && m.idMeal) addCandidate(parseMealDbRecipe(m)); });
 
-    // אם אזלו כל הפריטים שלא נראו בקטגוריה — מאפשר רענון חלק של פריטים תואמים שלא נשמרו
     if (candidates.length === 0 && mealsBatches.length > 0) {
       mealsBatches.forEach(m => {
         const parsed = parseMealDbRecipe(m);
@@ -2259,20 +2321,12 @@ async function refillSwipeDeck() {
     }
 
     candidates.sort((a, b) => b._rawScore - a._rawScore);
-    const chosen = candidates.slice(0, 8);
-    const lang = state.settings.lang;
-
-    // תרגום קולינרי חכם ומדויק לכרטיסים הראשונים לפני ההצגה
-    await translateCardsBatchSmart(chosen.slice(0, 3), lang);
+    const chosen = candidates.slice(0, 7);
+    if (loaderTxt && chosen.length) loaderTxt.textContent = isHe ? "🌐 מתרגם מתכונים במדויק לעברית..." : "🌐 Translating recipes accurately...";
+    await translateCardsBatchSmart(chosen, state.settings.lang);
+    if (reqSeq !== state.deckReqSeq) return;
     state.deck.push(...chosen);
     renderSwipeDeck();
-
-    // תרגום ברקע לשאר הכרטיסים בחפיסה
-    translateCardsBatchSmart(chosen.slice(3), lang).then(() => {
-      if (state.activeView === "swipe" && !document.querySelector(".tinder-card.dragging")) {
-        renderSwipeDeck();
-      }
-    });
   } catch (err) {
     console.warn("Swipe deck refill error:", err);
   } finally {
@@ -2560,16 +2614,25 @@ function detectMinutesInStep(text = "") {
 
 async function openRecipeModal(rawRecipe, restoreOpts = null) {
   const isHe = state.settings.lang !== "en";
+  const reqSeq = ++state.modalReqSeq;
   const overlay = document.getElementById("recipeModalOverlay");
   const content = document.getElementById("recipeModalContent");
   const wasHidden = overlay.classList.contains("hidden");
   overlay.classList.remove("hidden");
   if (wasHidden && !restoreOpts) pushNavHistoryEntry("modal", "recipeModalOverlay");
-  content.innerHTML = `<div style="padding:40px;text-align:center;" class="muted-text">${isHe ? "⏳ טוען ומתרגם את פרטי המתכון בצורה מדויקת..." : "⏳ Loading & translating recipe accurately..."}</div>`;
+
+  const setModalLoader = (title, sub = "") => {
+    if (reqSeq === state.modalReqSeq) content.innerHTML = renderStageLoaderHtml(title, sub);
+  };
+  setModalLoader(isHe ? "⏳ מכין ומתרגם את המתכון במלואו..." : "⏳ Loading & translating full recipe...", isHe ? "המתכון יוצג רק כשהתרגום והרכיבים מוכנים ב-100%" : "Recipe will display once completely translated");
 
   const saved = state.savedRecipes[rawRecipe.id];
   const base = saved ? { ...saved } : rawRecipe;
-  const full = await ensureFullRecipeLoaded(base);
+  const full = await ensureFullRecipeLoaded(base, {
+    onProgress: (msg) => setModalLoader(msg, isHe ? "תרגום מדויק לשפת האתר — אנא המתן רגע..." : "Accurately translating...")
+  });
+  if (reqSeq !== state.modalReqSeq) return;
+
   state.currentRecipe = full;
   state.scaleMode = restoreOpts?.scaleMode || "servings";
   state.scaleServings = Number(restoreOpts?.scaleServings) || Number(full.servings) || 4;
@@ -2582,6 +2645,38 @@ async function openRecipeModal(rawRecipe, restoreOpts = null) {
   renderRecipeModalContent();
   if (restoreOpts?.modalScrollTop > 0) {
     requestAnimationFrame(() => { content.scrollTop = restoreOpts.modalScrollTop; });
+  }
+  hydrateVerifiedRecipeVideo(full, reqSeq);
+}
+
+async function hydrateVerifiedRecipeVideo(recipe, reqSeq) {
+  const slot = document.getElementById("mainVideoPlayerSlot");
+  if (!slot || reqSeq !== state.modalReqSeq) return;
+  const origTitle = recipe.originalTitle || recipe._orig?.title || recipe.title;
+  const isManual = Boolean(recipe._manualVideo || recipe.source === "mine");
+
+  slot.innerHTML = renderStageLoaderHtml("🔍 מאמת זמינות והתאמה מדויקת של סרטון למתכון...", "מוצגים אך ורק סרטונים מאומתים של אותו מתכון בדיוק");
+
+  // 1) אם קיים קישור קיים למתכון — מאמת קודם שהוא זמין ותואם
+  if (recipe.videoUrl) {
+    const check = await verifyVideoAvailabilityAndMatch(recipe.videoUrl, recipe.title, origTitle, { isManual });
+    if (reqSeq !== state.modalReqSeq) return;
+    if (check.valid) {
+      slot.innerHTML = renderUniversalPlayerHtml(check.url, false, check);
+      mountAdFreePlayers(slot);
+      return;
+    }
+  }
+
+  // 2) חיפוש אוטומטי קפדני (רק התאמה של 100% + אימות זמינות)
+  const matches = await discoverMultiPlatformVideos(recipe.title, "", origTitle);
+  if (reqSeq !== state.modalReqSeq) return;
+
+  if (matches.length > 0) {
+    slot.innerHTML = renderUniversalPlayerHtml(matches[0].url, false, matches[0]);
+    mountAdFreePlayers(slot);
+  } else {
+    slot.innerHTML = `<div class="video-unavailable-box">${NO_VIDEO_MSG}</div>`;
   }
 }
 
@@ -2678,15 +2773,14 @@ function renderRecipeModalContent() {
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
           <h3>${t("mainVideoH3")}</h3>
           <div class="btn-row">
-            <button id="btnFindAllVideos" class="btn btn-xs btn-accent">✨ ${isHe ? "מצא סרטונים מכל הרשת" : "Find Videos Across Web"}</button>
-            <button id="btnAttachMainVideo" class="btn btn-xs btn-glass">➕ ${isHe ? "הדבק קישור מכל פלטפורמה" : "Paste Any Video URL"}</button>
+            <button id="btnFindAllVideos" class="btn btn-xs btn-accent">🔍 ${isHe ? "אמת/חפש סרטון תואם" : "Verify Matching Video"}</button>
+            <button id="btnAttachMainVideo" class="btn btn-xs btn-glass">➕ ${isHe ? "הדבק קישור סרטון" : "Paste Video URL"}</button>
           </div>
         </div>
         <div id="mainVideoPlayerSlot">
-          ${mainPlayerHtml || `<p class="muted-text">${isHe ? "לחץ '✨ מצא סרטונים מכל הרשת' להבאת הדרכות מ-Dailymotion, PeerTube, YouTube, TikTok, Reels ו-Vimeo — או בחר פלטפורמה למטה:" : "Click '✨ Find Videos Across Web' to fetch tutorials from Dailymotion, PeerTube, YouTube, TikTok, Reels & Vimeo:"}</p>`}
+          <div class="video-unavailable-box">🔍 מאמת זמינות והתאמה מדויקת של סרטון למתכון...</div>
         </div>
         <div id="multiVideoGallerySlot"></div>
-        ${buildMultiPlatformSearchChipsHtml(mainSearchQ)}
       </div>
 
       ${(r.prepAhead || []).length ? `
@@ -2844,23 +2938,33 @@ function renderRecipeModalContent() {
   };
 
   document.getElementById("btnAttachMainVideo").onclick = async () => {
-    const url = prompt(isHe ? "הדבק קישור סרטון (YouTube / TikTok / Instagram / Vimeo / Dailymotion / MP4):" : "Paste video URL from any platform:", r.videoUrl || "");
+    const url = prompt(isHe ? "הדבק קישור סרטון (YouTube / Vimeo / Dailymotion / PeerTube / MP4):" : "Paste video URL:", r.videoUrl || "");
     if (url === null) return;
-    r.videoUrl = url.trim();
+    const clean = url.trim();
+    if (clean) {
+      const check = await verifyVideoAvailabilityAndMatch(clean, r.title, r.originalTitle || r.title, { isManual: true });
+      if (!check.valid) return showToast("❌ הסרטון אינו זמין או שאינו ניתן להטמעה");
+      r.videoUrl = check.url;
+      r._manualVideo = true;
+    } else {
+      r.videoUrl = "";
+      r._manualVideo = false;
+    }
     await saveRecipeToLibrary(r);
     renderRecipeModalContent();
-    showToast(isHe ? "🎥 סרטון ההדרכה עודכן!" : "🎥 Video updated!");
+    hydrateVerifiedRecipeVideo(r, state.modalReqSeq);
+    showToast(clean ? "🎥 סרטון ההדרכה אומת ונשמר!" : "🗑️ הסרטון הוסר");
   };
 
   document.getElementById("btnFindAllVideos").onclick = async () => {
     const slot = document.getElementById("multiVideoGallerySlot");
     const btn = document.getElementById("btnFindAllVideos");
     btn.disabled = true;
-    slot.innerHTML = `<div class="muted-text" style="padding:8px;">⏳ ${isHe ? "מחפש סרטוני הדרכה מומלצים מ-Dailymotion, PeerTube, YouTube, TikTok, Instagram ו-Vimeo..." : "Searching top video tutorials across Dailymotion, PeerTube, YouTube, TikTok, Instagram & Vimeo..."}</div>`;
+    slot.innerHTML = renderStageLoaderHtml("🔍 מחפש ומאמת סרטונים שתואמים ב-100% למתכון...");
     try {
-      const vids = await discoverMultiPlatformVideos(r.title);
+      const vids = await discoverMultiPlatformVideos(r.title, "", r.originalTitle || r._orig?.title || r.title);
       if (!vids.length) {
-        slot.innerHTML = `<div class="muted-text">${isHe ? "לא נמצאו סרטונים אוטומטיים — השתמש בקישורי החיפוש הישירים למטה." : "No direct videos found — use the platform search buttons below."}</div>`;
+        slot.innerHTML = `<div class="video-unavailable-box">${NO_VIDEO_MSG}</div>`;
         return;
       }
       slot.innerHTML = `
@@ -2869,41 +2973,40 @@ function renderRecipeModalContent() {
             <div class="video-result-card">
               <div class="video-result-thumb" data-play-vid-idx="${i}">
                 ${v.thumb ? `<img src="${esc(v.thumb)}" alt="" loading="lazy" />` : `<span style="font-size:2rem;">🎬</span>`}
-                <span class="video-plat-badge">${esc(v.platform)}</span>
+                <span class="video-plat-badge">${esc(v.platform)} ✓</span>
               </div>
               <div class="video-result-body">
                 <div class="video-result-title">${esc(v.title)}</div>
                 <div class="btn-row" style="margin-top:auto;">
-                  <button type="button" class="btn btn-xs btn-primary" data-play-vid-idx="${i}" style="flex:1;">▶️ ${v.canEmbed ? (isHe ? "נגן כאן" : "Play") : (isHe ? "פתח" : "Open")}</button>
-                  <button type="button" class="btn btn-xs btn-glass" data-pin-vid-idx="${i}" title="${isHe ? "קבע כסרטון ראשי" : "Set as main video"}">📌</button>
+                  <button type="button" class="btn btn-xs btn-primary" data-play-vid-idx="${i}" style="flex:1;">▶️ ${isHe ? "נגן נקי" : "Play"}</button>
+                  <button type="button" class="btn btn-xs btn-glass" data-pin-vid-idx="${i}" title="קבע כסרטון ראשי">📌</button>
                 </div>
               </div>
             </div>
           `).join("")}
-        </div>
-      `;
+        </div>`;
       slot.querySelectorAll("[data-play-vid-idx]").forEach(el => {
         el.onclick = () => {
           const v = vids[Number(el.dataset.playVidIdx)];
           if (!v) return;
-          if (!v.canEmbed) { window.open(v.url, "_blank", "noopener"); return; }
-          document.getElementById("mainVideoPlayerSlot").innerHTML = renderUniversalPlayerHtml(v.url, false);
-          document.getElementById("mainVideoPlayerSlot").scrollIntoView({ behavior: "smooth", block: "nearest" });
+          const pSlot = document.getElementById("mainVideoPlayerSlot");
+          pSlot.innerHTML = renderUniversalPlayerHtml(v.url, false, v);
+          mountAdFreePlayers(pSlot);
+          pSlot.scrollIntoView({ behavior: "smooth", block: "nearest" });
         };
       });
       slot.querySelectorAll("[data-pin-vid-idx]").forEach(el => {
         el.onclick = async () => {
           const v = vids[Number(el.dataset.pinVidIdx)];
           if (!v) return;
-          r.videoUrl = v.url;
+          r.videoUrl = v.url; r._manualVideo = true;
           await saveRecipeToLibrary(r);
           renderRecipeModalContent();
-          showToast(isHe ? `📌 הסרטון מ-${v.platform} נשמר כסרטון הראשי!` : `📌 Saved ${v.platform} video as main!`);
+          hydrateVerifiedRecipeVideo(r, state.modalReqSeq);
+          showToast(`📌 הסרטון מ-${v.platform} נשמר כסרטון הראשי!`);
         };
       });
-    } finally {
-      btn.disabled = false;
-    }
+    } finally { btn.disabled = false; }
   };
 
   content.querySelectorAll("[data-find-step-vid]").forEach(b => {
@@ -2912,41 +3015,19 @@ function renderRecipeModalContent() {
       const q = b.dataset.stepQ || r.steps[idx]?.text || "";
       const slot = document.getElementById(`stepVidSlot-${idx}`);
       b.disabled = true;
-      slot.innerHTML = `<div class="muted-text" style="padding:6px;">⏳ ${isHe ? "מחפש סרטון הדרכה לשלב זה מכל הפלטפורמות..." : "Searching step tutorial across platforms..."}</div>`;
+      slot.innerHTML = `<div class="muted-text" style="padding:6px;">🔍 מאמת סרטון מדויק לשלב זה...</div>`;
       try {
-        const vids = await discoverMultiPlatformVideos(r.title, q);
+        const vids = await discoverMultiPlatformVideos(r.title, q, r.originalTitle || r.title);
         if (!vids.length) {
-          slot.innerHTML = `<div class="muted-text">${isHe ? "לא נמצא סרטון ישיר — נסה כפתורי YouTube / TikTok." : "No direct clip found — try YouTube / TikTok buttons."}</div>`;
+          slot.innerHTML = `<div class="video-unavailable-box">${NO_VIDEO_MSG}</div>`;
           return;
         }
-        slot.innerHTML = `
-          <div class="video-gallery-grid">
-            ${vids.slice(0, 3).map((v, vi) => `
-              <div class="video-result-card">
-                <div class="video-result-body">
-                  <span class="badge badge-gold" style="align-self:flex-start;">${esc(v.platform)}</span>
-                  <div class="video-result-title">${esc(v.title)}</div>
-                  <div class="btn-row" style="margin-top:auto;">
-                    <button type="button" class="btn btn-xs btn-primary" data-step-use-vid="${vi}" style="flex:1;">▶️ ${isHe ? "נגן ושמור לשלב" : "Play & Save"}</button>
-                  </div>
-                </div>
-              </div>
-            `).join("")}
-          </div>
-        `;
-        slot.querySelectorAll("[data-step-use-vid]").forEach(btnUse => {
-          btnUse.onclick = async () => {
-            const picked = vids[Number(btnUse.dataset.stepUseVid)];
-            if (!picked) return;
-            r.steps[idx].videoUrl = picked.url;
-            await saveRecipeToLibrary(r);
-            slot.innerHTML = renderUniversalPlayerHtml(picked.url, true);
-            showToast(isHe ? `🎥 סרטון מ-${picked.platform} צורף לשלב ${idx + 1}!` : `🎥 ${picked.platform} video attached to step ${idx + 1}!`);
-          };
-        });
-      } finally {
-        b.disabled = false;
-      }
+        r.steps[idx].videoUrl = vids[0].url;
+        await saveRecipeToLibrary(r);
+        slot.innerHTML = renderUniversalPlayerHtml(vids[0].url, true, vids[0]);
+        mountAdFreePlayers(slot);
+        showToast(`🎥 סרטון מאומת מ-${vids[0].platform} צורף לשלב ${idx + 1}!`);
+      } finally { b.disabled = false; }
     };
   });
 
@@ -3513,6 +3594,7 @@ function initFirebase() {
 
       if (!u) {
         renderAccountUI();
+        updateCmsAdminVisibility();
         if (!localStorage.getItem(KEYS.LOCAL_BYPASS)) document.getElementById("authGate").classList.remove("hidden");
         return;
       }
@@ -3542,6 +3624,8 @@ function initFirebase() {
 
       document.getElementById("authGate").classList.add("hidden");
       startCloudListeners(u.uid);
+      subscribeCmsFromCloud();
+      updateCmsAdminVisibility();
       renderAccountUI();
     });
   } catch (err) { console.error(err); }
@@ -3700,6 +3784,7 @@ function populateSettingsUI() {
   if (document.getElementById("settingCustomExclusions")) document.getElementById("settingCustomExclusions").value = state.settings.customExclusions || "";
   if (document.getElementById("settingNoFishDairy")) document.getElementById("settingNoFishDairy").checked = Boolean(state.settings.noFishDairy);
   if (document.getElementById("settingFilterSaved")) document.getElementById("settingFilterSaved").checked = state.settings.filterSaved !== false;
+  if (document.getElementById("settingAdFreeVideo")) document.getElementById("settingAdFreeVideo").checked = state.settings.adFreeVideo !== false;
   const activeAllergies = new Set(state.settings.allergies || []);
   document.querySelectorAll("#settingAllergiesGrid .allergy-chip").forEach(btn => {
     btn.classList.toggle("active", activeAllergies.has(btn.dataset.allergy));
@@ -3992,24 +4077,87 @@ function bindEvents() {
   });
 
   const pickSurprise = async () => {
+    if (state.isRandomLoading) return;
+    const isHe = state.settings.lang !== "en";
+
+    // שליפה מיידית מהתור המוכן מראש (כבר מסונן ומתורגם!)
+    while (state.randomQueue.length) {
+      const ready = state.randomQueue.shift();
+      if (ready && isRecipeAllowedByDietary(ready) && ready._translatedLang === state.settings.lang) {
+        openRecipeModal(ready);
+        prefetchRandomRecipes();
+        return;
+      }
+    }
+
+    state.isRandomLoading = true;
+    const reqSeq = ++state.modalReqSeq;
+    const overlay = document.getElementById("recipeModalOverlay");
+    const content = document.getElementById("recipeModalContent");
+    if (overlay.classList.contains("hidden")) {
+      overlay.classList.remove("hidden");
+      pushNavHistoryEntry("modal", "recipeModalOverlay");
+    }
+    const setDelayMsg = (title, reason) => {
+      if (reqSeq === state.modalReqSeq) content.innerHTML = renderStageLoaderHtml(title, reason);
+    };
+
     setBusy(true);
+    setDelayMsg(
+      isHe ? "🎲 שולף עבורך מתכון אקראי..." : "🎲 Picking a random recipe...",
+      hasActiveDietaryFilters()
+        ? (isHe ? "עיכוב קל: מסנן מתכונים אקראיים לפי הגדרות הכשרות והאלרגיות שלך" : "Brief delay: filtering random recipes by your dietary rules")
+        : (isHe ? "מאתר מתכון איכותי מהמאגר העולמי" : "Fetching a recipe from the global catalog")
+    );
+
     try {
-      const tries = hasActiveDietaryFilters() ? 6 : 1;
+      const tries = hasActiveDietaryFilters() ? 5 : 2;
       const batch = await Promise.all(Array.from({ length: tries }, () =>
-        fetch("https://www.themealdb.com/api/json/v1/1/random.php").then(r => r.json()).then(d => d?.meals?.[0]).catch(() => null)
+        fetchWithTimeout("https://www.themealdb.com/api/json/v1/1/random.php", {}, 5500).then(r => r.json()).then(d => d?.meals?.[0]).catch(() => null)
       ));
       const validOnline = batch.filter(Boolean).map(parseMealDbRecipe).find(isRecipeAllowedByDietary);
-      if (validOnline) { openRecipeModal(validOnline); return; }
-      const validStarters = STARTER_RECIPES.filter(isRecipeAllowedByDietary);
-      if (validStarters.length) openRecipeModal(validStarters[Math.floor(Math.random() * validStarters.length)]);
-      else showToast(state.settings.lang === "en" ? "No surprise recipe matched your strict filters — try AI Chef!" : "לא נמצאה הפתעה תואמת לסינון — נסה לבנות אחת ב'שף AI'!");
+      const validStarters = getActiveStarterRecipes().filter(isRecipeAllowedByDietary);
+      const picked = validOnline || (validStarters.length ? validStarters[Math.floor(Math.random() * validStarters.length)] : null);
+
+      if (!picked) {
+        closeModal("recipeModalOverlay");
+        showToast(isHe ? "לא נמצאה הפתעה תואמת לסינון — נסה לבנות אחת ב'שף AI'!" : "No surprise recipe matched your filters!");
+        return;
+      }
+      if (reqSeq !== state.modalReqSeq) return;
+
+      const full = await ensureFullRecipeLoaded(picked, {
+        onProgress: (msg) => setDelayMsg(msg, isHe ? "סיבת העיכוב: מתרגם את המתכון במדויק לעברית כדי שלא יוצג תוכן חלקי" : "Delay reason: translating recipe accurately before display")
+      });
+      if (reqSeq !== state.modalReqSeq) return;
+
+      state.currentRecipe = full;
+      state.scaleMode = "servings";
+      state.scaleServings = Number(full.servings) || 4;
+      state.scalePeople = state.scaleServings;
+      state.scaleAppetite = 1;
+      state.checkedIngs = new Set(); state.checkedPrep = new Set(); state.checkedSteps = new Set();
+      renderRecipeModalContent();
+      hydrateVerifiedRecipeVideo(full, reqSeq);
+      prefetchRandomRecipes();
     } catch {
-      const fallback = STARTER_RECIPES.find(isRecipeAllowedByDietary) || STARTER_RECIPES[0];
-      openRecipeModal(fallback);
-    } finally { setBusy(false); }
+      const fb = getActiveStarterRecipes().find(isRecipeAllowedByDietary) || STARTER_RECIPES[0];
+      openRecipeModal(fb);
+    } finally {
+      state.isRandomLoading = false;
+      setBusy(false);
+    }
   };
   document.getElementById("btnQuickRandom").onclick = pickSurprise;
   document.getElementById("btnDiscoverSurprise").onclick = pickSurprise;
+
+  document.getElementById("settingAdFreeVideo")?.addEventListener("change", (e) => {
+    state.settings.adFreeVideo = e.target.checked;
+    state.settings.updatedAt = new Date().toISOString();
+    saveLocal(KEYS.SETTINGS, state.settings);
+    saveUserProfileToCloud(true);
+    showToast(e.target.checked ? "🛡️ נגן נקי ללא פרסומות הופעל" : "🎬 עבר לנגן No-Cookie רגיל");
+  });
 
   // AI Chef
   document.getElementById("aiChefForm").onsubmit = handleAiChefSubmit;
@@ -4169,7 +4317,9 @@ function bindEvents() {
     applyLanguage();
     await saveUserProfileToCloud(true);
     state.deck = [];
+    state.randomQueue = [];
     refillSwipeDeck();
+    prefetchRandomRecipes();
     fetchGlobalRecipes({ category: state.activeDiscoverCat, area: document.getElementById("globalAreaSelect")?.value || "" });
     renderFavoritesGrid();
     if (state.currentRecipe && !document.getElementById("recipeModalOverlay").classList.contains("hidden")) {
@@ -4511,6 +4661,757 @@ function bindEvents() {
   document.getElementById("btnInstallPwa").onclick = async () => { if (deferredPwa) { deferredPwa.prompt(); await deferredPwa.userChoice; deferredPwa = null; } };
 }
 
+// =========================================================================
+// ⚡ Prefetch ברקע ל"מתכון אקראי" (המתכון מוכן ומתורגם עוד לפני הלחיצה)
+// =========================================================================
+async function prefetchRandomRecipes() {
+  if (state.isPrefetchingRandom || state.randomQueue.length >= 2) return;
+  state.isPrefetchingRandom = true;
+  try {
+    const tries = hasActiveDietaryFilters() ? 4 : 2;
+    const batch = await Promise.all(Array.from({ length: tries }, () =>
+      fetchWithTimeout("https://www.themealdb.com/api/json/v1/1/random.php", {}, 5000).then(r => r.json()).then(d => d?.meals?.[0]).catch(() => null)
+    ));
+    const seen = new Set(state.randomQueue.map(x => x.id));
+    for (const m of batch.filter(Boolean)) {
+      if (state.randomQueue.length >= 2) break;
+      const parsed = parseMealDbRecipe(m);
+      if (seen.has(parsed.id) || !isRecipeAllowedByDietary(parsed)) continue;
+      const ready = await ensureFullRecipeLoaded(parsed);
+      if (isRecipeAllowedByDietary(ready)) { state.randomQueue.push(ready); seen.add(ready.id); }
+    }
+  } catch {}
+  finally { state.isPrefetchingRandom = false; }
+}
+
+// =========================================================================
+// 🛠️ מערכת עריכה מלאה ללא קוד (Full CMS + Live Edit — ברמה של hadad-360 ומעבר)
+// =========================================================================
+function canEditCms() {
+  return Boolean(state.isAdmin || !state.user);
+}
+
+function setCmsSyncStatus(status, label) {
+  const dot = document.getElementById("cmsSyncDot");
+  const txt = document.getElementById("cmsSyncStatusLabel");
+  if (dot) dot.className = `cms-sync-dot ${status}`;
+  if (txt) txt.textContent = label;
+}
+
+function updateCmsAdminVisibility() {
+  const bar = document.getElementById("adminCmsBar");
+  if (!bar) return;
+  const allow = canEditCms();
+  bar.hidden = !allow;
+  if (!allow && state.liveEditMode) setLiveEditMode(false);
+  const lbl = document.getElementById("cmsAdminLabel");
+  if (lbl) lbl.textContent = state.isAdmin ? "👑 ניהול האתר (ענן)" : "🛠️ עריכת האתר (מקומי)";
+  setCmsSyncStatus("online", state.isAdmin ? "מסונכרן לענן ✓" : "שמירה מקומית ✓");
+}
+
+function subscribeCmsFromCloud() {
+  if (!state.db) return;
+  if (state.unsubCms) { state.unsubCms(); state.unsubCms = null; }
+  state.unsubCms = onSnapshot(doc(state.db, "siteConfig", "main"), (snap) => {
+    if (!snap.exists() || state.liveEditSession) return;
+    state.cms = mergeCmsConfig(snap.data());
+    saveLocal(KEYS.CMS, state.cms);
+    applyCmsToDom();
+    setCmsSyncStatus("online", "מסונכרן לענן ✓");
+  }, () => {});
+}
+
+async function saveCmsConfig(nextCms = state.cms, msg = "✅ שינויי העריכה נשמרו ופורסמו!") {
+  state.cms = mergeCmsConfig(nextCms);
+  saveLocal(KEYS.CMS, state.cms);
+  applyCmsToDom();
+  if (state.db && state.isAdmin) {
+    if (new Blob([JSON.stringify(state.cms)]).size > 950000) {
+      return showToast("⚠️ משקל הגדרות האתר חורג מ-1MB (הקטן תמונה ונסה שוב)");
+    }
+    setCmsSyncStatus("saving", "שומר לענן...");
+    try {
+      await setDoc(doc(state.db, "siteConfig", "main"), state.cms);
+      setCmsSyncStatus("online", "מסונכרן לענן ✓");
+    } catch (e) {
+      setCmsSyncStatus("error", "שגיאת שמירה");
+      return showToast(`❌ שמירת CMS לענן נכשלה: ${e.message}`);
+    }
+  }
+  if (msg) showToast(msg);
+}
+
+async function compressCmsImage(file, maxW = 900, maxLen = 280000) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const sc = Math.min(1, maxW / img.width);
+        const cv = document.createElement("canvas");
+        cv.width = Math.round(img.width * sc); cv.height = Math.round(img.height * sc);
+        cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
+        let q = 0.82, out = cv.toDataURL("image/jpeg", q);
+        while (out.length > maxLen && q > 0.35) { q -= 0.1; out = cv.toDataURL("image/jpeg", q); }
+        resolve(out);
+      };
+      img.onerror = reject; img.src = reader.result;
+    };
+    reader.onerror = reject; reader.readAsDataURL(file);
+  });
+}
+
+function applyCmsTheme(cms = state.cms) {
+  let st = document.getElementById("cmsDynamicThemeStyle");
+  if (!st) { st = document.createElement("style"); st.id = "cmsDynamicThemeStyle"; document.head.appendChild(st); }
+  const th = cms.theme || {};
+  const ly = cms.layout || {};
+  const safeCss = IS_SAFE_MODE ? "" : String(th.customCss || "").replace(/<\/style/gi, "");
+  st.textContent = `
+    *, *::before, *::after { box-sizing: border-box; }
+    html { font-size: ${Math.max(85, Math.min(120, Number(ly.fontScale) || 100))}%; }
+    :root {
+      --bg: ${th.bg || "#090d16"}; --bg-card: ${th.bgCard || "#111827"};
+      --primary: ${th.primary || "#6366f1"}; --accent: ${th.accent || "#f59e0b"};
+      --text: ${th.text || "#f8fafc"}; --success: ${th.success || "#10b981"};
+      --danger: ${th.danger || "#f43f5e"}; --radius: ${Math.max(8, Math.min(32, Number(ly.radius) || 20))}px;
+    }
+    .recipe-grid { grid-template-columns: repeat(auto-fill, minmax(${Math.max(190, Math.min(420, Number(ly.cardMinWidth) || 260))}px, 1fr)); }
+    .recipe-card, .panel-box { border-radius: var(--radius); }
+    .admin-cms-bar { background: linear-gradient(90deg, #0b1120, #1e1b4b); border-bottom: 1.5px solid var(--border-gold); padding: 7px 14px; position: sticky; top: 0; z-index: 68; }
+    .admin-cms-inner { max-width: 1180px; margin: 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+    .cms-sync-dot { width: 9px; height: 9px; border-radius: 50%; background: #34d399; box-shadow: 0 0 8px #34d399; display: inline-block; }
+    .cms-sync-dot.saving { background: #fbbf24; box-shadow: 0 0 8px #fbbf24; }
+    .cms-sync-dot.error { background: #fb7185; box-shadow: 0 0 8px #fb7185; }
+    .active-cms-btn { background: rgba(245, 158, 11, 0.28) !important; border-color: var(--accent) !important; color: #fde68a !important; }
+    ${safeCss}
+  `;
+}
+
+function registerInlineCmsTargets() {
+  let idx = 0;
+  document.querySelectorAll(".section-header h2, .section-header p, #swipeHints, .site-footer > span, #btnOpenLegal, .cat-tab, .pill").forEach(el => {
+    if (el.dataset.cmsText || el.closest("#cmsStudioModal, #liveEditDrawer, #adminCmsBar")) return;
+    if (el.querySelector("span[id^='cnt-']")) return;
+    const key = el.id ? `id:${el.id}` : `auto:${el.tagName}:${idx++}`;
+    el.dataset.cmsText = key;
+    el.dataset.cmsDefaultText = el.textContent.trim();
+  });
+}
+
+function applyCmsCustomCode(forceRun = false) {
+  const cc = state.cms?.customCode || {};
+  const on = cc.enabled !== false && !IS_SAFE_MODE;
+  let topHost = document.getElementById("cmsCustomHtmlTop");
+  if (!topHost) {
+    topHost = document.createElement("div"); topHost.id = "cmsCustomHtmlTop"; topHost.hidden = true;
+    document.querySelector("header.top-header")?.insertAdjacentElement("afterend", topHost);
+  }
+  const topHtml = on ? String(cc.htmlTop || "").trim() : "";
+  topHost.hidden = !topHtml;
+  if (state.lastCustomHtmlTop !== topHtml) { topHost.innerHTML = topHtml; state.lastCustomHtmlTop = topHtml; }
+
+  const botHost = document.getElementById("cmsCustomHtmlBottom");
+  if (botHost) {
+    const botHtml = on ? String(cc.htmlBottom || "").trim() : "";
+    botHost.hidden = !botHtml;
+    if (state.lastCustomHtmlBottom !== botHtml) { botHost.innerHTML = botHtml; state.lastCustomHtmlBottom = botHtml; }
+  }
+
+  window.TASTELAB_API = { state, applyCmsToDom, showToast, openCmsStudio, setLiveEditMode };
+  const jsCode = on ? String(cc.js || "").trim() : "";
+  if (jsCode && (forceRun || jsCode !== state.lastCustomJs)) {
+    state.lastCustomJs = jsCode;
+    try { new Function("api", jsCode)(window.TASTELAB_API); }
+    catch (err) { showToast(`⚠️ שגיאת JS מותאם: ${err.message}`); }
+  } else if (!jsCode) state.lastCustomJs = "";
+}
+
+function applyCmsToDom() {
+  const cms = state.cms || DEFAULT_CMS_CONFIG;
+  registerInlineCmsTargets();
+  applyCmsTheme(cms);
+
+  if (cms.pageTitle) document.title = cms.pageTitle;
+  document.querySelectorAll(".brand-cut-pill").forEach(el => { if (cms.brandName) el.textContent = cms.brandName; });
+  const logoSrc = cms.brandLogo || "./icon.png";
+  document.querySelectorAll(".header-logo, .auth-logo").forEach(im => { im.src = logoSrc; im.style.display = ""; });
+  document.querySelector('link[rel="icon"]')?.setAttribute("href", logoSrc);
+
+  const ann = document.getElementById("siteAnnouncementBar");
+  if (ann) {
+    const showAnn = Boolean(cms.announcement?.enabled && String(cms.announcement?.text || "").trim());
+    ann.hidden = !showAnn;
+    ann.className = `site-announcement-bar tone-${cms.announcement?.tone || "gold"}`;
+    const aTxt = document.getElementById("siteAnnouncementText");
+    if (aTxt) aTxt.textContent = cms.announcement?.text || "";
+  }
+
+  let visibleTabs = 0;
+  document.querySelectorAll(".bottom-nav .nav-item").forEach(btn => {
+    const cfg = cms.navTabs?.[btn.dataset.view];
+    if (!cfg) return;
+    btn.hidden = cfg.visible === false;
+    if (cfg.visible !== false) visibleTabs++;
+    const ic = btn.querySelector(".nav-icon"), tx = btn.querySelector(".nav-text");
+    if (ic && cfg.icon) ic.textContent = cfg.icon;
+    if (tx && cfg.label) tx.textContent = cfg.label;
+  });
+  const navBar = document.querySelector(".bottom-nav");
+  if (navBar && visibleTabs > 0) navBar.style.gridTemplateColumns = `repeat(${visibleTabs}, 1fr)`;
+
+  const v = cms.visibility || {};
+  document.getElementById("btnQuickRandom")?.classList.toggle("hidden", v.showRandomBtn === false);
+  document.getElementById("btnQuickShopping")?.classList.toggle("hidden", v.showShoppingBtn === false);
+  document.getElementById("swipeHints")?.classList.toggle("hidden", v.showSwipeHints === false);
+  document.querySelector(".site-footer")?.classList.toggle("hidden", v.showFooter === false);
+  document.querySelectorAll(".recipe-en-sub, .swipe-en-sub, .modal-en-sub").forEach(el => el.classList.toggle("hidden", v.showEnglishSub === false));
+
+  if (cms.legal?.footerText) {
+    const fs = document.querySelector(".site-footer > span");
+    if (fs) fs.textContent = cms.legal.footerText.replace("{year}", new Date().getFullYear());
+  }
+  if (cms.legal?.legalLinkText) { const b = document.getElementById("btnOpenLegal"); if (b) b.textContent = cms.legal.legalLinkText; }
+
+  const ov = cms.textOverrides || {};
+  document.querySelectorAll("[data-cms-text]").forEach(el => {
+    const val = ov[el.dataset.cmsText];
+    el.textContent = (val !== undefined && val !== "") ? val : (el.dataset.cmsDefaultText || el.textContent);
+  });
+
+  applyCmsCustomCode(false);
+  if (state.liveEditMode) mountLiveEditPencils();
+}
+
+function setLiveEditMode(on) {
+  const next = Boolean(on && canEditCms());
+  if (next && !state.liveEditMode) {
+    state.liveSessionSnapshot = JSON.parse(JSON.stringify(state.cms));
+    state.liveSessionDirty = false;
+    state.clickTextEditEnabled = true;
+  } else if (!next) {
+    state.liveSessionSnapshot = null; state.liveSessionDirty = false;
+    closeCmsContextMenu(); closeLiveEditDrawer(true);
+  }
+  state.liveEditMode = next;
+  document.body.classList.toggle("live-edit-mode", next);
+  document.body.classList.toggle("cms-text-edit-mode", next && state.clickTextEditEnabled);
+  const dock = document.getElementById("floatingEditDock");
+  if (dock) dock.hidden = !next;
+  const btn = document.getElementById("btnToggleLiveEdit");
+  if (btn) btn.textContent = next ? "✅ שמור וצא מעריכה" : "🪄 מצב עריכה חי בדף";
+
+  if (next) {
+    mountLiveEditPencils();
+    showToast("✏️ מצב עריכה חי פעיל — לחץ על עיפרון, טקסט או לחיצה ארוכה/קליק ימני על כל אלמנט!");
+  } else {
+    document.querySelectorAll(".live-edit-pencil").forEach(p => p.remove());
+    document.querySelectorAll("[data-live-editable]").forEach(e => e.removeAttribute("data-live-editable"));
+  }
+}
+
+function attachLivePencil(el, label, onClick) {
+  if (!el) return;
+  el.setAttribute("data-live-editable", "1");
+  el.querySelector(":scope > .live-edit-pencil")?.remove();
+  const pen = document.createElement("span");
+  pen.className = "live-edit-pencil"; pen.title = `ערוך: ${label}`; pen.textContent = "✏️";
+  pen.onclick = (e) => { e.preventDefault(); e.stopPropagation(); onClick(el); };
+  el.appendChild(pen);
+}
+
+function mountLiveEditPencils() {
+  if (!state.liveEditMode) return;
+  attachLivePencil(document.getElementById("btnHeaderHome"), "לוגו ושם האתר", (el) => openLiveEditDrawer({
+    el, title: "עריכת זהות ולוגו האתר",
+    fields: [
+      { label: "שם המותג", get: () => state.cms.brandName, set: v => state.cms.brandName = v },
+      { label: "כותרת דף הדפדפן", get: () => state.cms.pageTitle, set: v => state.cms.pageTitle = v },
+      { label: "לוגו האתר", type: "image", get: () => state.cms.brandLogo, set: v => state.cms.brandLogo = v }
+    ]
+  }));
+  document.querySelectorAll(".bottom-nav .nav-item").forEach(btn => {
+    const k = btn.dataset.view;
+    if (!state.cms.navTabs?.[k]) return;
+    attachLivePencil(btn, `לשונית ${state.cms.navTabs[k].label}`, (el) => openLiveEditDrawer({
+      el, title: `עריכת לשונית תפריט (${k})`,
+      fields: [
+        { label: "אייקון", get: () => state.cms.navTabs[k].icon, set: v => state.cms.navTabs[k].icon = v },
+        { label: "שם הלשונית", get: () => state.cms.navTabs[k].label, set: v => state.cms.navTabs[k].label = v },
+        { label: "הצג לשונית", type: "checkbox", get: () => state.cms.navTabs[k].visible !== false, set: v => state.cms.navTabs[k].visible = v }
+      ]
+    }));
+  });
+  document.querySelectorAll(".recipe-card").forEach(card => {
+    const rid = card.querySelector("[data-open-rec]")?.dataset?.openRec;
+    if (!rid) return;
+    attachLivePencil(card, "עריכת מתכון, תמונה וסרטון", () => {
+      const rec = state.savedRecipes[rid] || state.discoverList.find(x => x.id === rid) || getActiveStarterRecipes().find(x => x.id === rid);
+      if (rec) openQuickRecipeLiveEditor(card, rec);
+    });
+  });
+}
+
+function openQuickRecipeLiveEditor(el, rec) {
+  openLiveEditDrawer({
+    el, title: `עריכת מתכון: ${rec.title}`,
+    fields: [
+      { label: "שם המתכון", get: () => rec.title, set: v => rec.title = v },
+      { label: "תיאור קצר", type: "textarea", get: () => rec.description || "", set: v => rec.description = v },
+      { label: "תמונת המתכון", type: "image", get: () => rec.image || "", set: v => rec.image = v },
+      { label: "קישור סרטון (YouTube / Vimeo / Dailymotion / MP4)", dir: "ltr", get: () => rec.videoUrl || "", set: v => { rec.videoUrl = v.trim(); rec._manualVideo = Boolean(v.trim()); } }
+    ],
+    onSave: async () => {
+      const starters = getActiveStarterRecipes();
+      const sIdx = starters.findIndex(x => x.id === rec.id);
+      if (sIdx >= 0) {
+        const nextStarters = JSON.parse(JSON.stringify(starters));
+        nextStarters[sIdx] = { ...nextStarters[sIdx], ...rec };
+        state.cms.starterRecipes = nextStarters;
+        await saveCmsConfig(state.cms, "✅ המתכון עודכן ופורסם!");
+      }
+      await saveRecipeToLibrary(rec);
+      renderDiscoverGrid(); renderFavoritesGrid();
+    }
+  });
+}
+
+function openLiveEditDrawer(spec) {
+  if (state.liveEditSession) closeLiveEditDrawer(true);
+  state.liveEditSession = { spec, snapCms: JSON.parse(JSON.stringify(state.cms)) };
+  spec.el?.classList.add("live-editing-active");
+  document.getElementById("liveEditTitle").textContent = `✏️ ${spec.title}`;
+  const body = document.getElementById("liveEditFields");
+  body.innerHTML = "";
+
+  spec.fields.forEach(f => {
+    const wrap = document.createElement("div");
+    if (f.type === "checkbox") {
+      wrap.innerHTML = `<label class="check-item" style="cursor:pointer;"><input type="checkbox" ${f.get() ? "checked" : ""} /><span class="item-txt">${esc(f.label)}</span></label>`;
+      wrap.querySelector("input").onchange = (e) => { f.set(e.target.checked); applyCmsToDom(); };
+    } else if (f.type === "image") {
+      wrap.innerHTML = `<label class="muted-text">${esc(f.label)}</label><div class="btn-row"><input class="input-glass" dir="ltr" style="flex:1;" value="${esc(f.get() || "")}" /><label class="btn btn-xs btn-primary" style="cursor:pointer;">📷 העלה<input type="file" accept="image/*" hidden /></label></div>`;
+      const txt = wrap.querySelector('input:not([type="file"])');
+      txt.oninput = () => { f.set(txt.value); applyCmsToDom(); };
+      wrap.querySelector('input[type="file"]').onchange = async (e) => {
+        const file = e.target.files?.[0]; if (!file) return;
+        const dataUrl = await compressCmsImage(file, 900, 220000);
+        f.set(dataUrl); txt.value = dataUrl; applyCmsToDom();
+      };
+    } else {
+      wrap.innerHTML = `<label class="muted-text">${esc(f.label)}</label>${f.type === "textarea" ? `<textarea rows="3" class="input-glass"></textarea>` : `<input class="input-glass" />`}`;
+      const inp = wrap.querySelector("input, textarea");
+      if (f.dir) inp.dir = f.dir;
+      inp.value = f.get() ?? "";
+      inp.oninput = () => { f.set(inp.value); applyCmsToDom(); };
+    }
+    body.appendChild(wrap);
+  });
+
+  document.getElementById("btnLiveEditSave").onclick = async () => {
+    if (spec.onSave) await spec.onSave();
+    else await saveCmsConfig(state.cms);
+    state.liveSessionDirty = true;
+    state.liveEditSession = null;
+    closeLiveEditDrawer(false);
+  };
+  document.getElementById("liveEditDrawer").hidden = false;
+}
+
+function closeLiveEditDrawer(revert = false) {
+  if (revert && state.liveEditSession) {
+    state.cms = mergeCmsConfig(state.liveEditSession.snapCms);
+    applyCmsToDom();
+  }
+  state.liveEditSession = null;
+  document.querySelectorAll(".live-editing-active").forEach(e => e.classList.remove("live-editing-active"));
+  const d = document.getElementById("liveEditDrawer");
+  if (d) d.hidden = true;
+}
+
+function openDirectTextEditor(el) {
+  const key = el?.dataset?.cmsText;
+  if (!key) return;
+  openLiveEditDrawer({
+    el, title: "עריכת טקסט ישירה",
+    fields: [{
+      label: "טקסט חדש (השאר ריק לאיפוס)", type: "textarea",
+      get: () => state.cms.textOverrides?.[key] ?? el.textContent.trim(),
+      set: (v) => { if (v.trim()) state.cms.textOverrides[key] = v.trim(); else delete state.cms.textOverrides[key]; }
+    }]
+  });
+}
+
+let activeInspectedCmsEl = null;
+function closeCmsContextMenu() {
+  const b = document.getElementById("cmsCtxBackdrop");
+  if (b) b.hidden = true;
+  if (activeInspectedCmsEl) { activeInspectedCmsEl.classList.remove("cms-inspected-target"); activeInspectedCmsEl = null; }
+}
+
+function openCmsContextMenu(target, x, y) {
+  if (!target || target.closest("#cmsStudioModal, #liveEditDrawer, #cmsCtxBackdrop, #floatingEditDock, #adminCmsBar")) return;
+  closeCmsContextMenu();
+  const card = target.closest(".recipe-card");
+  const txt = target.closest("[data-cms-text]");
+  const actions = [];
+
+  if (txt) actions.push({ icon: "✏️", label: `ערוך טקסט: "${txt.textContent.trim().slice(0, 28)}"`, primary: true, run: () => openDirectTextEditor(txt) });
+  if (card) {
+    const rid = card.querySelector("[data-open-rec]")?.dataset?.openRec;
+    const rec = state.savedRecipes[rid] || state.discoverList.find(x => x.id === rid);
+    if (rec) {
+      actions.push({ icon: "🍽️", label: "ערוך מתכון, תמונה וסרטון", primary: !txt, run: () => openQuickRecipeLiveEditor(card, rec) });
+      actions.push({ icon: "📝", label: "פתח בעורך המתכונים המלא", run: () => { setLiveEditMode(false); switchView("upload"); populateEditorForm(rec); } });
+    }
+  }
+  actions.push(
+    { sep: true },
+    { icon: "🎨", label: "צבעים, פריסה ו-CSS חי", run: () => openCmsStudio("design") },
+    { icon: "🧭", label: "תפריטים והצגה/הסתרה", run: () => openCmsStudio("layout") },
+    { icon: "🎛️", label: "פתח סטודיו עריכת הכל", run: () => openCmsStudio("identity") }
+  );
+
+  const el = txt || card || target;
+  activeInspectedCmsEl = el; el.classList.add("cms-inspected-target");
+  document.getElementById("cmsCtxTitle").textContent = card ? "🍽️ כרטיס מתכון" : (txt ? "✏️ אלמנט טקסט" : "🛠️ עריכת אלמנט");
+  document.getElementById("cmsCtxSub").textContent = (txt?.textContent || card?.querySelector(".recipe-title")?.textContent || "שליטה מלאה ללא קוד").trim().slice(0, 48);
+  const host = document.getElementById("cmsCtxActions");
+  host.innerHTML = "";
+  actions.forEach(a => {
+    if (a.sep) { host.insertAdjacentHTML("beforeend", `<div class="cms-ctx-sep"></div>`); return; }
+    const b = document.createElement("button");
+    b.type = "button"; b.className = `cms-ctx-btn ${a.primary ? "is-primary" : ""}`;
+    b.innerHTML = `<span>${a.icon}</span><span>${esc(a.label)}</span>`;
+    b.onclick = () => { closeCmsContextMenu(); a.run(); };
+    host.appendChild(b);
+  });
+
+  const backdrop = document.getElementById("cmsCtxBackdrop");
+  const menu = document.getElementById("cmsCtxMenu");
+  backdrop.hidden = false;
+  if (window.innerWidth > 640) {
+    menu.style.left = `${Math.max(12, Math.min(window.innerWidth - 332, x))}px`;
+    menu.style.top = `${Math.max(12, Math.min(window.innerHeight - 280, y))}px`;
+  }
+}
+
+function openCmsStudio(tab = "identity") {
+  if (!canEditCms()) return;
+  state.cmsDraft = JSON.parse(JSON.stringify(state.cms));
+  state.cmsStudioTab = tab;
+  state.cmsStudioDirty = false;
+  document.getElementById("cmsStudioModal").classList.remove("hidden");
+  renderCmsStudioTab(tab);
+}
+
+function renderCmsStudioTab(tab) {
+  state.cmsStudioTab = tab;
+  document.querySelectorAll("#cmsStudioTabsBar [data-cms-tab]").forEach(b => b.classList.toggle("active", b.dataset.cmsTab === tab));
+  const body = document.getElementById("cmsStudioBody");
+  const d = state.cmsDraft;
+  const markDirty = () => {
+    state.cmsStudioDirty = true;
+    const st = document.getElementById("cmsStudioStatus");
+    if (st) { st.textContent = "🟡 יש שינויים שטרם נשמרו"; st.style.color = "#fbbf24"; }
+  };
+
+  if (tab === "identity") {
+    body.innerHTML = `
+      <div class="sub-card">
+        <h4>🏷️ זהות, לוגו והודעה עליונה</h4>
+        <div class="form-row">
+          <div><label class="muted-text">שם האתר</label><input id="cmsBrandName" class="input-glass" value="${esc(d.brandName)}" /></div>
+          <div><label class="muted-text">כותרת בלשונית הדפדפן</label><input id="cmsPageTitle" class="input-glass" value="${esc(d.pageTitle)}" /></div>
+        </div>
+        <div class="btn-row">
+          <img id="cmsLogoPrev" src="${esc(d.brandLogo)}" style="width:46px;height:46px;border-radius:10px;object-fit:cover;border:1px solid var(--border-gold);" />
+          <input id="cmsBrandLogo" dir="ltr" class="input-glass" style="flex:1;" value="${esc(d.brandLogo)}" />
+          <button type="button" id="cmsPickLogoBtn" class="btn btn-xs btn-primary">📷 העלה לוגו</button>
+        </div>
+        <div>
+          <label class="muted-text">🛡️ מצב נגן סרטונים וחסימת פרסומות</label>
+          <select id="cmsVidAdMode" class="input-glass">
+            <option value="adfree" ${d.videoAdBlockMode !== "nocookie" ? "selected" : ""}>🛡️ מקסימלי: זרם ישיר ללא פרסומות + גיבוי No-Cookie</option>
+            <option value="nocookie" ${d.videoAdBlockMode === "nocookie" ? "selected" : ""}>🎬 נגן YouTube No-Cookie מאובטח בלבד</option>
+          </select>
+        </div>
+      </div>
+      <div class="sub-card" style="margin-top:12px;">
+        <h4>📢 פס הודעה עליון</h4>
+        <label class="check-item"><input type="checkbox" id="cmsAnnOn" ${d.announcement?.enabled ? "checked" : ""} /><span class="item-txt">הצג פס הודעה בראש האתר</span></label>
+        <div class="form-row">
+          <input id="cmsAnnTxt" class="input-glass" placeholder="טקסט ההודעה..." value="${esc(d.announcement?.text || "")}" />
+          <select id="cmsAnnTone" class="input-glass">
+            <option value="gold" ${d.announcement?.tone === "gold" ? "selected" : ""}>✨ זהב</option>
+            <option value="success" ${d.announcement?.tone === "success" ? "selected" : ""}>✅ ירוק</option>
+            <option value="danger" ${d.announcement?.tone === "danger" ? "selected" : ""}>⚠️ אדום</option>
+          </select>
+        </div>
+      </div>
+      <div class="sub-card" style="margin-top:12px;">
+        <h4>⚖️ פוטר וזכויות יוצרים</h4>
+        <input id="cmsFooterTxt" class="input-glass" value="${esc(d.legal?.footerText || "")}" />
+        <input id="cmsLegalLink" class="input-glass" value="${esc(d.legal?.legalLinkText || "")}" />
+      </div>`;
+    const sync = () => {
+      d.brandName = document.getElementById("cmsBrandName").value;
+      d.pageTitle = document.getElementById("cmsPageTitle").value;
+      d.brandLogo = document.getElementById("cmsBrandLogo").value || "./icon.png";
+      document.getElementById("cmsLogoPrev").src = d.brandLogo;
+      d.videoAdBlockMode = document.getElementById("cmsVidAdMode").value;
+      d.announcement = { enabled: document.getElementById("cmsAnnOn").checked, text: document.getElementById("cmsAnnTxt").value, tone: document.getElementById("cmsAnnTone").value };
+      d.legal.footerText = document.getElementById("cmsFooterTxt").value;
+      d.legal.legalLinkText = document.getElementById("cmsLegalLink").value;
+      markDirty();
+    };
+    body.querySelectorAll("input, select").forEach(el => { el.oninput = sync; el.onchange = sync; });
+    document.getElementById("cmsPickLogoBtn").onclick = () => document.getElementById("cmsLogoUploadInput").click();
+  }
+
+  else if (tab === "recipes") {
+    const list = Array.isArray(d.starterRecipes) && d.starterRecipes.length ? d.starterRecipes : JSON.parse(JSON.stringify(STARTER_RECIPES));
+    d.starterRecipes = list;
+    body.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:8px;">
+        <span class="muted-text">ערוך ישירות מתכוני בסיס, תמונות וקישורי סרטונים (ללא קוד):</span>
+        <button type="button" id="cmsAddStarterRec" class="btn btn-xs btn-accent">➕ הוסף מתכון חדש</button>
+      </div>
+      ${list.map((r, i) => `
+        <div class="sub-card" style="margin-bottom:10px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+            <strong>#${i + 1} ${esc(r.title)}</strong>
+            <div class="btn-row">
+              <button type="button" class="btn btn-xs btn-glass" data-cms-edit-full="${i}">📝 ערוך מלא</button>
+              <button type="button" class="btn btn-xs btn-danger" data-cms-del-rec="${i}">🗑️</button>
+            </div>
+          </div>
+          <div class="form-row">
+            <input class="input-glass" data-cr-i="${i}" data-cr-f="title" value="${esc(r.title)}" placeholder="שם המתכון" />
+            <input class="input-glass" dir="ltr" data-cr-i="${i}" data-cr-f="videoUrl" value="${esc(r.videoUrl || "")}" placeholder="קישור סרטון מאומת..." />
+          </div>
+          <div class="btn-row">
+            <input class="input-glass" dir="ltr" style="flex:1;" data-cr-i="${i}" data-cr-f="image" value="${esc(r.image || "")}" placeholder="קישור תמונה..." />
+            <button type="button" class="btn btn-xs btn-primary" data-cms-up-img="${i}">📷 העלה תמונה</button>
+          </div>
+        </div>`).join("")}`;
+    body.querySelectorAll("[data-cr-i]").forEach(inp => {
+      inp.oninput = () => {
+        const idx = Number(inp.dataset.crI), f = inp.dataset.crF;
+        d.starterRecipes[idx][f] = inp.value;
+        if (f === "videoUrl") d.starterRecipes[idx]._manualVideo = Boolean(inp.value.trim());
+        markDirty();
+      };
+    });
+    body.querySelectorAll("[data-cms-del-rec]").forEach(b => b.onclick = () => { d.starterRecipes.splice(Number(b.dataset.cmsDelRec), 1); markDirty(); renderCmsStudioTab("recipes"); });
+    body.querySelectorAll("[data-cms-edit-full]").forEach(b => b.onclick = () => {
+      const rec = d.starterRecipes[Number(b.dataset.cmsEditFull)];
+      document.getElementById("cmsStudioModal").classList.add("hidden");
+      switchView("upload"); populateEditorForm(rec);
+    });
+    body.querySelectorAll("[data-cms-up-img]").forEach(b => b.onclick = () => {
+      const inp = document.getElementById("cmsRecipeImgUploadInput");
+      inp.dataset.targetIdx = b.dataset.cmsUpImg;
+      inp.click();
+    });
+    document.getElementById("cmsAddStarterRec").onclick = () => {
+      d.starterRecipes.unshift({ id: `starter_${Date.now()}`, source: "starter", category: "Beef", area: "Israeli", title: "מתכון חדש", originalTitle: "New Recipe", description: "", image: "./icon.png", servings: 4, prepTime: 15, cookTime: 25, calories: 400, videoUrl: "", prepAhead: [], ingredients: [], steps: [], tips: "" });
+      markDirty(); renderCmsStudioTab("recipes");
+    };
+  }
+
+  else if (tab === "layout") {
+    const v = d.visibility || {}, ly = d.layout || {};
+    body.innerHTML = `
+      <div class="sub-card">
+        <h4>🧭 תפריט ניווט תחתון</h4>
+        ${Object.keys(d.navTabs).map(k => `
+          <div class="btn-row">
+            <label class="check-item" style="padding:5px 8px;"><input type="checkbox" data-nt-vis="${k}" ${d.navTabs[k].visible !== false ? "checked" : ""} /> הצג</label>
+            <input class="input-glass" style="width:62px;text-align:center;" data-nt-ic="${k}" value="${esc(d.navTabs[k].icon)}" />
+            <input class="input-glass" style="flex:1;" data-nt-lb="${k}" value="${esc(d.navTabs[k].label)}" />
+          </div>`).join("")}
+      </div>
+      <div class="sub-card" style="margin-top:12px;">
+        <h4>👁️ הצגה/הסתרה ופריסה</h4>
+        <label class="check-item"><input type="checkbox" data-vis="showRandomBtn" ${v.showRandomBtn !== false ? "checked" : ""} /> 🎲 כפתור "מתכון אקראי" בכותרת</label>
+        <label class="check-item"><input type="checkbox" data-vis="showShoppingBtn" ${v.showShoppingBtn !== false ? "checked" : ""} /> 🛒 כפתור רשימת קניות</label>
+        <label class="check-item"><input type="checkbox" data-vis="showSwipeHints" ${v.showSwipeHints !== false ? "checked" : ""} /> 💡 רמזי החלקה</label>
+        <label class="check-item"><input type="checkbox" data-vis="showEnglishSub" ${v.showEnglishSub !== false ? "checked" : ""} /> 🔤 שם באנגלית מתחת לשם בעברית</label>
+        <label class="check-item"><input type="checkbox" data-vis="showFooter" ${v.showFooter !== false ? "checked" : ""} /> 📄 שורת זכויות יוצרים</label>
+        <div class="form-row" style="margin-top:8px;">
+          <div><label class="muted-text">רוחב מינ׳ לכרטיס: <b id="vCardW">${ly.cardMinWidth || 260}px</b></label><input type="range" id="cmsCardW" min="200" max="380" value="${ly.cardMinWidth || 260}" style="width:100%;" /></div>
+          <div><label class="muted-text">עיגול פינות: <b id="vRad">${ly.radius || 20}px</b></label><input type="range" id="cmsRad" min="8" max="32" value="${ly.radius || 20}" style="width:100%;" /></div>
+          <div><label class="muted-text">גודל גופן: <b id="vFnt">${ly.fontScale || 100}%</b></label><input type="range" id="cmsFnt" min="85" max="120" value="${ly.fontScale || 100}" style="width:100%;" /></div>
+        </div>
+        <button type="button" id="cmsClearTextOv" class="btn btn-xs btn-danger" style="align-self:flex-start;">↩️ אפס טקסטים שנערכו בלחיצה (${Object.keys(d.textOverrides || {}).length})</button>
+      </div>`;
+    const sync = () => {
+      Object.keys(d.navTabs).forEach(k => {
+        d.navTabs[k] = {
+          visible: body.querySelector(`[data-nt-vis="${k}"]`).checked,
+          icon: body.querySelector(`[data-nt-ic="${k}"]`).value,
+          label: body.querySelector(`[data-nt-lb="${k}"]`).value
+        };
+      });
+      body.querySelectorAll("[data-vis]").forEach(cb => d.visibility[cb.dataset.vis] = cb.checked);
+      d.layout = { cardMinWidth: Number(document.getElementById("cmsCardW").value), radius: Number(document.getElementById("cmsRad").value), fontScale: Number(document.getElementById("cmsFnt").value) };
+      document.getElementById("vCardW").textContent = `${d.layout.cardMinWidth}px`;
+      document.getElementById("vRad").textContent = `${d.layout.radius}px`;
+      document.getElementById("vFnt").textContent = `${d.layout.fontScale}%`;
+      applyCmsTheme(d); markDirty();
+    };
+    body.querySelectorAll("input").forEach(el => { el.oninput = sync; el.onchange = sync; });
+    document.getElementById("cmsClearTextOv").onclick = () => { d.textOverrides = {}; markDirty(); renderCmsStudioTab("layout"); };
+  }
+
+  else if (tab === "design") {
+    const th = d.theme || {};
+    const cols = [["bg","רקע ראשי"],["bgCard","רקע כרטיסים"],["primary","צבע ראשי"],["accent","צבע הדגשה (זהב)"],["text","צבע טקסט"],["success","צבע הצלחה"],["danger","צבע מחיקה/התראה"]];
+    body.innerHTML = `
+      <div class="sub-card">
+        <div style="display:flex;justify-content:space-between;align-items:center;"><h4>🎨 צבעי האתר ו-CSS חי</h4><button type="button" id="cmsResetTheme" class="btn btn-xs btn-danger">↩️ אפס עיצוב</button></div>
+        <div class="cms-color-grid">
+          ${cols.map(([k, lbl]) => `<label class="cms-color-box"><span>${lbl}</span><input type="color" data-th="${k}" value="${esc(th[k] || "#6366f1")}" /></label>`).join("")}
+        </div>
+        <label class="muted-text">CSS מותאם אישית (חל מיידית על כל האתר)</label>
+        <textarea id="cmsCustomCss" class="input-glass cms-code-area">${esc(th.customCss || "")}</textarea>
+      </div>`;
+    const sync = () => {
+      body.querySelectorAll("[data-th]").forEach(c => d.theme[c.dataset.th] = c.value);
+      d.theme.customCss = document.getElementById("cmsCustomCss").value;
+      applyCmsTheme(d); markDirty();
+    };
+    body.querySelectorAll("input, textarea").forEach(el => el.oninput = sync);
+    document.getElementById("cmsResetTheme").onclick = () => { d.theme = JSON.parse(JSON.stringify(DEFAULT_CMS_CONFIG.theme)); applyCmsTheme(d); markDirty(); renderCmsStudioTab("design"); };
+  }
+
+  else if (tab === "firebase") {
+    const cc = d.customCode || { enabled: true, htmlTop: "", htmlBottom: "", js: "" };
+    body.innerHTML = `
+      <div class="sub-card">
+        <h4>⚡ קוד חי בענן (HTML / JS — חירום: הוסף <code>?safemode=1</code> לכתובת)</h4>
+        <label class="check-item"><input type="checkbox" id="cmsCcOn" ${cc.enabled !== false ? "checked" : ""} /> הפעל קוד HTML / JS מותאם</label>
+        <label class="muted-text">HTML בראש הדף</label><textarea id="cmsCcTop" class="input-glass cms-code-area" style="min-height:70px;">${esc(cc.htmlTop || "")}</textarea>
+        <label class="muted-text">HTML בתחתית הדף</label><textarea id="cmsCcBot" class="input-glass cms-code-area" style="min-height:70px;">${esc(cc.htmlBottom || "")}</textarea>
+        <label class="muted-text">JavaScript חי (מקבל <code>api</code>)</label><textarea id="cmsCcJs" class="input-glass cms-code-area" style="min-height:95px;">${esc(cc.js || "")}</textarea>
+      </div>`;
+    const sync = () => {
+      d.customCode = { enabled: document.getElementById("cmsCcOn").checked, htmlTop: document.getElementById("cmsCcTop").value, htmlBottom: document.getElementById("cmsCcBot").value, js: document.getElementById("cmsCcJs").value };
+      markDirty();
+    };
+    body.querySelectorAll("input, textarea").forEach(el => { el.oninput = sync; el.onchange = sync; });
+  }
+
+  else if (tab === "json") {
+    body.innerHTML = `
+      <div class="sub-card">
+        <h4>🧬 עורך JSON מלא (שליטה ב-100% בכל הגדרות האתר)</h4>
+        <textarea id="cmsRawJson" class="input-glass cms-code-area" style="min-height:280px;">${esc(JSON.stringify(d, null, 2))}</textarea>
+        <div class="btn-row">
+          <button type="button" id="cmsApplyJson" class="btn btn-xs btn-accent">✅ החל JSON לטיוטה</button>
+          <button type="button" id="cmsFmtJson" class="btn btn-xs btn-glass">✨ סדר פורמט</button>
+          ${state.lastJsonRollback ? `<button type="button" id="cmsRollJson" class="btn btn-xs btn-danger">↩️ שחזר קודם</button>` : ""}
+        </div>
+      </div>`;
+    document.getElementById("cmsFmtJson").onclick = () => { try { document.getElementById("cmsRawJson").value = JSON.stringify(JSON.parse(document.getElementById("cmsRawJson").value), null, 2); } catch (e) { showToast(`❌ ${e.message}`); } };
+    document.getElementById("cmsApplyJson").onclick = () => {
+      try {
+        state.lastJsonRollback = JSON.parse(JSON.stringify(state.cmsDraft));
+        state.cmsDraft = mergeCmsConfig(JSON.parse(document.getElementById("cmsRawJson").value));
+        applyCmsTheme(state.cmsDraft); markDirty(); showToast("✅ JSON הוחל לטיוטה — לחץ שמור ופרסם");
+      } catch (e) { showToast(`❌ ${e.message}`); }
+    };
+    document.getElementById("cmsRollJson")?.addEventListener("click", () => { state.cmsDraft = state.lastJsonRollback; state.lastJsonRollback = null; renderCmsStudioTab("json"); });
+  }
+}
+
+function initFullCmsEngine() {
+  updateCmsAdminVisibility();
+  applyCmsToDom();
+
+  document.getElementById("btnToggleLiveEdit")?.addEventListener("click", async () => {
+    if (state.liveEditMode) { await saveCmsConfig(state.cms, "✅ שינויי העריכה החיה נשמרו!"); setLiveEditMode(false); }
+    else setLiveEditMode(true);
+  });
+  document.getElementById("btnOpenCmsStudio")?.addEventListener("click", () => openCmsStudio("identity"));
+  document.getElementById("dockStudioBtn")?.addEventListener("click", () => openCmsStudio("identity"));
+  document.getElementById("dockSaveExitBtn")?.addEventListener("click", async () => {
+    if (!document.getElementById("liveEditDrawer").hidden) await document.getElementById("btnLiveEditSave").onclick?.();
+    await saveCmsConfig(state.cms, "✅ כל השינויים נשמרו ויצאת ממצב עריכה!");
+    setLiveEditMode(false);
+  });
+  document.getElementById("dockDiscardBtn")?.addEventListener("click", () => {
+    if (state.liveSessionSnapshot) { state.cms = mergeCmsConfig(state.liveSessionSnapshot); saveLocal(KEYS.CMS, state.cms); applyCmsToDom(); }
+    setLiveEditMode(false); showToast("↩️ יצאת ללא שמירה");
+  });
+  document.getElementById("dockClickTextBtn")?.addEventListener("click", (e) => {
+    state.clickTextEditEnabled = !state.clickTextEditEnabled;
+    document.body.classList.toggle("cms-text-edit-mode", state.liveEditMode && state.clickTextEditEnabled);
+    e.currentTarget.classList.toggle("active-cms-btn", state.clickTextEditEnabled);
+  });
+  document.getElementById("btnLiveEditCancel")?.addEventListener("click", () => closeLiveEditDrawer(true));
+  document.getElementById("btnLiveEditCancelX")?.addEventListener("click", () => closeLiveEditDrawer(true));
+  document.getElementById("btnCmsCtxClose")?.addEventListener("click", closeCmsContextMenu);
+  document.getElementById("cmsCtxBackdrop")?.addEventListener("click", (e) => { if (e.target.id === "cmsCtxBackdrop") closeCmsContextMenu(); });
+
+  document.querySelectorAll("#cmsStudioTabsBar [data-cms-tab]").forEach(b => b.onclick = () => renderCmsStudioTab(b.dataset.cmsTab));
+  const closeStudio = () => {
+    if (state.cmsStudioDirty && !confirm("לצאת ללא שמירה?")) return;
+    applyCmsTheme(state.cms);
+    document.getElementById("cmsStudioModal").classList.add("hidden");
+  };
+  document.getElementById("btnCloseCmsStudio")?.addEventListener("click", closeStudio);
+  document.getElementById("btnDiscardCmsStudio")?.addEventListener("click", closeStudio);
+  document.getElementById("btnSaveCmsStudio")?.addEventListener("click", async () => {
+    state.cmsStudioDirty = false;
+    await saveCmsConfig(state.cmsDraft, "✅ כל שינויי הסטודיו נשמרו ופורסמו!");
+    document.getElementById("cmsStudioModal").classList.add("hidden");
+    fetchGlobalRecipes({ category: state.activeDiscoverCat, area: document.getElementById("globalAreaSelect")?.value || "" });
+  });
+
+  document.getElementById("cmsLogoUploadInput")?.addEventListener("change", async (e) => {
+    const f = e.target.files?.[0]; if (!f) return;
+    const url = await compressCmsImage(f, 256, 160000);
+    if (state.cmsDraft) { state.cmsDraft.brandLogo = url; renderCmsStudioTab("identity"); state.cmsStudioDirty = true; }
+    e.target.value = "";
+  });
+  document.getElementById("cmsRecipeImgUploadInput")?.addEventListener("change", async (e) => {
+    const f = e.target.files?.[0]; const idx = Number(e.target.dataset.targetIdx);
+    if (!f || !state.cmsDraft?.starterRecipes?.[idx]) return;
+    state.cmsDraft.starterRecipes[idx].image = await compressCmsImage(f, 900, 220000);
+    state.cmsStudioDirty = true; renderCmsStudioTab("recipes");
+    e.target.value = "";
+  });
+
+  // עריכה בלחיצה ישירה על טקסט + לחיצה ארוכה / קליק ימני על כל אלמנט
+  let holdTimer = null, sx = 0, sy = 0;
+  const ring = document.getElementById("cmsHoldRing");
+  const clearHold = () => { clearTimeout(holdTimer); holdTimer = null; if (ring) ring.hidden = true; };
+  document.addEventListener("pointerdown", (e) => {
+    if (!state.liveEditMode || (e.pointerType === "mouse" && e.button !== 0)) return;
+    if (e.target.closest("input, textarea, select, #cmsStudioModal, #liveEditDrawer, #cmsCtxBackdrop, #floatingEditDock, #adminCmsBar")) return;
+    sx = e.clientX; sy = e.clientY;
+    const target = e.target;
+    if (ring) { ring.style.left = `${sx}px`; ring.style.top = `${sy}px`; ring.hidden = false; }
+    holdTimer = setTimeout(() => { clearHold(); navigator.vibrate?.(20); openCmsContextMenu(target, sx, sy); }, 450);
+  }, { passive: true });
+  document.addEventListener("pointermove", (e) => { if (holdTimer && Math.hypot(e.clientX - sx, e.clientY - sy) > 10) clearHold(); }, { passive: true });
+  document.addEventListener("pointerup", clearHold, { passive: true });
+  document.addEventListener("pointercancel", clearHold, { passive: true });
+  document.addEventListener("contextmenu", (e) => {
+    if (!state.liveEditMode) return;
+    if (e.target.closest("input, textarea, select, #cmsStudioModal, #liveEditDrawer, #cmsCtxBackdrop, #floatingEditDock, #adminCmsBar")) return;
+    e.preventDefault(); clearHold(); openCmsContextMenu(e.target, e.clientX, e.clientY);
+  });
+  document.addEventListener("click", (e) => {
+    if (!state.liveEditMode || !state.clickTextEditEnabled) return;
+    if (e.target.closest("#cmsStudioModal, #liveEditDrawer, #cmsCtxBackdrop, #floatingEditDock, #adminCmsBar, .live-edit-pencil")) return;
+    const txt = e.target.closest("[data-cms-text]");
+    if (txt) { e.preventDefault(); e.stopPropagation(); openDirectTextEditor(txt); }
+  }, true);
+}
+
 // Boot — משחזר בדיוק את המסך, הקטגוריה, הכרטיס, הגלילה, המתכון הפתוח והטיימר מהפעם הקודמת!
 (function boot() {
   if ("scrollRestoration" in history) history.scrollRestoration = "manual";
@@ -4529,9 +5430,9 @@ function bindEvents() {
   bindEvents();
   populateSettingsUI();
   applyLanguage();
+  initFullCmsEngine();
   refreshCustomExclusionsEn();
-  
-  // שחזור בחירות UI (קטגוריות, חיפוש ומיון)
+
   document.querySelectorAll("#swipeCategoryPills .pill").forEach(p => p.classList.toggle("active", p.dataset.swipeCat === state.deckCat));
   document.querySelectorAll("#discoverCategoryTabs .cat-tab").forEach(b => b.classList.toggle("active", b.dataset.cat === state.activeDiscoverCat));
   document.querySelectorAll("#favFilterTabs .cat-tab").forEach(b => b.classList.toggle("active", b.dataset.favCat === state.activeFavCat));
@@ -4551,8 +5452,8 @@ function bindEvents() {
 
   switchView(sess.view, { preserveScroll: true, skipSave: true });
   fetchGlobalRecipes({ query: sess.discoverQuery, category: state.activeDiscoverCat, area: sess.discoverArea });
+  setTimeout(prefetchRandomRecipes, 1200);
 
-  // שחזור אוטומטי של מתכון פתוח / מצב בישול מהפעם הקודמת
   if (sess.openRecipeModal?.recipe) {
     openRecipeModal(sess.openRecipeModal.recipe, sess.openRecipeModal).then(() => {
       if (sess.cookingMode?.open && state.currentRecipe) {
@@ -4561,16 +5462,11 @@ function bindEvents() {
     });
   }
 
-  // שחזור אוטומטי של טיימר פעיל (או הפעלת התראת סיום אם הסתיים בזמן שהאתר היה סגור)
   if (sess.activeTimer?.endAt) {
     const remMs = sess.activeTimer.endAt - Date.now();
-    if (remMs > 0) {
-      startTimer(Math.ceil(remMs / 1000), sess.activeTimer.label, sess.activeTimer.endAt);
-    } else if (remMs > -15 * 60 * 1000) {
-      triggerTimerFinished(sess.activeTimer.label);
-    } else {
-      saveSessionState({ activeTimer: null });
-    }
+    if (remMs > 0) startTimer(Math.ceil(remMs / 1000), sess.activeTimer.label, sess.activeTimer.endAt);
+    else if (remMs > -15 * 60 * 1000) triggerTimerFinished(sess.activeTimer.label);
+    else saveSessionState({ activeTimer: null });
   }
 })();
 setTimeout(() => {
