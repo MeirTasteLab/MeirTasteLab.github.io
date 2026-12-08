@@ -1,5 +1,5 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
-import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js";
+import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, memoryLocalCache, doc, setDoc, deleteDoc, getDoc, getDocs, collection, onSnapshot } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
 
 // =========================================================================
@@ -24,8 +24,87 @@ const KEYS = {
   LEGAL: "mcc_legal_ack_v1",
   LOCAL_BYPASS: "mcc_local_bypass_v1",
   SWIPE_MEM: "mcc_swipe_mem_v1",
-  SESSION: "mcc_session_state_v1"
+  SESSION: "mcc_session_state_v1",
+  CMS: "mcc_cms_config_v1",
+  VID_CACHE: "mcc_vid_verify_v1"
 };
+
+const DEFAULT_CMS_CONFIG = {
+  brandName: "MEIR TASTE LAB",
+  brandLogo: "./icon.png",
+  pageTitle: "MEIR TASTE LAB — המטבח החכם",
+  videoAdBlockMode: "adfree", // 'adfree' | 'nocookie'
+  announcement: { enabled: false, text: "", tone: "gold" },
+  navTabs: {
+    swipe: { icon: "🔥", label: "גלה", visible: true },
+    discover: { icon: "🍽️", label: "מאגר", visible: true },
+    ai: { icon: "🤖", label: "שף AI", visible: true },
+    upload: { icon: "📸", label: "העלאה", visible: true },
+    favorites: { icon: "📖", label: "הבחירות שלי", visible: true }
+  },
+  visibility: {
+    showRandomBtn: true,
+    showShoppingBtn: true,
+    showSwipeHints: true,
+    showEnglishSub: true,
+    showFooter: true
+  },
+  layout: {
+    cardMinWidth: 260,
+    radius: 20,
+    fontScale: 100
+  },
+  theme: {
+    bg: "#090d16",
+    bgCard: "#111827",
+    primary: "#6366f1",
+    accent: "#f59e0b",
+    text: "#f8fafc",
+    success: "#10b981",
+    danger: "#f43f5e",
+    customCss: ""
+  },
+  legal: {
+    footerText: "© {year} MEIR TASTE LAB — כל הזכויות שמורות למאיר חדד. אין להעתיק או להפיץ ללא אישור.",
+    legalLinkText: "תנאי שימוש וזכויות יוצרים ⚖️",
+    modalTitle: "⚖️ זכויות יוצרים ותנאי שימוש",
+    body1: "כל הזכויות ב-MEIR TASTE LAB, בעיצוב ובקוד שמורות למאיר חדד. אין להעתיק או להפיץ ללא אישור מראש.",
+    body2: "המתכונים האישיים, המועדפים ומפתחות ה-API שלך פרטיים ומאובטחים בחשבון ה-Google שלך בלבד."
+  },
+  starterRecipes: null,
+  textOverrides: {},
+  customCode: { enabled: true, htmlTop: "", htmlBottom: "", js: "" }
+};
+
+const IS_SAFE_MODE = new URLSearchParams(location.search).get("safemode") === "1";
+
+function mergeCmsConfig(raw = {}) {
+  const base = JSON.parse(JSON.stringify(DEFAULT_CMS_CONFIG));
+  const src = (raw && typeof raw === "object") ? raw : {};
+  const mergedNav = {};
+  Object.keys(base.navTabs).forEach(k => {
+    mergedNav[k] = { ...base.navTabs[k], ...(src.navTabs?.[k] || {}) };
+  });
+  return {
+    ...base,
+    ...src,
+    announcement: { ...base.announcement, ...(src.announcement || {}) },
+    navTabs: mergedNav,
+    visibility: { ...base.visibility, ...(src.visibility || {}) },
+    layout: { ...base.layout, ...(src.layout || {}) },
+    theme: { ...base.theme, ...(src.theme || {}) },
+    legal: { ...base.legal, ...(src.legal || {}) },
+    textOverrides: { ...base.textOverrides, ...(src.textOverrides || {}) },
+    customCode: { ...base.customCode, ...(src.customCode || {}) }
+  };
+}
+
+function getActiveStarterRecipes() {
+  if (Array.isArray(state.cms?.starterRecipes) && state.cms.starterRecipes.length) {
+    return state.cms.starterRecipes;
+  }
+  return STARTER_RECIPES;
+}
 
 // =========================================================================
 // 🍲 מאגר פתיחה מאומת בעברית (עובד מיד גם באופליין!)
@@ -38,7 +117,7 @@ const STARTER_RECIPES = [
     description: "מנה ביתית עסיסית, עשירה בחלבון ואומגה 3, שמוכנה במחבת או בתנור בפחות מחצי שעה.",
     image: "https://images.unsplash.com/photo-1467003909585-2f8a72700288?auto=format&fit=crop&w=900&q=80",
     servings: 2, prepTime: 10, cookTime: 18, calories: 540,
-    videoUrl: "https://www.youtube.com/watch?v=xQ6K3G5kY7g",
+    videoUrl: "",
     prepAhead: [
       "לייבש היטב את נתחי הסלמון בנייר סופג כדי לקבל צריבה פריכה.",
       "לקלף ולחתוך בטטה לקוביות של 2 ס״מ (ניתן לאדות 5 דקות במיקרוגל לקיצור זמן).",
@@ -193,12 +272,50 @@ const state = {
  // Dietary Filter Runtime Helpers
   customExclusionsEn: [],
   bypassSavedDietary: false,
+  // Prefetch, Cancellation & Stability
+  prefetchedRandom: null,
+  randomPrefetching: false,
+  randomInFlight: false,
+  discoverAbortCtrl: null,
+  deckSeq: 0,
+  // Full CMS State
+  cms: mergeCmsConfig(loadLocal(KEYS.CMS, {})),
+  liveEditMode: false,
+  clickTextEditEnabled: true,
+  liveEditSession: null,
+  liveSessionSnapshot: null,
+  liveSessionDirty: false,
+  cmsDraft: null,
+  cmsStudioTab: "identity",
+  cmsStudioDirty: false,
+  lastJsonRollback: null,
+  lastCustomHtmlTop: null,
+  lastCustomHtmlBottom: null,
+  lastCustomJs: "",
   // Firebase
   fbApp: null, auth: null, db: null, user: null, isApproved: false, isAdmin: false,
-  unsubUser: null, unsubRecipes: null, unsubAdmin: null, cloudLoaded: false
+  unsubUser: null, unsubRecipes: null, unsubAdmin: null, unsubCms: null, cloudLoaded: false
 };
 
 const transCache = loadLocal(KEYS.TRANS, {});
+const videoVerifyCache = loadLocal(KEYS.VID_CACHE, {});
+
+async function fetchWithTimeout(url, options = {}, timeoutMs = 7500) {
+  const ctrl = new AbortController();
+  const extSignal = options.signal;
+  const onExtAbort = () => ctrl.abort();
+  if (extSignal) {
+    if (extSignal.aborted) { ctrl.abort(); throw new DOMException("Aborted", "AbortError"); }
+    extSignal.addEventListener("abort", onExtAbort, { once: true });
+  }
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: ctrl.signal });
+  } finally {
+    clearTimeout(timer);
+    if (extSignal) extSignal.removeEventListener("abort", onExtAbort);
+  }
+}
 
 function loadLocal(key, fallback) {
   try { return JSON.parse(localStorage.getItem(key) || "null") ?? fallback; } catch { return fallback; }
