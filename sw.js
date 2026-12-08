@@ -1,4 +1,4 @@
-const CACHE_NAME = 'MEIR TASTE LAB-v3.0';
+const CACHE_NAME = 'MEIR TASTE LAB-v3.1';
 const CORE_ASSETS = ['./', './index.html', './styles.css', './app.js', './manifest.json', './icon.png'];
 
 // שכבת חסימת פרסומות ומעקב ברמת הרשת (לא נוגעת ב-Firebase, API מתכונים או תרגום)
@@ -33,7 +33,16 @@ function isBlockedAdUrl(url) {
 
 self.addEventListener('install', (e) => {
   self.skipWaiting();
-  e.waitUntil(caches.open(CACHE_NAME).then(c => Promise.allSettled(CORE_ASSETS.map(u => c.add(u)))));
+  e.waitUntil(
+    caches.open(CACHE_NAME).then(c =>
+      Promise.allSettled(
+        CORE_ASSETS.map(async u => {
+          const res = await fetch(new Request(u, { cache: 'no-cache' }));
+          if (res && res.ok) await c.put(u, res.clone());
+        })
+      )
+    )
+  );
 });
 
 self.addEventListener('activate', (e) => {
@@ -46,7 +55,7 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
 
   if (isBlockedAdUrl(url)) {
-    e.respondWith(new Response('', { status: 204, statusText: 'Blocked by TasteLab AdShield' }));
+    e.respondWith(new Response(null, { status: 204, statusText: 'Blocked by TasteLab AdShield' }));
     return;
   }
 
