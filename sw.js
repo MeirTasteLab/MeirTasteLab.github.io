@@ -1,5 +1,35 @@
-const CACHE_NAME = 'MEIR TASTE LAB-v2.7';
+const CACHE_NAME = 'MEIR TASTE LAB-v3.0';
 const CORE_ASSETS = ['./', './index.html', './styles.css', './app.js', './manifest.json', './icon.png'];
+
+// שכבת חסימת פרסומות ומעקב ברמת הרשת (לא נוגעת ב-Firebase, API מתכונים או תרגום)
+const AD_BLOCK_HOSTS = [
+  'doubleclick.net',
+  'googlesyndication.com',
+  'googleadservices.com',
+  'adservice.google.com',
+  'imasdk.googleapis.com',
+  'pagead2.googlesyndication.com',
+  '2mdn.net',
+  'taboola.com',
+  'outbrain.com',
+  'adnxs.com',
+  'criteo.com',
+  'pubmatic.com',
+  'rubiconproject.com',
+  'amazon-adsystem.com',
+  'moatads.com',
+  'scorecardresearch.com',
+  'innovid.com',
+  'fwmrm.net',
+  'ads-twitter.com'
+];
+
+function isBlockedAdUrl(url) {
+  const host = url.hostname.toLowerCase();
+  if (AD_BLOCK_HOSTS.some(h => host === h || host.endsWith('.' + h))) return true;
+  if (host.includes('youtube') && (/\/pagead\//i.test(url.pathname) || /\/api\/stats\/ads/i.test(url.pathname))) return true;
+  return false;
+}
 
 self.addEventListener('install', (e) => {
   self.skipWaiting();
@@ -14,6 +44,12 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET') return;
   const url = new URL(e.request.url);
+
+  if (isBlockedAdUrl(url)) {
+    e.respondWith(new Response('', { status: 204, statusText: 'Blocked by TasteLab AdShield' }));
+    return;
+  }
+
   if (url.origin !== self.location.origin || url.pathname.startsWith('/__/')) return;
 
   e.respondWith(
