@@ -17,6 +17,26 @@
 <body>
   <div id="globalTopLoader" class="global-top-loader hidden"></div>
 
+  <!-- Admin Full CMS Bar (מוצג לאדמין / מצב מקומי) -->
+  <div id="adminCmsBar" class="admin-cms-bar" hidden>
+    <div class="admin-cms-inner">
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+        <span id="cmsSyncDot" class="cms-sync-dot online"></span>
+        <strong id="cmsAdminLabel">👑 ניהול האתר</strong>
+        <span id="cmsSyncStatusLabel" style="font-size:0.76rem;color:#94a3b8;">מוכן</span>
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        <button type="button" id="btnToggleLiveEdit" class="btn btn-xs btn-glass">🪄 מצב עריכה חי בדף</button>
+        <button type="button" id="btnOpenCmsStudio" class="btn btn-xs btn-accent">🎛️ סטודיו עריכת הכל</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Site-Wide Announcement Bar -->
+  <div id="siteAnnouncementBar" class="site-announcement-bar" hidden>
+    <span id="siteAnnouncementText"></span>
+  </div>
+
   <!-- Auth Gate -->
   <div id="authGate" class="auth-gate hidden">
     <div class="auth-card glass">
@@ -52,8 +72,7 @@
     </div>
   </header>
 
- <main class="main-container">
-    <!-- TAB 0 (MAIN HOME): TINDER-STYLE INFINITE RECIPE SWIPE -->
+ <!-- TAB 0 (MAIN HOME): TINDER-STYLE INFINITE RECIPE SWIPE -->
     <section id="view-swipe" class="view active">
       <div class="swipe-controls-top">
         <div class="swipe-filter-pills" id="swipeCategoryPills">
@@ -441,6 +460,11 @@
             <input id="settingFilterSaved" type="checkbox" checked />
             <span id="lblFilterSaved" class="item-txt">🛡️ החל את הסינון גם על "הבחירות והספר שלי" (מסתיר זמנית מתכונים חורגים בלי למחוק אותם)</span>
           </label>
+          <label class="check-item" style="cursor:pointer;">
+            <input id="settingAdFreeVideo" type="checkbox" checked />
+            <span id="lblAdFreeVideo" class="item-txt">🛡️ נגן סרטונים נקי ללא פרסומות (מנסה זרם ישיר נקי + YouTube No-Cookie מאובטח)</span>
+          </label>
+        </div>
 
         <div class="glass panel-box">
           <h3>📦 גיבוי ושחזור מלא (כולל מפתחות והגדרות)</h3>
@@ -581,6 +605,8 @@
         <button id="btnOpenLegal" class="footer-link" style="margin-right:8px;">תנאי שימוש וזכויות יוצרים ⚖️</button>
       </footer>
     </section>
+
+    <div id="cmsCustomHtmlBottom" hidden></div>
   </main>
 
   <!-- Bottom Navigation (5 Tabs — קניות וחשבון דרך הסמלים בפינה העליונה) -->
@@ -646,6 +672,79 @@
       <button id="btnAcceptLegal" class="btn btn-primary full-width">✅ הבנתי ומאשר</button>
     </div>
   </div>
+
+  <!-- Full Site CMS Studio Modal -->
+  <div id="cmsStudioModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-label="סטודיו עריכת האתר המלא">
+    <div class="modal-bubble glass" style="max-width:960px;">
+      <button type="button" id="btnCloseCmsStudio" class="modal-close-btn">✕</button>
+      <div class="cms-studio-header">
+        <div>
+          <h3 style="font-size:1.12rem;font-weight:900;">🎛️ סטודיו עריכת האתר המלא — MEIR TASTE LAB</h3>
+          <div id="cmsStudioStatus" style="font-size:0.78rem;color:#34d399;margin-top:2px;">☁️ הכל מעודכן</div>
+        </div>
+      </div>
+      <div id="cmsStudioTabsBar" class="cms-studio-tabs">
+        <button type="button" class="cat-tab active" data-cms-tab="identity">🏷️ זהות, לוגו והודעה</button>
+        <button type="button" class="cat-tab" data-cms-tab="recipes">🍽️ מתכונים וסרטונים</button>
+        <button type="button" class="cat-tab" data-cms-tab="layout">🧭 תפריטים, קטגוריות ופריסה</button>
+        <button type="button" class="cat-tab" data-cms-tab="design">🎨 עיצוב, צבעים ו-CSS חי</button>
+        <button type="button" class="cat-tab" data-cms-tab="firebase">🔥 Firebase וקוד חי</button>
+        <button type="button" class="cat-tab" data-cms-tab="json">🧬 JSON מלא</button>
+      </div>
+      <div id="cmsStudioBody" class="modal-content" style="padding:16px 18px;"></div>
+      <div class="cms-studio-footer">
+        <button type="button" id="btnDiscardCmsStudio" class="btn btn-sm btn-danger">↩️ צא ללא שמירה</button>
+        <div class="btn-row">
+          <button type="button" id="btnSaveCmsStudio" class="btn btn-sm btn-accent">💾 שמור ופרסם שינויים</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Live Inline Edit Drawer -->
+  <div id="liveEditDrawer" class="live-edit-drawer glass" hidden role="dialog" aria-label="עריכה חיה בזמן אמת">
+    <div class="live-edit-drawer-head">
+      <strong id="liveEditTitle">✏️ עריכה חיה</strong>
+      <button type="button" id="btnLiveEditCancelX" class="btn btn-xs btn-glass">✕</button>
+    </div>
+    <div id="liveEditFields" class="live-edit-drawer-body"></div>
+    <div class="live-edit-drawer-foot">
+      <button type="button" id="btnLiveEditCancel" class="btn btn-xs btn-glass">↩️ בטל שינוי</button>
+      <button type="button" id="btnLiveEditSave" class="btn btn-xs btn-accent">💾 שמור ופרסם</button>
+    </div>
+  </div>
+
+  <!-- Floating Edit Mode Action Bar -->
+  <div id="floatingEditDock" class="floating-edit-dock" hidden>
+    <div class="floating-edit-info">
+      <span class="badge badge-gold">🪄 מצב עריכה חי</span>
+      <span style="font-size:0.75rem;color:#cbd5e1;">לחיצה על טקסט או לחיצה ארוכה / קליק ימני על כל אלמנט</span>
+    </div>
+    <div class="btn-row" style="gap:6px;justify-content:center;">
+      <button type="button" id="dockClickTextBtn" class="btn btn-xs btn-glass active-cms-btn">🎯 עריכה בלחיצה</button>
+      <button type="button" id="dockStudioBtn" class="btn btn-xs btn-glass">🎛️ סטודיו</button>
+      <button type="button" id="dockDiscardBtn" class="btn btn-xs btn-danger">↩️ ללא שמירה</button>
+      <button type="button" id="dockSaveExitBtn" class="btn btn-xs btn-accent">✅ שמור וצא</button>
+    </div>
+  </div>
+
+  <!-- Universal Long-Press / Right-Click Context Inspector -->
+  <div id="cmsHoldRing" class="cms-hold-ring" hidden aria-hidden="true"></div>
+  <div id="cmsCtxBackdrop" class="cms-ctx-backdrop" hidden>
+    <div id="cmsCtxMenu" class="cms-ctx-menu" role="menu" aria-label="תפריט עריכת אובייקט">
+      <div class="cms-ctx-head">
+        <div style="min-width:0;">
+          <div id="cmsCtxTitle" class="cms-ctx-title">עריכת אובייקט</div>
+          <div id="cmsCtxSub" class="cms-ctx-sub"></div>
+        </div>
+        <button type="button" id="btnCmsCtxClose" class="btn btn-xs btn-glass">✕</button>
+      </div>
+      <div id="cmsCtxActions" class="cms-ctx-actions"></div>
+    </div>
+  </div>
+
+  <input type="file" id="cmsLogoUploadInput" accept="image/*" hidden />
+  <input type="file" id="cmsRecipeImgUploadInput" accept="image/*" hidden />
 
   <div id="toastContainer" class="toast-container"></div>
   <script type="module" src="./app.js"></script>
