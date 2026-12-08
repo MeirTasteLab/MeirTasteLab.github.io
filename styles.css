@@ -707,3 +707,409 @@ body.is-swipe-view .main-container {
   .header-actions { gap: 4px; }
   .icon-btn, .avatar-btn { width: 30px; height: 30px; font-size: 0.82rem; }
 }
+
+/* =========================================================================
+   🎬 Verified Video Status, Ad-Free Privacy Player & Stage Loaders
+   ========================================================================= */
+.stage-loader-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 36px 20px;
+  text-align: center;
+}
+.stage-loader-title {
+  font-size: 1rem;
+  font-weight: 800;
+  color: #fde68a;
+}
+.stage-loader-sub {
+  font-size: 0.84rem;
+  color: var(--text-muted);
+  max-width: 420px;
+  line-height: 1.5;
+}
+.video-unavailable-box {
+  padding: 16px;
+  border-radius: 14px;
+  background: rgba(15, 23, 42, 0.8);
+  border: 1px dashed rgba(245, 158, 11, 0.45);
+  text-align: center;
+  color: #fde68a;
+  font-weight: 700;
+  font-size: 0.92rem;
+}
+.video-player-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  margin-top: 8px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid var(--border);
+  font-size: 0.78rem;
+}
+
+/* =========================================================================
+   🛠️ Full CMS: Admin Bar, Announcement Bar, Live Pencils, Dock, Context Menu & Studio
+   ========================================================================= */
+.admin-bar {
+  background: linear-gradient(90deg, #0b1120, #1e1b4b);
+  border-bottom: 1.5px solid var(--border-gold);
+  padding: 7px 14px;
+  position: sticky;
+  top: 0;
+  z-index: 68;
+}
+.admin-bar-inner {
+  max-width: 1180px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.admin-status-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.82rem;
+  flex-wrap: wrap;
+}
+.cms-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #34d399;
+  box-shadow: 0 0 8px #34d399;
+  flex-shrink: 0;
+}
+.cms-dot.saving { background: #fbbf24; box-shadow: 0 0 8px #fbbf24; }
+.cms-dot.error { background: #fb7185; box-shadow: 0 0 8px #fb7185; }
+
+.site-announcement-bar {
+  padding: 8px 14px;
+  text-align: center;
+  font-size: 0.84rem;
+  font-weight: 800;
+  border-bottom: 1px solid var(--border-gold);
+  background: linear-gradient(90deg, rgba(245, 158, 11, 0.2), rgba(99, 102, 241, 0.16));
+  color: #fde68a;
+}
+.site-announcement-bar.tone-success {
+  background: rgba(16, 185, 129, 0.2);
+  border-bottom-color: rgba(16, 185, 129, 0.5);
+  color: #a7f3d0;
+}
+.site-announcement-bar.tone-danger {
+  background: rgba(244, 63, 94, 0.2);
+  border-bottom-color: rgba(244, 63, 94, 0.5);
+  color: #fecdd3;
+}
+
+body.live-edit-mode .main-container {
+  padding-bottom: calc(175px + env(safe-area-inset-bottom));
+}
+body.live-edit-mode main,
+body.live-edit-mode .top-header,
+body.live-edit-mode .bottom-nav,
+body.live-edit-mode .site-announcement-bar {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+body.live-edit-mode input,
+body.live-edit-mode textarea,
+body.live-edit-mode select {
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
+}
+body.live-edit-mode [data-live-editable] {
+  position: relative;
+  outline: 1.5px dashed rgba(251, 191, 36, 0.55);
+  outline-offset: 2px;
+}
+body.live-edit-mode [data-live-editable]:hover,
+body.live-edit-mode [data-live-editable].live-editing-active {
+  outline: 2.5px solid var(--accent);
+  box-shadow: 0 0 0 4px rgba(245, 158, 11, 0.2);
+}
+body.live-edit-mode.cms-text-edit-mode [data-cms-text] {
+  outline: 1.5px dashed rgba(251, 191, 36, 0.72);
+  outline-offset: 2px;
+  border-radius: 6px;
+  cursor: pointer !important;
+}
+body.live-edit-mode.cms-text-edit-mode [data-cms-text]:hover {
+  background: rgba(245, 158, 11, 0.2);
+}
+
+.live-edit-pencil {
+  display: none;
+  position: absolute;
+  top: 6px;
+  inset-inline-end: 6px;
+  z-index: 35;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: #090d16;
+  border: 2px solid #fff;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
+  align-items: center;
+  justify-content: center;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+body.live-edit-mode .live-edit-pencil { display: inline-flex; }
+.live-edit-pencil:hover { transform: scale(1.12); }
+
+.floating-edit-dock {
+  position: fixed;
+  bottom: calc(74px + env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 140;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+  padding: 9px 14px;
+  border-radius: 16px;
+  background: rgba(9, 13, 22, 0.96);
+  border: 1.5px solid var(--accent);
+  box-shadow: var(--shadow);
+  backdrop-filter: blur(12px);
+  width: max-content;
+  max-width: min(95vw, 840px);
+}
+.floating-edit-info {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+body:has(.modal-overlay:not(.hidden)) .floating-edit-dock,
+body:has(.live-edit-drawer:not(.hidden)) .floating-edit-dock {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.live-edit-drawer {
+  position: fixed;
+  bottom: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(95vw, 620px);
+  max-height: 62dvh;
+  z-index: 260;
+  background: #0f172a;
+  border: 2px solid var(--accent);
+  border-radius: 18px;
+  box-shadow: 0 20px 54px rgba(0, 0, 0, 0.72);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.live-edit-drawer-head {
+  padding: 10px 14px;
+  background: rgba(255, 255, 255, 0.05);
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.live-edit-drawer-body {
+  padding: 14px;
+  overflow-y: auto;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.live-edit-drawer-foot {
+  padding: 10px 14px;
+  border-top: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.03);
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cms-studio-header {
+  padding: 14px 18px 10px;
+  border-bottom: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.03);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-inline-end: 54px;
+}
+.cms-studio-tabs {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+  scrollbar-width: thin;
+}
+.cms-tab-btn {
+  white-space: nowrap;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  font-weight: 800;
+  cursor: pointer;
+  font-family: inherit;
+}
+.cms-tab-btn.active {
+  background: var(--accent);
+  color: #090d16;
+  border-color: transparent;
+}
+.cms-studio-footer {
+  padding: 12px 18px;
+  border-top: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.03);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.cms-color-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 10px;
+}
+.cms-color-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 11px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.82);
+  border: 1px solid var(--border);
+  font-size: 0.83rem;
+  font-weight: 700;
+}
+.cms-color-box input[type="color"] {
+  width: 36px;
+  height: 28px;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+}
+.cms-code-area {
+  width: 100%;
+  min-height: 170px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace !important;
+  font-size: 0.8rem !important;
+  line-height: 1.5 !important;
+  direction: ltr;
+  text-align: left;
+}
+
+.cms-inspected-target {
+  outline: 2.5px solid var(--accent) !important;
+  outline-offset: 3px !important;
+  box-shadow: 0 0 0 5px rgba(245, 158, 11, 0.25) !important;
+  border-radius: 10px;
+}
+.cms-hold-ring {
+  position: fixed;
+  width: 52px;
+  height: 52px;
+  margin-left: -26px;
+  margin-top: -26px;
+  border-radius: 50%;
+  border: 3px solid var(--accent);
+  background: rgba(245, 158, 11, 0.2);
+  pointer-events: none;
+  z-index: 290;
+}
+.cms-ctx-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 270;
+  background: rgba(4, 7, 15, 0.55);
+  backdrop-filter: blur(2px);
+}
+.cms-ctx-menu {
+  position: fixed;
+  width: min(320px, calc(100vw - 24px));
+  max-height: 74dvh;
+  background: #111827;
+  color: var(--text);
+  border: 2px solid var(--accent);
+  border-radius: 18px;
+  box-shadow: var(--shadow);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.cms-ctx-head {
+  padding: 10px 13px;
+  background: rgba(255, 255, 255, 0.05);
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.cms-ctx-title { font-size: 0.9rem; font-weight: 900; color: #fde68a; }
+.cms-ctx-sub { font-size: 0.75rem; color: var(--text-muted); word-break: break-word; }
+.cms-ctx-actions { padding: 8px; display: flex; flex-direction: column; gap: 5px; overflow-y: auto; }
+.cms-ctx-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text);
+  font-size: 0.86rem;
+  font-weight: 700;
+  text-align: right;
+  cursor: pointer;
+  font-family: inherit;
+}
+.cms-ctx-btn:hover, .cms-ctx-btn.is-primary {
+  background: rgba(245, 158, 11, 0.16);
+  border-color: var(--border-gold);
+  color: #fde68a;
+}
+.cms-ctx-btn.is-danger { color: #fb7185; }
+.cms-ctx-btn.is-danger:hover { background: rgba(244, 63, 94, 0.16); border-color: rgba(244, 63, 94, 0.45); }
+.cms-ctx-sep { height: 1px; background: var(--border); margin: 3px 4px; }
+
+@media (max-width: 640px) {
+  .floating-edit-dock {
+    width: calc(100vw - 16px);
+    flex-direction: column;
+    padding: 8px 10px;
+    gap: 6px;
+  }
+  .cms-ctx-menu {
+    left: 10px !important;
+    right: 10px !important;
+    top: auto !important;
+    bottom: calc(12px + env(safe-area-inset-bottom)) !important;
+    width: auto;
+  }
+}
