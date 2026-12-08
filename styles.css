@@ -762,8 +762,7 @@ body.is-swipe-view .main-container {
   background: linear-gradient(90deg, #0b1120, #1e1b4b);
   border-bottom: 1.5px solid var(--border-gold);
   padding: 7px 14px;
-  position: sticky;
-  top: 0;
+  position: relative;
   z-index: 68;
 }
 .admin-bar-inner {
@@ -964,7 +963,9 @@ body:has(.live-edit-drawer:not([hidden])) .floating-edit-dock {
   display: flex;
   gap: 6px;
   overflow-x: auto;
-  padding-bottom: 2px;
+  padding: 10px 16px 8px;
+  border-bottom: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.02);
   scrollbar-width: thin;
 }
 .cms-tab-btn {
