@@ -26,7 +26,7 @@ body {
   line-height: 1.55;
   overflow-x: clip;
 }
-.hidden { display: none !important; }
+.hidden, [hidden] { display: none !important; }
 .glass {
   background: var(--bg-elevated);
   backdrop-filter: blur(16px);
