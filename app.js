@@ -851,6 +851,7 @@ function applyLanguage() {
   renderActiveDietaryBanner();
   renderAccountUI();
   renderShoppingList();
+  applyCmsToDom();
 }
 function esc(s = "") {
   return String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -1393,20 +1394,62 @@ async function translateCardsBatchSmart(cards, targetLang = state.settings.lang)
     }
   }
 
-  // 2) גיבוי אוטומטי נקי (ללא ניקוד)
-  await Promise.all(toTranslate.map(async (c) => {
-    if (needsTranslationTo(c._origCard.title, targetLang)) c.title = await translateTextSmart(c._origCard.title, targetLang);
-    if (needsTranslationTo(c._origCard.description, targetLang)) c.description = await translateTextSmart(c._origCard.description, targetLang);
-    if (c.ingredients?.length) {
-      await Promise.all(c.ingredients.slice(0, 4).map(async (ing) => {
-        if (needsTranslationTo(ing.name, targetLang)) ing.name = await translateTextSmart(ing.name, targetLang);
-      }));
-    }
-    transCache[`v2_card::${c.id}::${targetLang}`] = JSON.stringify({
-      title: c.title, description: c.description, ingNames: (c.ingredients || []).slice(0, 4).map(i => i.name)
+  // 2) גיבוי מהיר בבקשה מרוכזת אחת (מונע חסימת 429 והאטה)
+  const sep = "\n§§§\n";
+  const chunks = [];
+  let curTexts = [], curLen = 0;
+  const flatItems = [];
+  toTranslate.forEach(c => {
+    flatItems.push({ c, field: "title", text: c._origCard.title });
+    if (c._origCard.description) flatItems.push({ c, field: "description", text: c._origCard.description });
+    (c.ingredients || []).slice(0, 4).forEach((ing, idx) => {
+      if (ing?.name) flatItems.push({ c, field: "ing", idx, text: ing.name });
     });
+  });
+
+  flatItems.forEach(item => {
+    if (!needsTranslationTo(item.text, targetLang)) return;
+    if (curLen + item.text.length > 1300 && curTexts.length) {
+      chunks.push(curTexts); curTexts = []; curLen = 0;
+    }
+    curTexts.push(item); curLen += item.text.length + 6;
+  });
+  if (curTexts.length) chunks.push(curTexts);
+
+  await Promise.all(chunks.map(async (group) => {
+    const joined = group.map(g => g.text.replace(/\s+/g, " ").trim()).join(sep);
+    try {
+      const res = await fetchWithTimeout(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${encodeURIComponent(targetLang)}&dt=t&q=${encodeURIComponent(joined)}`, {}, 6000);
+      const data = await res.json();
+      const fullOut = Array.isArray(data?.[0]) ? data[0].map(x => x?.[0] || "").join("") : "";
+      const parts = fullOut.split(/\s*§§§\s*/);
+      if (parts.length === group.length) {
+        group.forEach((item, i) => {
+          const val = targetLang === "he" ? fixCommonCulinaryHebrew(parts[i]) : parts[i].trim();
+          if (!val) return;
+          if (item.field === "title") item.c.title = val;
+          else if (item.field === "description") item.c.description = val;
+          else if (item.field === "ing" && item.c.ingredients?.[item.idx]) item.c.ingredients[item.idx].name = val;
+        });
+        return;
+      }
+    } catch {}
+    await Promise.all(group.map(async (item) => {
+      const val = await translateTextSmart(item.text, targetLang);
+      if (item.field === "title") item.c.title = val;
+      else if (item.field === "description") item.c.description = val;
+      else if (item.field === "ing" && item.c.ingredients?.[item.idx]) item.c.ingredients[item.idx].name = val;
+    }));
   }));
-  saveLocal(KEYS.TRANS, transCache);
+
+  toTranslate.forEach(c => {
+    if (!needsTranslationTo(c.title, targetLang)) {
+      transCache[`v2_card::${c.id}::${targetLang}`] = JSON.stringify({
+        title: c.title, description: c.description, ingNames: (c.ingredients || []).slice(0, 4).map(i => i.name)
+      });
+    }
+  });
+  scheduleTransCacheSave();
 }
 
 function hasAnyAiKey() {
@@ -1716,30 +1759,50 @@ async function ensureFullRecipeLoaded(recipe, { forceAi = false, onProgress = nu
 
     onProgress?.(isHe ? "🌐 מתרגם רכיבים, יחידות מידה ושלבי הכנה לעברית..." : "🌐 Translating ingredients, units & cooking steps...");
     const src = r._orig;
-    const [trTitle, trDesc, trArea, trPrep, trIngs, trSteps, trTips] = await Promise.all([
-      translateTextSmart(src.title, targetLang),
-      translateTextSmart(src.description, targetLang),
-      translateTextSmart(src.area, targetLang),
-      Promise.all((src.prepAhead || []).map(p => translateTextSmart(p, targetLang))),
-      Promise.all((src.ingredients || []).map(async (i) => {
-        const mappedUnit = translateCulinaryUnit(i.unit, targetLang);
-        const finalUnit = needsTranslationTo(mappedUnit, targetLang) ? await translateTextSmart(mappedUnit, targetLang) : mappedUnit;
-        return { ...i, unit: finalUnit, name: await translateTextSmart(i.name, targetLang) };
-      })),
-      Promise.all((src.steps || []).map(async (st) => ({ ...st, text: await translateTextSmart(st.text, targetLang) }))),
-      translateTextSmart(src.tips, targetLang)
+    const translateListBatched = async (arr = []) => {
+      if (!arr.length) return [];
+      const joined = arr.map(x => String(x || "").replace(/\s+/g, " ").trim()).join("\n§§§\n");
+      if (joined.length <= 1500) {
+        try {
+          const res = await fetchWithTimeout(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${encodeURIComponent(targetLang)}&dt=t&q=${encodeURIComponent(joined)}`, {}, 6000);
+          const data = await res.json();
+          const full = Array.isArray(data?.[0]) ? data[0].map(x => x?.[0] || "").join("") : "";
+          const parts = full.split(/\s*§§§\s*/);
+          if (parts.length === arr.length) return parts.map(p => targetLang === "he" ? fixCommonCulinaryHebrew(p) : p.trim());
+        } catch {}
+      }
+      return Promise.all(arr.map(x => translateTextSmart(x, targetLang)));
+    };
+
+    const mappedUnits = (src.ingredients || []).map(i => translateCulinaryUnit(i.unit, targetLang));
+    const [trHeader, trPrep, trIngNames, trUnits, trStepsTxt] = await Promise.all([
+      translateListBatched([src.title, src.description, src.area, src.tips]),
+      translateListBatched(src.prepAhead || []),
+      translateListBatched((src.ingredients || []).map(i => i.name || "")),
+      translateListBatched(mappedUnits),
+      translateListBatched((src.steps || []).map(st => st.text || ""))
     ]);
 
+    const [trTitle, trDesc, trArea, trTips] = trHeader;
+    const trIngs = (src.ingredients || []).map((i, idx) => ({
+      ...i,
+      unit: needsTranslationTo(mappedUnits[idx], targetLang) ? (trUnits[idx] || mappedUnits[idx]) : mappedUnits[idx],
+      name: trIngNames[idx] || i.name
+    }));
+    const trSteps = (src.steps || []).map((st, idx) => ({ ...st, text: trStepsTxt[idx] || st.text }));
+
     const out = {
-      ...r, title: trTitle, description: trDesc, area: trArea,
-      prepAhead: trPrep, ingredients: trIngs, steps: trSteps, tips: trTips,
+      ...r, title: trTitle || src.title, description: trDesc || src.description, area: trArea || src.area,
+      prepAhead: trPrep, ingredients: trIngs, steps: trSteps, tips: trTips || src.tips,
       _orig: r._orig, _translatedLang: targetLang, _translatedBy: "Smart Translate"
     };
-    transCache[fullCacheKey] = JSON.stringify({
-      title: trTitle, description: trDesc, area: trArea,
-      prepAhead: trPrep, ingredients: trIngs, steps: trSteps, tips: trTips, _translatedBy: "Smart Translate"
-    });
-    scheduleTransCacheSave();
+    if (!needsTranslationTo(out.title, targetLang)) {
+      transCache[fullCacheKey] = JSON.stringify({
+        title: out.title, description: out.description, area: out.area,
+        prepAhead: out.prepAhead, ingredients: out.ingredients, steps: out.steps, tips: out.tips, _translatedBy: "Smart Translate"
+      });
+      scheduleTransCacheSave();
+    }
     return out;
   } finally {
     setBusy(false);
@@ -1945,6 +2008,8 @@ function populateEditorForm(rec) {
 // =========================================================================
 const NO_VIDEO_MSG = "לא נמצא סרטון מתאים למתכון זה";
 const ADFREE_PIPED_APIS = ["https://pipedapi.kavin.rocks", "https://api.piped.private.coffee", "https://pipedapi.adminforge.de"];
+const ADFREE_INVIDIOUS_APIS = ["https://inv.nadeko.net", "https://invidious.nerdvpn.de", "https://yewtu.be"];
+const adFreeStreamMemCache = new Map();
 const VIDEO_STOP_WORDS = new Set([
   "the","a","an","and","or","with","in","on","of","for","to","my","our","your","from","by","at","style",
   "recipe","recipes","how","make","making","cook","cooking","easy","best","quick","simple","homemade","classic",
@@ -2059,18 +2124,38 @@ async function verifyVideoAvailabilityAndMatch(rawUrl, recipeTitle = "", origina
 }
 
 async function fetchAdFreeYoutubeStream(videoId) {
-  for (const base of ADFREE_PIPED_APIS) {
-    try {
-      const res = await fetchWithTimeout(`${base}/streams/${encodeURIComponent(videoId)}`, {}, 3200);
-      if (!res.ok) continue;
-      const data = await res.json().catch(() => null);
-      const streams = (data?.videoStreams || []).filter(s => !s.videoOnly && s.url && /mp4|webm/i.test(s.mimeType || ""));
-      streams.sort((a, b) => (parseInt(b.quality) || 0) - (parseInt(a.quality) || 0));
-      const best = streams.find(s => (parseInt(s.quality) || 0) <= 720) || streams[0];
-      if (best?.url) return { streamUrl: best.url, poster: data?.thumbnailUrl || "" };
-    } catch {}
+  if (!videoId) return null;
+  if (adFreeStreamMemCache.has(videoId)) return adFreeStreamMemCache.get(videoId);
+
+  const pipedTasks = ADFREE_PIPED_APIS.map(async (base) => {
+    const res = await fetchWithTimeout(`${base}/streams/${encodeURIComponent(videoId)}`, {}, 2800);
+    if (!res.ok) throw new Error("piped fail");
+    const data = await res.json();
+    const streams = (data?.videoStreams || []).filter(s => !s.videoOnly && s.url && /mp4|webm/i.test(s.mimeType || ""));
+    streams.sort((a, b) => (parseInt(b.quality) || 0) - (parseInt(a.quality) || 0));
+    const best = streams.find(s => (parseInt(s.quality) || 0) <= 720) || streams[0];
+    if (!best?.url) throw new Error("no stream");
+    return { streamUrl: best.url, poster: data?.thumbnailUrl || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg` };
+  });
+
+  const invidiousTasks = ADFREE_INVIDIOUS_APIS.map(async (base) => {
+    const res = await fetchWithTimeout(`${base}/api/v1/videos/${encodeURIComponent(videoId)}?fields=formatStreams,videoThumbnails`, {}, 2800);
+    if (!res.ok) throw new Error("inv fail");
+    const data = await res.json();
+    const streams = (data?.formatStreams || []).filter(s => s.url && /mp4|webm/i.test(s.type || ""));
+    streams.sort((a, b) => (parseInt(b.qualityLabel) || 0) - (parseInt(a.qualityLabel) || 0));
+    const best = streams.find(s => (parseInt(s.qualityLabel) || 0) <= 720) || streams[0];
+    if (!best?.url) throw new Error("no inv stream");
+    return { streamUrl: best.url, poster: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg` };
+  });
+
+  try {
+    const winner = await Promise.any([...pipedTasks, ...invidiousTasks]);
+    adFreeStreamMemCache.set(videoId, winner);
+    return winner;
+  } catch {
+    return null;
   }
-  return null;
 }
 
 function renderUniversalPlayerHtml(rawUrl, isStep = false, meta = {}) {
@@ -2332,6 +2417,25 @@ async function refillSwipeDeck() {
   } finally {
     state.isLoadingDeck = false;
     if (loader) loader.classList.toggle("hidden", state.deck.length > 0);
+    if (state.deck.length === 0) {
+      const stack = document.getElementById("cardStack");
+      if (loader) loader.classList.add("hidden");
+      if (stack) {
+        stack.innerHTML = `
+          <div class="stage-loader-box" style="height:100%;">
+            <div class="stage-loader-title">${isHe ? "🍽️ לא נמצאו כרגע מתכונים נוספים בסינון זה" : "🍽️ No more recipes matched right now"}</div>
+            <div class="stage-loader-sub">${isHe ? "נסה לרענן את החפיסה או לבדוק את הגדרות הכשרות/קטגוריה." : "Try refreshing the deck or adjusting category/dietary filters."}</div>
+            <div class="btn-row" style="justify-content:center;">
+              <button type="button" id="btnRetrySwipeDeck" class="btn btn-sm btn-accent">🔄 ${isHe ? "רענן מתכונים" : "Reload"}</button>
+              <button type="button" id="btnClearSeenSwipe" class="btn btn-sm btn-glass">↩️ ${isHe ? "אפס היסטוריית החלקות" : "Reset Seen"}</button>
+            </div>
+          </div>`;
+        document.getElementById("btnRetrySwipeDeck")?.addEventListener("click", () => refillSwipeDeck());
+        document.getElementById("btnClearSeenSwipe")?.addEventListener("click", () => {
+          state.seenIds.clear(); saveSwipeMemory(); refillSwipeDeck();
+        });
+      }
+    }
   }
 }
 
@@ -2655,27 +2759,29 @@ async function hydrateVerifiedRecipeVideo(recipe, reqSeq) {
   const origTitle = recipe.originalTitle || recipe._orig?.title || recipe.title;
   const isManual = Boolean(recipe._manualVideo || recipe.source === "mine");
 
+  recipe._verifiedVideoState = { status: "loading" };
   slot.innerHTML = renderStageLoaderHtml("🔍 מאמת זמינות והתאמה מדויקת של סרטון למתכון...", "מוצגים אך ורק סרטונים מאומתים של אותו מתכון בדיוק");
 
-  // 1) אם קיים קישור קיים למתכון — מאמת קודם שהוא זמין ותואם
   if (recipe.videoUrl) {
     const check = await verifyVideoAvailabilityAndMatch(recipe.videoUrl, recipe.title, origTitle, { isManual });
     if (reqSeq !== state.modalReqSeq) return;
     if (check.valid) {
+      recipe._verifiedVideoState = { status: "ready", url: check.url, meta: check };
       slot.innerHTML = renderUniversalPlayerHtml(check.url, false, check);
       mountAdFreePlayers(slot);
       return;
     }
   }
 
-  // 2) חיפוש אוטומטי קפדני (רק התאמה של 100% + אימות זמינות)
   const matches = await discoverMultiPlatformVideos(recipe.title, "", origTitle);
   if (reqSeq !== state.modalReqSeq) return;
 
   if (matches.length > 0) {
+    recipe._verifiedVideoState = { status: "ready", url: matches[0].url, meta: matches[0] };
     slot.innerHTML = renderUniversalPlayerHtml(matches[0].url, false, matches[0]);
     mountAdFreePlayers(slot);
   } else {
+    recipe._verifiedVideoState = { status: "none" };
     slot.innerHTML = `<div class="video-unavailable-box">${NO_VIDEO_MSG}</div>`;
   }
 }
@@ -2688,8 +2794,12 @@ function renderRecipeModalContent() {
   const saved = state.savedRecipes[r.id];
   const factor = getScaleFactor(r);
   const effectiveServings = formatCulinaryNumber((Number(r.servings) || 4) * factor);
-  const mainPlayerHtml = renderUniversalPlayerHtml(r.videoUrl, false);
-  const mainSearchQ = (isHe ? "מתכון " : "recipe ") + r.title;
+  const vState = r._verifiedVideoState;
+  const mainVideoSlotHtml = vState?.status === "ready"
+    ? renderUniversalPlayerHtml(vState.url, false, vState.meta)
+    : vState?.status === "none"
+      ? `<div class="video-unavailable-box">${NO_VIDEO_MSG}</div>`
+      : `<div class="video-unavailable-box">🔍 מאמת זמינות והתאמה מדויקת של סרטון למתכון...</div>`;
   const scaledIngredients = (r.ingredients || []).map(i => smartScaleIngredient(i, factor));
   const dietCheck = checkRecipeDietaryCompliance(r);
 
@@ -2778,7 +2888,7 @@ function renderRecipeModalContent() {
           </div>
         </div>
         <div id="mainVideoPlayerSlot">
-          <div class="video-unavailable-box">🔍 מאמת זמינות והתאמה מדויקת של סרטון למתכון...</div>
+          ${mainVideoSlotHtml}
         </div>
         <div id="multiVideoGallerySlot"></div>
       </div>
@@ -3060,14 +3170,23 @@ function renderRecipeModalContent() {
   saveRecipeModalSession();
 
   content.querySelectorAll("[data-start-timer]").forEach(b => b.onclick = () => startTimer(Number(b.dataset.startTimer) * 60, b.dataset.timerLbl));
+  mountAdFreePlayers(content);
+
   content.querySelectorAll("[data-add-step-vid]").forEach(b => b.onclick = async () => {
     const idx = Number(b.dataset.addStepVid);
-    const url = prompt(isHe ? `הדבק קישור YouTube להסבר שלב ${idx + 1}:` : `Paste YouTube link for step ${idx + 1}:`, r.steps[idx].videoUrl || "");
+    const url = prompt(isHe ? `הדבק קישור סרטון לשלב ${idx + 1}:` : `Paste video link for step ${idx + 1}:`, r.steps[idx].videoUrl || "");
     if (url === null) return;
-    r.steps[idx].videoUrl = url.trim();
+    const clean = url.trim();
+    if (clean) {
+      const check = await verifyVideoAvailabilityAndMatch(clean, r.title, r.originalTitle || r.title, { isManual: true });
+      if (!check.valid) return showToast("❌ הסרטון אינו זמין או שאינו ניתן להטמעה");
+      r.steps[idx].videoUrl = check.url;
+    } else {
+      r.steps[idx].videoUrl = "";
+    }
     await saveRecipeToLibrary(r);
     renderRecipeModalContent();
-    showToast(isHe ? `🎥 סרטון צורף לשלב ${idx + 1}!` : `🎥 Video attached to step ${idx + 1}!`);
+    showToast(clean ? (isHe ? `🎥 סרטון אומת וצורף לשלב ${idx + 1}!` : `🎥 Video verified & attached!`) : "🗑️ הסרטון הוסר");
   });
   content.querySelectorAll("[data-explain-step]").forEach(b => b.onclick = async () => {
     const idx = Number(b.dataset.explainStep);
@@ -3583,6 +3702,11 @@ function initFirebase() {
     try { state.db = initializeFirestore(state.fbApp, { localCache: persistentLocalCache() }); }
     catch { state.db = initializeFirestore(state.fbApp, { localCache: memoryLocalCache() }); }
 
+    subscribeCmsFromCloud();
+    getRedirectResult(state.auth).then(res => {
+      if (res?.user) { localStorage.removeItem(KEYS.LOCAL_BYPASS); showToast("✅ התחברת בהצלחה עם Google!"); }
+    }).catch(() => {});
+
     onAuthStateChanged(state.auth, async (u) => {
       state.user = u;
       state.isApproved = false;
@@ -3642,6 +3766,7 @@ function startCloudListeners(uid) {
         state.settings = {
           lang: d.settings.lang === "en" ? "en" : (d.settings.lang === "he" ? "he" : state.settings.lang),
           aiTranslate: d.settings.aiTranslate !== undefined ? d.settings.aiTranslate : state.settings.aiTranslate,
+          adFreeVideo: d.settings.adFreeVideo !== undefined ? Boolean(d.settings.adFreeVideo) : state.settings.adFreeVideo,
           kosherMode: d.settings.kosherMode !== undefined ? d.settings.kosherMode : state.settings.kosherMode,
           noFishDairy: d.settings.noFishDairy !== undefined ? Boolean(d.settings.noFishDairy) : state.settings.noFishDairy,
           allergies: Array.isArray(d.settings.allergies) ? d.settings.allergies : state.settings.allergies,
@@ -4300,7 +4425,18 @@ function bindEvents() {
   const doLogin = async () => {
     if (!state.auth) { switchView("account"); document.getElementById("authGate").classList.add("hidden"); return showToast("הדבק תחילה Firebase Config במסך חשבון"); }
     const p = new GoogleAuthProvider(); p.setCustomParameters({ prompt: "select_account" });
-    try { await signInWithPopup(state.auth, p); localStorage.removeItem(KEYS.LOCAL_BYPASS); } catch (e) { showToast(`❌ ${e.message}`); }
+    try {
+      await signInWithPopup(state.auth, p);
+      localStorage.removeItem(KEYS.LOCAL_BYPASS);
+    } catch (e) {
+      if (e.code === "auth/popup-closed-by-user") return;
+      if (["auth/popup-blocked", "auth/cancelled-popup-request", "auth/operation-not-supported-in-this-environment"].includes(e.code)) {
+        showToast("🔄 מעביר למסך התחברות Google...");
+        signInWithRedirect(state.auth, p).catch(err => showToast(`❌ ${err.message}`));
+        return;
+      }
+      showToast(`❌ ${e.message}`);
+    }
   };
   document.getElementById("btnGoogleSignIn").onclick = doLogin;
   document.getElementById("btnGoogleLoginGate").onclick = doLogin;
@@ -4353,8 +4489,10 @@ function bindEvents() {
     renderActiveDietaryBanner();
     saveUserProfileToCloud(true);
     state.deck = [];
+    state.randomQueue = [];
     saveSessionState({ topSwipeRecipe: null });
     refillSwipeDeck();
+    prefetchRandomRecipes();
     fetchGlobalRecipes({
       query: document.getElementById("globalSearchInput")?.value?.trim() || "",
       category: state.activeDiscoverCat,
@@ -4407,6 +4545,7 @@ function bindEvents() {
   document.getElementById("btnSaveSettings").onclick = async () => {
     state.settings.lang = document.getElementById("settingLang")?.value === "en" ? "en" : "he";
     state.settings.aiTranslate = document.getElementById("settingAiTranslate")?.checked !== false;
+    state.settings.adFreeVideo = document.getElementById("settingAdFreeVideo")?.checked !== false;
     state.settings.kosherMode = document.getElementById("settingKosherMode")?.value || "none";
     state.settings.noFishDairy = Boolean(document.getElementById("settingNoFishDairy")?.checked);
     state.settings.customExclusions = (document.getElementById("settingCustomExclusions")?.value || "").trim();
@@ -4768,34 +4907,39 @@ function applyCmsTheme(cms = state.cms) {
   const ly = cms.layout || {};
   const safeCss = IS_SAFE_MODE ? "" : String(th.customCss || "").replace(/<\/style/gi, "");
   st.textContent = `
-    *, *::before, *::after { box-sizing: border-box; }
-    html { font-size: ${Math.max(85, Math.min(120, Number(ly.fontScale) || 100))}%; }
+    html { font-size: ${Math.max(85, Math.min(120, Number(ly.fontScale) || 100))}%; background: ${th.bg || "#090d16"}; }
     :root {
       --bg: ${th.bg || "#090d16"}; --bg-card: ${th.bgCard || "#111827"};
       --primary: ${th.primary || "#6366f1"}; --accent: ${th.accent || "#f59e0b"};
       --text: ${th.text || "#f8fafc"}; --success: ${th.success || "#10b981"};
       --danger: ${th.danger || "#f43f5e"}; --radius: ${Math.max(8, Math.min(32, Number(ly.radius) || 20))}px;
     }
+    body { background: radial-gradient(circle at top right, color-mix(in srgb, var(--primary) 20%, var(--bg)) 0%, var(--bg) 56%, #05070d 100%); }
     .recipe-grid { grid-template-columns: repeat(auto-fill, minmax(${Math.max(190, Math.min(420, Number(ly.cardMinWidth) || 260))}px, 1fr)); }
     .recipe-card, .panel-box { border-radius: var(--radius); }
-    .admin-cms-bar { background: linear-gradient(90deg, #0b1120, #1e1b4b); border-bottom: 1.5px solid var(--border-gold); padding: 7px 14px; position: sticky; top: 0; z-index: 68; }
-    .admin-cms-inner { max-width: 1180px; margin: 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
-    .cms-sync-dot { width: 9px; height: 9px; border-radius: 50%; background: #34d399; box-shadow: 0 0 8px #34d399; display: inline-block; }
-    .cms-sync-dot.saving { background: #fbbf24; box-shadow: 0 0 8px #fbbf24; }
-    .cms-sync-dot.error { background: #fb7185; box-shadow: 0 0 8px #fb7185; }
-    .active-cms-btn { background: rgba(245, 158, 11, 0.28) !important; border-color: var(--accent) !important; color: #fde68a !important; }
     ${safeCss}
   `;
 }
 
 function registerInlineCmsTargets() {
   let idx = 0;
-  document.querySelectorAll(".section-header h2, .section-header p, #swipeHints, .site-footer > span, #btnOpenLegal, .cat-tab, .pill").forEach(el => {
+  document.querySelectorAll(
+    ".section-header h2, .section-header p, #swipeHints, .site-footer > span, #btnOpenLegal, .cat-tab, .pill, " +
+    ".chip-btn, .action-fab .fab-label, #view-account h3, #btnDiscoverSurprise, #btnReloadGlobal, #btnGlobalSearch, " +
+    "#btnAiChefGo, #btnAiStructureRecipe, #btnManualBlankRecipe, #btnShareShopping, #btnClearBought, #btnClearAllShopping, " +
+    "#btnFavSyncCloud, #btnFavExportTxt, #btnFavExportJson"
+  ).forEach(el => {
     if (el.dataset.cmsText || el.closest("#cmsStudioModal, #liveEditDrawer, #adminCmsBar")) return;
     if (el.querySelector("span[id^='cnt-']")) return;
     const key = el.id ? `id:${el.id}` : `auto:${el.tagName}:${idx++}`;
     el.dataset.cmsText = key;
     el.dataset.cmsDefaultText = el.textContent.trim();
+  });
+
+  document.querySelectorAll("main input[placeholder], main textarea[placeholder]").forEach(inp => {
+    if (!inp.id || inp.dataset.cmsPhKey || inp.closest("#cmsStudioModal, #liveEditDrawer")) return;
+    inp.dataset.cmsPhKey = `ph:${inp.id}`;
+    inp.dataset.cmsDefaultPh = inp.placeholder || "";
   });
 }
 
@@ -4878,6 +5022,10 @@ function applyCmsToDom() {
     const val = ov[el.dataset.cmsText];
     el.textContent = (val !== undefined && val !== "") ? val : (el.dataset.cmsDefaultText || el.textContent);
   });
+  document.querySelectorAll("[data-cms-ph-key]").forEach(inp => {
+    const val = ov[inp.dataset.cmsPhKey];
+    inp.placeholder = (val !== undefined && val !== "") ? val : (inp.dataset.cmsDefaultPh || "");
+  });
 
   applyCmsCustomCode(false);
   if (state.liveEditMode) mountLiveEditPencils();
@@ -4949,6 +5097,23 @@ function mountLiveEditPencils() {
       const rec = state.savedRecipes[rid] || state.discoverList.find(x => x.id === rid) || getActiveStarterRecipes().find(x => x.id === rid);
       if (rec) openQuickRecipeLiveEditor(card, rec);
     });
+  });
+  attachLivePencil(document.getElementById("siteAnnouncementBar"), "פס הודעה עליון", () => openCmsStudio("identity"));
+  attachLivePencil(document.querySelector(".site-footer"), "פוטר וזכויות יוצרים", () => openCmsStudio("identity"));
+  document.querySelectorAll("main input[data-cms-ph-key], main textarea[data-cms-ph-key]").forEach(inp => {
+    const phKey = inp.dataset.cmsPhKey;
+    inp.oncontextmenu = (e) => {
+      if (!state.liveEditMode) return;
+      e.preventDefault();
+      openLiveEditDrawer({
+        el: inp, title: "עריכת טקסט רמז (Placeholder) בשדה",
+        fields: [{
+          label: "טקסט רמז חדש (ריק = ברירת מחדל)",
+          get: () => state.cms.textOverrides?.[phKey] ?? inp.placeholder ?? "",
+          set: v => { if (v.trim()) state.cms.textOverrides[phKey] = v.trim(); else delete state.cms.textOverrides[phKey]; }
+        }]
+      });
+    };
   });
 }
 
@@ -5182,6 +5347,9 @@ function renderCmsStudioTab(tab) {
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
             <strong>#${i + 1} ${esc(r.title)}</strong>
             <div class="btn-row">
+              <button type="button" class="btn btn-xs btn-glass" data-cms-mv-rec="${i}:-1">↑</button>
+              <button type="button" class="btn btn-xs btn-glass" data-cms-mv-rec="${i}:1">↓</button>
+              <button type="button" class="btn btn-xs btn-glass" data-cms-dup-rec="${i}" title="שכפל">📑</button>
               <button type="button" class="btn btn-xs btn-glass" data-cms-edit-full="${i}">📝 ערוך מלא</button>
               <button type="button" class="btn btn-xs btn-danger" data-cms-del-rec="${i}">🗑️</button>
             </div>
@@ -5202,6 +5370,20 @@ function renderCmsStudioTab(tab) {
         if (f === "videoUrl") d.starterRecipes[idx]._manualVideo = Boolean(inp.value.trim());
         markDirty();
       };
+    });
+    body.querySelectorAll("[data-cms-mv-rec]").forEach(b => b.onclick = () => {
+      const [iStr, dStr] = b.dataset.cmsMvRec.split(":");
+      const i = Number(iStr), t = i + Number(dStr);
+      if (t < 0 || t >= d.starterRecipes.length) return;
+      [d.starterRecipes[i], d.starterRecipes[t]] = [d.starterRecipes[t], d.starterRecipes[i]];
+      markDirty(); renderCmsStudioTab("recipes");
+    });
+    body.querySelectorAll("[data-cms-dup-rec]").forEach(b => b.onclick = () => {
+      const i = Number(b.dataset.cmsDupRec);
+      const copy = JSON.parse(JSON.stringify(d.starterRecipes[i]));
+      copy.id = `starter_${Date.now()}`; copy.title += " (עותק)";
+      d.starterRecipes.splice(i + 1, 0, copy);
+      markDirty(); renderCmsStudioTab("recipes");
     });
     body.querySelectorAll("[data-cms-del-rec]").forEach(b => b.onclick = () => { d.starterRecipes.splice(Number(b.dataset.cmsDelRec), 1); markDirty(); renderCmsStudioTab("recipes"); });
     body.querySelectorAll("[data-cms-edit-full]").forEach(b => b.onclick = () => {
@@ -5288,19 +5470,90 @@ function renderCmsStudioTab(tab) {
 
   else if (tab === "firebase") {
     const cc = d.customCode || { enabled: true, htmlTop: "", htmlBottom: "", js: "" };
+    const cfg = getFbCfg() || DEFAULT_FIREBASE_CONFIG;
+    const projId = cfg?.projectId || "meirtastelab";
+    const adminsCsv = ADMIN_EMAILS.join(", ");
+    const buildRules = (csv) => {
+      const cond = String(csv || adminsCsv).split(/[\s,;]+/).map(s => s.trim().toLowerCase()).filter(Boolean)
+        .map(e => `        request.auth.token.email == "${e}"`).join(" ||\n");
+      return `rules_version = '2';\nservice cloud.firestore {\n  match /databases/{database}/documents {\n    function isAdmin() {\n      return request.auth != null && (\n${cond}\n      );\n    }\n    match /siteConfig/{docId} { allow read: if true; allow write: if isAdmin(); }\n    match /allowedUsers/{email} { allow read: if request.auth != null; allow create: if request.auth != null; allow update, delete: if isAdmin(); }\n    match /users/{uid}/{document=**} { allow read, write: if request.auth != null && (request.auth.uid == uid || isAdmin()); }\n  }\n}`;
+    };
+
     body.innerHTML = `
       <div class="sub-card">
+        <h4>🔥 עורך מסמכי Firebase Firestore חי</h4>
+        <div class="btn-row">
+          <select id="cmsFbDocSel" class="input-glass" style="flex:1;min-width:200px;">
+            <option value="siteConfig::main">🌐 siteConfig / main (הגדרות ה-CMS של האתר)</option>
+            ${state.user ? `<option value="users::${esc(state.user.uid)}">👤 users / ${esc(state.user.email)} (הגדרות וקניות)</option>` : ""}
+          </select>
+          <button type="button" id="cmsFbLoadBtn" class="btn btn-xs btn-glass">⬇️ טען מ-Firebase</button>
+        </div>
+        <div id="cmsFbDocMeta" class="muted-text" style="color:#fde68a;"></div>
+        <textarea id="cmsFbDocArea" class="input-glass cms-code-area" placeholder="לחץ 'טען מ-Firebase'..."></textarea>
+        <div class="btn-row">
+          <button type="button" id="cmsFbSaveBtn" class="btn btn-xs btn-accent">🔥 שמור ישירות ל-Firebase</button>
+          <button type="button" id="cmsFbFmtBtn" class="btn btn-xs btn-glass">✨ סדר פורמט</button>
+        </div>
+      </div>
+
+      <div class="sub-card" style="margin-top:12px;">
         <h4>⚡ קוד חי בענן (HTML / JS — חירום: הוסף <code>?safemode=1</code> לכתובת)</h4>
         <label class="check-item"><input type="checkbox" id="cmsCcOn" ${cc.enabled !== false ? "checked" : ""} /> הפעל קוד HTML / JS מותאם</label>
         <label class="muted-text">HTML בראש הדף</label><textarea id="cmsCcTop" class="input-glass cms-code-area" style="min-height:70px;">${esc(cc.htmlTop || "")}</textarea>
         <label class="muted-text">HTML בתחתית הדף</label><textarea id="cmsCcBot" class="input-glass cms-code-area" style="min-height:70px;">${esc(cc.htmlBottom || "")}</textarea>
         <label class="muted-text">JavaScript חי (מקבל <code>api</code>)</label><textarea id="cmsCcJs" class="input-glass cms-code-area" style="min-height:95px;">${esc(cc.js || "")}</textarea>
+      </div>
+
+      <div class="sub-card" style="margin-top:12px;">
+        <h4>🛡️ חוקי אבטחה <code>firestore.rules</code> (חובה לפרסם פעם אחת ב-Firebase Console לשמירת CMS בענן)</h4>
+        <input id="cmsRulesAdmins" dir="ltr" class="input-glass" value="${esc(adminsCsv)}" />
+        <textarea id="cmsRulesArea" class="input-glass cms-code-area" style="min-height:135px;">${esc(buildRules(adminsCsv))}</textarea>
+        <div class="btn-row">
+          <button type="button" id="cmsCopyRulesBtn" class="btn btn-xs btn-glass">📋 העתק firestore.rules</button>
+          <a href="https://console.firebase.google.com/project/${encodeURIComponent(projId)}/firestore/rules" target="_blank" rel="noopener noreferrer" class="btn btn-xs btn-primary">🔗 פתח Rules ב-Firebase Console ↗</a>
+        </div>
       </div>`;
+
     const sync = () => {
       d.customCode = { enabled: document.getElementById("cmsCcOn").checked, htmlTop: document.getElementById("cmsCcTop").value, htmlBottom: document.getElementById("cmsCcBot").value, js: document.getElementById("cmsCcJs").value };
       markDirty();
     };
-    body.querySelectorAll("input, textarea").forEach(el => { el.oninput = sync; el.onchange = sync; });
+    ["cmsCcOn", "cmsCcTop", "cmsCcBot", "cmsCcJs"].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) { el.oninput = sync; el.onchange = sync; }
+    });
+
+    const loadFbDoc = async () => {
+      if (!state.db) return showToast("⚠️ אין חיבור Firebase פעיל");
+      const [col, docId] = (document.getElementById("cmsFbDocSel").value || "").split("::");
+      document.getElementById("cmsFbDocMeta").textContent = "⏳ טוען...";
+      try {
+        const snap = await getDoc(doc(state.db, col, docId));
+        const txt = snap.exists() ? JSON.stringify(snap.data(), null, 2) : "{}";
+        document.getElementById("cmsFbDocArea").value = txt;
+        document.getElementById("cmsFbDocMeta").textContent = `✅ ${col}/${docId} • ${(new Blob([txt]).size / 1024).toFixed(1)} KB`;
+      } catch (err) { document.getElementById("cmsFbDocMeta").textContent = `❌ ${err.message}`; }
+    };
+    document.getElementById("cmsFbLoadBtn").onclick = loadFbDoc;
+    document.getElementById("cmsFbDocSel").onchange = loadFbDoc;
+    document.getElementById("cmsFbFmtBtn").onclick = () => {
+      try { document.getElementById("cmsFbDocArea").value = JSON.stringify(JSON.parse(document.getElementById("cmsFbDocArea").value), null, 2); }
+      catch (err) { showToast(`❌ ${err.message}`); }
+    };
+    document.getElementById("cmsFbSaveBtn").onclick = async () => {
+      if (!state.db || !state.isAdmin) return showToast("⚠️ שמירה ישירה ל-Firebase זמינה לאדמין מחובר");
+      const [col, docId] = (document.getElementById("cmsFbDocSel").value || "").split("::");
+      try {
+        const parsed = JSON.parse(document.getElementById("cmsFbDocArea").value);
+        if (!confirm(`לשמור ישירות למסמך ${col}/${docId} ב-Firebase?`)) return;
+        await setDoc(doc(state.db, col, docId), parsed);
+        showToast(`🔥 ${col}/${docId} נשמר ישירות ב-Firebase!`);
+      } catch (err) { showToast(`❌ ${err.message}`); }
+    };
+    document.getElementById("cmsRulesAdmins").oninput = (e) => { document.getElementById("cmsRulesArea").value = buildRules(e.target.value); };
+    document.getElementById("cmsCopyRulesBtn").onclick = () => navigator.clipboard.writeText(document.getElementById("cmsRulesArea").value).then(() => showToast("📋 קוד firestore.rules הועתק!"));
+    setTimeout(loadFbDoc, 60);
   }
 
   else if (tab === "json") {
@@ -5341,9 +5594,13 @@ function initFullCmsEngine() {
     await saveCmsConfig(state.cms, "✅ כל השינויים נשמרו ויצאת ממצב עריכה!");
     setLiveEditMode(false);
   });
-  document.getElementById("dockDiscardBtn")?.addEventListener("click", () => {
-    if (state.liveSessionSnapshot) { state.cms = mergeCmsConfig(state.liveSessionSnapshot); saveLocal(KEYS.CMS, state.cms); applyCmsToDom(); }
-    setLiveEditMode(false); showToast("↩️ יצאת ללא שמירה");
+  document.getElementById("dockDiscardBtn")?.addEventListener("click", async () => {
+    if (state.liveSessionDirty && !confirm("לבטל את כל השינויים ולצאת ללא שמירה?")) return;
+    if (state.liveSessionSnapshot) {
+      if (state.liveSessionDirty) await saveCmsConfig(state.liveSessionSnapshot, "");
+      else { state.cms = mergeCmsConfig(state.liveSessionSnapshot); saveLocal(KEYS.CMS, state.cms); applyCmsToDom(); }
+    }
+    setLiveEditMode(false); showToast("↩️ יצאת ללא שמירה — האתר חזר למצב הקודם");
   });
   document.getElementById("dockClickTextBtn")?.addEventListener("click", (e) => {
     state.clickTextEditEnabled = !state.clickTextEditEnabled;
