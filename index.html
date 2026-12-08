@@ -17,18 +17,22 @@
 <body>
   <div id="globalTopLoader" class="global-top-loader hidden"></div>
 
-  <!-- Admin Full CMS Bar (מוצג לאדמין / מצב מקומי) -->
-  <div id="adminCmsBar" class="admin-bar" hidden>
-    <div class="admin-bar-inner">
-      <div class="admin-status-group">
+  <!-- Quick Admin CMS Popover Menu (נפתח מכפתור 🛠️ בכותרת — אפס גובה מבוזבז על עמוד ההחלקות) -->
+  <div id="cmsQuickMenu" class="cms-quick-menu glass hidden" role="menu" aria-label="תפריט ניהול ועריכת האתר">
+    <div class="cms-quick-head">
+      <div style="display:flex;align-items:center;gap:7px;">
         <span id="cmsSyncDot" class="cms-dot"></span>
-        <strong id="cmsAdminLabel">👑 ניהול האתר</strong>
-        <span id="cmsSyncStatusLabel" style="font-size:0.76rem;color:#94a3b8;">מוכן</span>
+        <strong id="cmsAdminLabel" style="font-size:0.84rem;">👑 ניהול האתר</strong>
       </div>
-      <div style="display:flex;gap:6px;flex-wrap:wrap;">
-        <button type="button" id="btnToggleLiveEdit" class="btn btn-xs btn-glass">🪄 מצב עריכה חי בדף</button>
-        <button type="button" id="btnOpenCmsStudio" class="btn btn-xs btn-accent">🎛️ סטודיו עריכת הכל</button>
-      </div>
+      <span id="cmsSyncStatusLabel" style="font-size:0.73rem;color:#94a3b8;">מוכן</span>
+    </div>
+    <div class="cms-quick-actions">
+      <button type="button" id="btnToggleLiveEdit" class="cms-ctx-btn is-primary">🪄 מצב עריכה חי בדף</button>
+      <button type="button" id="btnOpenCmsStudio" class="cms-ctx-btn">🎛️ סטודיו עריכת הכל</button>
+      <div class="cms-ctx-sep"></div>
+      <button type="button" id="btnQuickCmsRecipes" class="cms-ctx-btn">🍽️ עריכת מתכונים וסרטונים</button>
+      <button type="button" id="btnQuickCmsDesign" class="cms-ctx-btn">🎨 צבעים, פריסה ו-CSS חי</button>
+      <button type="button" id="btnQuickCmsFirebase" class="cms-ctx-btn">🔥 Firebase וקוד חי</button>
     </div>
   </div>
 
@@ -60,6 +64,7 @@
       </div>
     </div>
     <div class="header-actions">
+      <button type="button" id="btnHeaderCmsMenu" class="icon-btn cms-admin-btn hidden" title="ניהול ועריכת האתר (CMS)" aria-label="ניהול ועריכת האתר">🛠️</button>
       <button id="btnQuickRandom" class="icon-btn" title="מה לבשל היום? (הפתעה)">🎲</button>
       <button id="btnQuickShopping" class="icon-btn" title="רשימת קניות">
         🛒<span id="headerCartBadge" class="cart-badge hidden">0</span>
@@ -592,6 +597,19 @@
           </div>
           <div id="apiTestOut" class="muted-text" style="line-height:1.7;"></div>
         </div>
+        <!-- Site Full CMS Entry Card inside Account -->
+        <div id="accountCmsCard" class="glass panel-box full-span hidden" style="border-color:var(--border-gold);">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+            <h3>🛠️ עריכה וניהול מלא של האתר (ללא קוד)</h3>
+            <span id="accountCmsStatusBadge" class="badge badge-green">מוכן</span>
+          </div>
+          <p class="muted-text">שליטה מלאה בטקסטים, תמונות, מתכונים, סרטונים, כפתורי החלקה, צ׳יפים של שף AI, צבעים, פריסה, פוטר, חלון זכויות, CSS/HTML/JS חי ו-Firebase.</p>
+          <div class="btn-row">
+            <button type="button" id="btnAccountLiveEdit" class="btn btn-sm btn-primary">🪄 הפעל מצב עריכה חי בדף</button>
+            <button type="button" id="btnAccountCmsStudio" class="btn btn-sm btn-accent">🎛️ פתח סטודיו עריכת הכל</button>
+          </div>
+        </div>
+
         <!-- Admin Panel (ONLY for meirhadad74@gmail.com & meirhadad75@gmail.com) -->
         <div id="adminUsersPanel" class="glass panel-box full-span hidden">
           <h3>👑 ניהול ואישור משתמשים (אדמין בלבד)</h3>
