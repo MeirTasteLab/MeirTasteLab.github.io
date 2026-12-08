@@ -898,8 +898,13 @@ body.live-edit-mode .live-edit-pencil { display: inline-flex; }
   gap: 8px;
   flex-wrap: wrap;
 }
+.active-cms-btn {
+  background: rgba(245, 158, 11, 0.25) !important;
+  border-color: var(--accent) !important;
+  color: #fde68a !important;
+}
 body:has(.modal-overlay:not(.hidden)) .floating-edit-dock,
-body:has(.live-edit-drawer:not(.hidden)) .floating-edit-dock {
+body:has(.live-edit-drawer:not([hidden])) .floating-edit-dock {
   opacity: 0;
   pointer-events: none;
 }
