@@ -792,6 +792,49 @@ body.is-swipe-view .main-container {
 .cms-dot.saving { background: #fbbf24; box-shadow: 0 0 8px #fbbf24; }
 .cms-dot.error { background: #fb7185; box-shadow: 0 0 8px #fb7185; }
 
+.cms-admin-btn {
+  border-color: var(--border-gold) !important;
+  background: rgba(245, 158, 11, 0.16) !important;
+}
+.cms-admin-btn.is-editing {
+  background: var(--accent) !important;
+  color: #090d16 !important;
+  box-shadow: 0 0 14px rgba(245, 158, 11, 0.55);
+}
+.cms-quick-menu {
+  position: fixed;
+  top: 62px;
+  inset-inline-end: 12px;
+  z-index: 210;
+  width: min(275px, calc(100vw - 24px));
+  border-radius: 18px;
+  border: 1.5px solid var(--border-gold);
+  overflow: hidden;
+  animation: fadeIn 0.15s ease;
+}
+.cms-quick-head {
+  padding: 10px 13px;
+  background: rgba(255, 255, 255, 0.05);
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.cms-quick-actions {
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.tinder-card > .live-edit-pencil {
+  top: 12px;
+  inset-inline-end: 12px;
+  width: 34px;
+  height: 34px;
+  font-size: 0.95rem;
+}
+
 .site-announcement-bar {
   padding: 8px 14px;
   text-align: center;
