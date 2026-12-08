@@ -18,10 +18,10 @@
   <div id="globalTopLoader" class="global-top-loader hidden"></div>
 
   <!-- Admin Full CMS Bar (מוצג לאדמין / מצב מקומי) -->
-  <div id="adminCmsBar" class="admin-cms-bar" hidden>
-    <div class="admin-cms-inner">
-      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-        <span id="cmsSyncDot" class="cms-sync-dot online"></span>
+  <div id="adminCmsBar" class="admin-bar" hidden>
+    <div class="admin-bar-inner">
+      <div class="admin-status-group">
+        <span id="cmsSyncDot" class="cms-dot"></span>
         <strong id="cmsAdminLabel">👑 ניהול האתר</strong>
         <span id="cmsSyncStatusLabel" style="font-size:0.76rem;color:#94a3b8;">מוכן</span>
       </div>
@@ -71,6 +71,9 @@
       </button>
     </div>
   </header>
+
+  <main class="main-container">
+    <div id="cmsCustomHtmlTop" hidden></div>
 
  <!-- TAB 0 (MAIN HOME): TINDER-STYLE INFINITE RECIPE SWIPE -->
     <section id="view-swipe" class="view active">
