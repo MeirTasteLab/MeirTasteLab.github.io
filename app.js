@@ -2,6 +2,23 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebas
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, memoryLocalCache, doc, setDoc, deleteDoc, getDoc, getDocs, collection, onSnapshot } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
 
+async function fetchWithTimeout(url, options = {}, timeoutMs = 7500) {
+  const ctrl = new AbortController();
+  const externalSignal = options.signal;
+  const onExternalAbort = () => ctrl.abort();
+  if (externalSignal) {
+    if (externalSignal.aborted) ctrl.abort();
+    else externalSignal.addEventListener("abort", onExternalAbort, { once: true });
+  }
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: ctrl.signal });
+  } finally {
+    clearTimeout(timer);
+    if (externalSignal) externalSignal.removeEventListener("abort", onExternalAbort);
+  }
+}
+
 // =========================================================================
 // ⚙️ הגדרות ברירת מחדל (הדבק כאן את Firebase Config של הפרויקט החדש שלך, או הזן במסך "חשבון")
 // =========================================================================
@@ -292,12 +309,42 @@ const state = {
   lastCustomHtmlTop: null,
   lastCustomHtmlBottom: null,
   lastCustomJs: "",
+  // Performance, Strict Video, Random Prefetch & Full CMS
+  discoverReqSeq: 0,
+  deckReqSeq: 0,
+  modalReqSeq: 0,
+  randomQueue: [],
+  isRandomLoading: false,
+  isPrefetchingRandom: false,
+  cms: null,
+  unsubCms: null,
+  liveEditMode: false,
+  clickTextEditEnabled: true,
+  liveEditSession: null,
+  liveSessionSnapshot: null,
+  liveSessionDirty: false,
+  studioHasUnsaved: false,
+  lastJsonRollback: null,
+  lastCustomHtmlTop: null,
+  lastCustomHtmlBottom: null,
+  lastCustomJs: "",
   // Firebase
   fbApp: null, auth: null, db: null, user: null, isApproved: false, isAdmin: false,
-  unsubUser: null, unsubRecipes: null, unsubAdmin: null, unsubCms: null, cloudLoaded: false
+  unsubUser: null, unsubRecipes: null, unsubAdmin: null, cloudLoaded: false
 };
 
+const IS_SAFE_MODE = new URLSearchParams(window.location.search).get("safemode") === "1";
 const transCache = loadLocal(KEYS.TRANS, {});
+const videoVerifyCache = loadLocal(KEYS.VIDEO_CACHE, {});
+let transCacheSaveTimer = null;
+function scheduleTransCacheSave() {
+  clearTimeout(transCacheSaveTimer);
+  transCacheSaveTimer = setTimeout(() => {
+    const ks = Object.keys(transCache);
+    if (ks.length > 900) ks.slice(0, 220).forEach(k => delete transCache[k]);
+    saveLocal(KEYS.TRANS, transCache);
+  }, 400);
+}
 const videoVerifyCache = loadLocal(KEYS.VID_CACHE, {});
 
 async function fetchWithTimeout(url, options = {}, timeoutMs = 7500) {
