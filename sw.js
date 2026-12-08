@@ -1,4 +1,4 @@
-const CACHE_NAME = 'MEIR TASTE LAB-v3.1';
+const CACHE_NAME = 'MEIR TASTE LAB-v3.2';
 const CORE_ASSETS = ['./', './index.html', './styles.css', './app.js', './manifest.json', './icon.png'];
 
 // שכבת חסימת פרסומות ומעקב ברמת הרשת (לא נוגעת ב-Firebase, API מתכונים או תרגום)
