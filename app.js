@@ -1,6 +1,24 @@
-import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
-import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js";
-import { initializeFirestore, persistentLocalCache, memoryLocalCache, doc, setDoc, deleteDoc, getDoc, getDocs, collection, onSnapshot } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+let initializeApp, getAuth, GoogleAuthProvider, signInWithPopup, getRedirectResult, signOut, onAuthStateChanged;
+let initializeFirestore, memoryLocalCache, doc, setDoc, deleteDoc, getDoc, collection, onSnapshot, runTransaction, getDocFromServer, serverTimestamp;
+let firebaseReady;
+const CLOUD_TAB = "mcc_workspace_v2";
+const DEVICE_PROJECT = "mcc_firebase_project_v2";
+let workspace = "local";
+let cloudProject = "";
+let authEligible = false;
+let booted = false;
+let storageNotice = false;
+const personalKeys = new Set();
+function readRaw(key, fallback) {
+  try { return JSON.parse(localStorage.getItem(key) || "null") ?? fallback; } catch { return fallback; }
+}
+function scopedKey(key) { return personalKeys.has(key) ? `tastelab:v2:${workspace === "local" ? "local" : `${cloudProject}:${workspace}`}:${key}` : key; }
+function setCloudTab(value) { try { sessionStorage.setItem(CLOUD_TAB, value); } catch {} }
+function enterAccountViewOnReload() { try { sessionStorage.setItem("mcc_workspace_entry_v2", "1"); } catch {} }
+function getCloudTab() { try { return sessionStorage.getItem(CLOUD_TAB) || ""; } catch { return ""; } }
+const isAccountWorkspace = () => workspace !== "local";
+const canSync = () => isAccountWorkspace() && state.user?.uid === workspace && state.isApproved && state.db;
+const langText = (he, en) => state.settings.lang === "en" ? en : he;
 
 async function fetchWithTimeout(url, options = {}, timeoutMs = 7500) {
   const ctrl = new AbortController();
@@ -32,7 +50,9 @@ const DEFAULT_FIREBASE_CONFIG = {
   measurementId: "G-5CTL6XPESP"
 };
 
-const ADMIN_EMAILS = ["meirhadad74@gmail.com", "meirhadad75@gmail.com"];
+const ADMIN_ROLES = "tasteLabAdminsV1";
+const CLOUD_ACCESS = "tasteLabCloudAccessV1";
+const UID_PATTERN = /^[a-zA-Z0-9_-]{1,128}$/;
 const KEYS = {
   SAVED: "mcc_saved_recipes_v1",
   SHOPPING: "mcc_shopping_v1",
@@ -42,9 +62,13 @@ const KEYS = {
   LOCAL_BYPASS: "mcc_local_bypass_v1",
   SWIPE_MEM: "mcc_swipe_mem_v1",
   SESSION: "mcc_session_state_v1",
+  PROFILE_TIME: "profile_time",
+  LAST_CLOUD_IDS: "last_cloud_ids",
   CMS: "mcc_cms_config_v1",
   VID_CACHE: "mcc_vid_verify_v1"
 };
+
+[KEYS.SAVED, KEYS.SHOPPING, KEYS.SETTINGS, KEYS.SWIPE_MEM, KEYS.SESSION, KEYS.TRANS, KEYS.PROFILE_TIME, KEYS.LAST_CLOUD_IDS].forEach(k => personalKeys.add(k));
 
 const DEFAULT_CMS_CONFIG = {
   brandName: "MEIR TASTE LAB",
@@ -106,16 +130,24 @@ const DEFAULT_CMS_CONFIG = {
     legalLinkText: "תנאי שימוש וזכויות יוצרים ⚖️",
     modalTitle: "⚖️ זכויות יוצרים ותנאי שימוש",
     body1: "כל הזכויות ב-MEIR TASTE LAB, בעיצוב ובקוד שמורות למאיר חדד. אין להעתיק או להפיץ ללא אישור מראש.",
-    body2: "המתכונים האישיים, המועדפים ומפתחות ה-API שלך פרטיים ומאובטחים בחשבון ה-Google שלך בלבד.",
+    body2: "הספר המקומי נשמר בדפדפן. ספר החשבון מסונכרן בנפרד. מפתחות API שהוזנו נשמרים בדפדפן בלבד; לא מומלץ להזין אותם במכשיר משותף.",
     acceptText: "✅ הבנתי ומאשר",
     showPopupToGuests: true
   },
   starterRecipes: null,
+  contentBlocks: [],
+  navOrder: [],
+  filters: {},
+  uiCopy: { he: {}, en: {} },
   textOverrides: {},
   customCode: { enabled: true, htmlTop: "", htmlBottom: "", js: "" }
 };
 
 const IS_SAFE_MODE = new URLSearchParams(location.search).get("safemode") === "1";
+let publicCms = null;
+let confirmedCmsStamp;
+let cmsSaving = false;
+const cmsTextDefaults = new WeakMap();
 
 function mergeCmsConfig(raw = {}) {
   const base = JSON.parse(JSON.stringify(DEFAULT_CMS_CONFIG));
@@ -135,7 +167,11 @@ function mergeCmsConfig(raw = {}) {
     navTabs: mergedNav,
     visibility: { ...base.visibility, ...(src.visibility || {}) },
     swipeActions: mergedSwipeActs,
-    aiQuickChips: Array.isArray(src.aiQuickChips) && src.aiQuickChips.length ? src.aiQuickChips : base.aiQuickChips,
+    aiQuickChips: Array.isArray(src.aiQuickChips) ? src.aiQuickChips.filter(c => c && typeof c === "object") : base.aiQuickChips,
+    uiCopy: { he: { ...src.uiCopy?.he }, en: { ...src.uiCopy?.en } },
+    navOrder: Array.isArray(src.navOrder) ? [...new Set(src.navOrder.filter(k => Object.hasOwn(base.navTabs, k)))] : [],
+    filters: { ...src.filters },
+    contentBlocks: Array.isArray(src.contentBlocks) ? src.contentBlocks.filter(b => b && typeof b === "object").slice(0, 24) : [],
     authGate: { ...base.authGate, ...(src.authGate || {}) },
     layout: { ...base.layout, ...(src.layout || {}) },
     theme: { ...base.theme, ...(src.theme || {}) },
@@ -146,8 +182,8 @@ function mergeCmsConfig(raw = {}) {
 }
 
 function getActiveStarterRecipes() {
-  if (Array.isArray(state.cms?.starterRecipes) && state.cms.starterRecipes.length) {
-    return state.cms.starterRecipes;
+  if (Array.isArray(state.cms?.starterRecipes)) {
+    return state.cms.starterRecipes.filter(r => r && !r.hidden);
   }
   return STARTER_RECIPES;
 }
@@ -326,7 +362,7 @@ const state = {
   randomQueue: [],
   isRandomLoading: false,
   isPrefetchingRandom: false,
-  cms: mergeCmsConfig(loadLocal(KEYS.CMS, {})),
+  cms: mergeCmsConfig(loadLocal(cmsPublicCacheKey(), {})),
   cmsDraft: null,
   cmsStudioTab: "identity",
   cmsStudioDirty: false,
@@ -342,10 +378,10 @@ const state = {
   lastCustomJs: "",
   // Firebase
   fbApp: null, auth: null, db: null, user: null, isApproved: false, isAdmin: false,
-  unsubUser: null, unsubRecipes: null, unsubAdmin: null, cloudLoaded: false
+  unsubUser: null, unsubRecipes: null, unsubAccess: null, cloudLoaded: false
 };
 
-const transCache = loadLocal(KEYS.TRANS, {});
+let transCache = loadLocal(KEYS.TRANS, {});
 const videoVerifyCache = loadLocal(KEYS.VID_CACHE, {});
 let transCacheSaveTimer = null;
 let vidCacheSaveTimer = null;
@@ -368,10 +404,14 @@ function scheduleVidCacheSave() {
 }
 
 function loadLocal(key, fallback) {
-  try { return JSON.parse(localStorage.getItem(key) || "null") ?? fallback; } catch { return fallback; }
+  return readRaw(scopedKey(key), fallback);
 }
 function saveLocal(key, val) {
-  try { localStorage.setItem(key, JSON.stringify(val)); } catch {}
+  try { localStorage.setItem(scopedKey(key), JSON.stringify(val)); return true; }
+  catch {
+    if (!storageNotice && booted) { storageNotice = true; showToast(langText("לא ניתן לשמור במכשיר. ייצאו גיבוי לפני סגירה.", "Device storage is unavailable. Export a backup before closing.")); }
+    return false;
+  }
 }
 function loadSettings() {
   const raw = loadLocal(KEYS.SETTINGS, {});
@@ -442,13 +482,13 @@ const I18N = {
     accLangH3: "🌐 שפת האתר ותרגום מתכונים חכם",
     accLangDesc: "מתרגם אוטומטית את כל הממשק, הרכיבים, יחידות המידה ושלבי ההכנה לשפה שבחרת (מסונכרן לענן).",
     accAiTransLbl: "✨ תרגום קולינרי מקצועי עם AI (כשמוזן מפתח AI — מדויק בהרבה מתרגום מילולי)",
-    signOutBtn: "🚪 התנתק ונקה מטמון", syncNowBtn: "🔄 סנכרן עכשיו",
+    signOutBtn: "🚪 התנתק מ-Google", syncNowBtn: "🔄 סנכרן עכשיו",
     backupH3: "📦 גיבוי ושחזור מלא (כולל מפתחות והגדרות)",
     backupDesc: "מייצא את כל המתכונים, המועדפים, רשימת הקניות, ההגדרות ומפתחות ה-API.",
     exportJsonBtn: "⬇️ גיבוי מלא (JSON)", exportTxtBtn: "📄 ייצוא טקסט (TXT)", importBackupBtn: "⬆️ ייבוא גיבוי",
-    apiH3: "🔑 מפתחות API (נשמרים ומסונכרנים אוטומטית בענן שלך)",
-    apiDesc: "מאגר TheMealDB והחיפוש החינמי פועלים ללא מפתח. לתרגום AI קולינרי, סריקת תמונות ו-360,000+ מתכונים נוספים — הזן מפתחות חינמיים:",
-    saveSettingsBtn: "💾 שמור וסנכרן לענן", testAiBtn: "🧪 בדוק חיבור AI",
+    apiH3: "🔑 מפתחות API (במכשיר הזה בלבד)",
+    apiDesc: "המפתחות נשמרים בדפדפן ונשלחים לספק המתאים בעת שימוש. אין להזין מפתחות במכשיר משותף.",
+    saveSettingsBtn: "💾 שמור הגדרות", testAiBtn: "🧪 בדוק חיבור AI",
     adminH3: "👑 ניהול ואישור משתמשים (אדמין בלבד)",
     adminPh: "אשר מראש כתובת Gmail...", adminAddBtn: "✅ הוסף ואשר",
     navSwipe: "גלה", navDiscover: "מאגר", navAi: "שף AI", navUpload: "העלאה", navFav: "הבחירות שלי", navShop: "קניות", navAcc: "חשבון",
@@ -488,7 +528,7 @@ const I18N = {
     legalLink: "תנאי שימוש וזכויות יוצרים ⚖️",
     legalTitle: "⚖️ זכויות יוצרים ותנאי שימוש",
     legalBody1: "כל הזכויות ב-MEIR TASTE LAB, בעיצוב ובקוד שמורות למאיר חדד. אין להעתיק או להפיץ ללא אישור מראש.",
-    legalBody2: "המתכונים האישיים, המועדפים ומפתחות ה-API שלך פרטיים ומאובטחים בחשבון ה-Google שלך בלבד.",
+    legalBody2: "הספר המקומי נשמר בדפדפן. ספר החשבון מסונכרן בנפרד. מפתחות API שהוזנו נשמרים בדפדפן בלבד; לא מומלץ להזין אותם במכשיר משותף.",
     legalAccept: "✅ הבנתי ומאשר",
     timerTitle: "טיימר בישול", addMin: "+1 דק׳", undo: "↩️ בטל"
   },
@@ -538,13 +578,13 @@ const I18N = {
     accLangH3: "🌐 Site Language & Smart Recipe Translation",
     accLangDesc: "Automatically translates the entire interface, ingredients, culinary units, and steps to your chosen language (cloud synced).",
     accAiTransLbl: "✨ Chef-grade AI culinary translation (when an AI key is set — far more accurate than literal translation)",
-    signOutBtn: "🚪 Sign Out & Clear Cache", syncNowBtn: "🔄 Sync Now",
+    signOutBtn: "🚪 Sign out of Google", syncNowBtn: "🔄 Sync Now",
     backupH3: "📦 Full Backup & Restore (Includes Keys & Settings)",
     backupDesc: "Exports all saved recipes, favorites, shopping list, preferences, and API keys.",
     exportJsonBtn: "⬇️ Full Backup (JSON)", exportTxtBtn: "📄 Export Text (TXT)", importBackupBtn: "⬆️ Import Backup",
-    apiH3: "🔑 API Keys (Saved & Synced to Your Private Cloud)",
-    apiDesc: "TheMealDB & free search work with no key. For chef-grade AI translation, photo OCR, and 360,000+ extra recipes, enter free keys:",
-    saveSettingsBtn: "💾 Save & Sync to Cloud", testAiBtn: "🧪 Test AI Connection",
+    apiH3: "🔑 API keys (on this device only)",
+    apiDesc: "Keys are stored in this browser and sent to the selected provider when used. Avoid entering keys on shared devices.",
+    saveSettingsBtn: "💾 Save settings", testAiBtn: "🧪 Test AI Connection",
     adminH3: "👑 User Management & Approval (Admin Only)",
     adminPh: "Pre-approve Gmail address...", adminAddBtn: "✅ Add & Approve",
     navSwipe: "Swipe", navDiscover: "Catalog", navAi: "AI Chef", navUpload: "Upload", navFav: "My Choices", navShop: "Shopping", navAcc: "Account",
@@ -638,7 +678,7 @@ const AREA_LABELS = {
 };
 
 function getEnglishSubtitle(r) {
-  if (state.settings.lang === "en" || !r) return "";
+  if (state.settings.lang === "en" || !r || state.cms?.visibility?.showEnglishSub === false) return "";
   const candidates = [r.originalTitle, r._origCard?.title, r._orig?.title, r.enTitle];
   const en = candidates.find(s => s && /[A-Za-z]{2,}/.test(s) && !/[\u0590-\u05FF]/.test(s));
   if (!en) return "";
@@ -660,6 +700,16 @@ function areaLabel(area) {
 }
 
 function applyLanguage() {
+  // Put the built-in text back before translating and capturing defaults.
+  // Otherwise a live preview can become the default after a cancel or a locale change.
+  for (const item of cmsCopyTargets()) {
+    const original = cmsTextDefaults.get(item.el)?.[item.attr];
+    if (original !== undefined) writeCmsCopy(item, original);
+  }
+  for (const item of cmsCopyTargets()) {
+    const before = cmsTextDefaults.get(item.el)?.[item.attr];
+    if (before !== undefined) writeCmsCopy(item, before);
+  }
   const lang = state.settings.lang === "en" ? "en" : "he";
   const isHe = lang === "he";
   document.documentElement.lang = lang;
@@ -789,7 +839,7 @@ function applyLanguage() {
   document.querySelectorAll("#favFilterTabs .cat-tab").forEach(b => {
     const k = b.dataset.favCat;
     const cnt = document.getElementById(`cnt-fav-${k}`)?.textContent || "0";
-    if (favTabs[k]) b.innerHTML = `${favTabs[k]} (<span id="cnt-fav-${k}">${cnt}</span>)`;
+    if (favTabs[k]) b.innerHTML = `<span data-choice-text>${favTabs[k]}</span> (<span id="cnt-fav-${k}">${esc(cnt)}</span>)`;
   });
 
   // Shopping
@@ -811,6 +861,9 @@ function applyLanguage() {
   setText("#btnGoogleSignOut", t("signOutBtn"));
   setText("#btnForceSync", t("syncNowBtn"));
   setText("#btnExportJson", t("exportJsonBtn"));
+  setText("#apiKeysHeading", t("apiH3"));
+  setText("#apiKeysSubtitle", t("apiDesc"));
+  setText("#dietarySafetyNote", langText("הסינון האוטומטי עלול להחמיץ רכיבים או עקבות. במקרה של אלרגיה בדקו תוויות, רכיבים וזיהום צולב. הסינון אינו אישור כשרות.", "Automatic filters can miss ingredients or traces. If you have an allergy, check labels, ingredients and cross-contact. This filter is not kosher certification."));
   setText("#btnExportTxt", t("exportTxtBtn"));
   const impLbl = document.querySelector('#view-account label.btn-primary');
   if (impLbl && impLbl.firstChild) impLbl.firstChild.textContent = t("importBackupBtn") + " ";
@@ -880,6 +933,7 @@ function applyLanguage() {
   renderActiveDietaryBanner();
   renderAccountUI();
   renderShoppingList();
+  for (const item of cmsCopyTargets()) captureCmsCopy(item);
   applyCmsToDom();
 }
 function esc(s = "") {
@@ -957,6 +1011,7 @@ function showToast(msg, undoFn = null) {
   }
   attachSwipeToDismiss(el, dismiss);
   host.appendChild(el);
+  while (host.childElementCount > 2) host.firstElementChild.remove();
   setTimeout(dismiss, undoFn ? 5500 : 3600);
 }
 
@@ -1723,11 +1778,11 @@ async function ensureFullRecipeLoaded(recipe, { forceAi = false, onProgress = nu
     try {
       const data = await fetchWithTimeout(`https://www.themealdb.com/api/json/v1/1/lookup.php?i=${encodeURIComponent(r.idMeal)}`, {}, 6500).then(x => x.json());
       if (data?.meals?.[0]) r = parseMealDbRecipe(data.meals[0]);
-    } finally { setBusy(false); }
+    } catch { /* Preserve the available summary when the full source is offline. */ } finally { setBusy(false); }
   }
 
   const baseSource = r._orig ? { ...r, ...r._orig } : {
-    title: r._origCard?.title || r.originalTitle || r.title,
+    title: r._origCard?.title || r.title,
     description: r._origCard?.description || r.description,
     area: r._origCard?.area || r.area,
     prepAhead: r.prepAhead || [],
@@ -1746,13 +1801,12 @@ async function ensureFullRecipeLoaded(recipe, { forceAi = false, onProgress = nu
   const mustTranslate = forceAi ||
     needsTranslationTo(baseSource.title, targetLang) ||
     needsTranslationTo(baseSource.description, targetLang) ||
-    needsTranslationTo(baseSource.area, targetLang) ||
     needsTranslationTo(prepSample, targetLang) ||
     needsTranslationTo(ingsSample, targetLang) ||
     needsTranslationTo(stepsSample, targetLang) ||
     needsTranslationTo(baseSource.tips, targetLang);
 
-  if (!mustTranslate) {
+  if (!mustTranslate || !navigator.onLine) {
     return {
       ...r, ...r._orig,
       ingredients: (r._orig.ingredients || []).map(i => ({ ...i, unit: translateCulinaryUnit(i.unit, targetLang) })),
@@ -2021,10 +2075,11 @@ function populateEditorForm(rec) {
   document.getElementById("edCategory").value = rec.category || "Beef";
   document.getElementById("edDesc").value = rec.description || "";
   document.getElementById("edServings").value = rec.servings || 4;
-  document.getElementById("edPrepTime").value = rec.prepTime || 15;
-  document.getElementById("edCookTime").value = rec.cookTime || 25;
-  document.getElementById("edCalories").value = rec.calories || 400;
+  document.getElementById("edPrepTime").value = rec.prepTime ?? 15;
+  document.getElementById("edCookTime").value = rec.cookTime ?? 25;
+  document.getElementById("edCalories").value = rec.calories ?? 400;
   document.getElementById("edVideoUrl").value = rec.videoUrl || "";
+  document.getElementById("edImageUrl").value = rec.image || "";
   document.getElementById("edPrepAhead").value = (rec.prepAhead || []).join("\n");
   document.getElementById("edIngredients").value = (rec.ingredients || []).map(i => `${i.amount || ""} | ${i.unit || ""} | ${i.name || ""}`).join("\n");
   document.getElementById("edSteps").value = (rec.steps || []).map(s => `${s.text || ""}${s.videoUrl ? " | " + s.videoUrl : ""}`).join("\n");
@@ -2054,7 +2109,7 @@ function isAdFreeVideoEnabled() {
 }
 
 function parseAnyVideoUrl(rawUrl = "") {
-  const url = String(rawUrl || "").trim();
+  const url = cmsHttpsUrl(rawUrl);
   if (!url) return null;
 
   const yt = url.match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?v=|embed\/|shorts\/))([A-Za-z0-9_-]{6,20})/);
@@ -2074,7 +2129,8 @@ function parseAnyVideoUrl(rawUrl = "") {
   if (/facebook\.com\/.*\/(videos|reel)|fb\.watch\//i.test(url)) return { platform: "Facebook", embedType: "iframe", vertical: url.includes("/reel"), src: `https://www.facebook.com/plugins/video.php?href=${encodeURIComponent(url)}&show_text=false`, rawUrl: url };
   const ar = url.match(/archive\.org\/(?:details|embed)\/([A-Za-z0-9._-]+)/);
   if (ar) return { platform: "Archive.org", videoId: ar[1], embedType: "iframe", vertical: false, src: `https://archive.org/embed/${ar[1]}`, rawUrl: url };
-  if (/\/videos\/embed\//i.test(url)) return { platform: "PeerTube", embedType: "iframe", vertical: false, src: url, rawUrl: url };
+  const parsed = new URL(url);
+  if (/^\/videos\/embed\/[\w-]+\/?$/.test(parsed.pathname) && parsed.origin !== location.origin) return { platform: "PeerTube", embedType: "iframe", vertical: false, src: url, rawUrl: url };
   if (/\.(mp4|webm|ogg|mov)(\?|$)/i.test(url)) return { platform: "Video", embedType: "video", vertical: false, src: url, rawUrl: url };
   if (/^https?:\/\//i.test(url)) return { platform: "Web", embedType: "external", vertical: false, src: url, rawUrl: url };
   return null;
@@ -2420,6 +2476,13 @@ async function refillSwipeDeck() {
       for (let i = 0; i < randCount; i++) reqs.push(fJson("https://www.themealdb.com/api/json/v1/1/random.php").then(d => d.meals || []));
     }
 
+    if (!state.deck.length && candidates.length && state.settings.lang === "he") {
+      const starters = candidates.splice(0).sort((a, b) => b._rawScore - a._rawScore);
+      starters.forEach(r => inDeckIds.add(r.id));
+      state.deck.push(...starters);
+      renderSwipeDeck();
+      loader?.classList.add("hidden");
+    }
     const mealsBatches = (await Promise.all(reqs)).flat();
     if (reqSeq !== state.deckReqSeq) return;
     mealsBatches.forEach(m => { if (m && m.idMeal) addCandidate(parseMealDbRecipe(m)); });
@@ -2444,6 +2507,7 @@ async function refillSwipeDeck() {
   } catch (err) {
     console.warn("Swipe deck refill error:", err);
   } finally {
+    if (reqSeq !== state.deckReqSeq) return;
     state.isLoadingDeck = false;
     if (loader) loader.classList.toggle("hidden", state.deck.length > 0);
     if (state.deck.length === 0) {
@@ -2492,8 +2556,8 @@ function buildSwipeCardHtml(r) {
       ${getEnglishSubtitle(r) ? `<div class="swipe-en-sub" dir="ltr">${esc(getEnglishSubtitle(r))}</div>` : ""}
       <div class="card-meta-row">
         <span>⏱️ ${totalMins} ${t("mins")}</span>
-        <span>🍽️ ${r.servings || 4} ${t("servingsLbl")}</span>
-        ${r.calories ? `<span>🔥 ~${r.calories} ${t("kcalPerServing")}</span>` : ""}
+        <span>🍽️ ${Number(r.servings) || 4} ${t("servingsLbl")}</span>
+        ${r.calories ? `<span>🔥 ~${Number(r.calories) || 0} ${t("kcalPerServing")}</span>` : ""}
         ${(r.ingredients || []).length ? `<span>🧺 ${r.ingredients.length}</span>` : ""}
       </div>
       ${ingPreview ? `<div class="card-ing-pills">${ingPreview}</div>` : ""}
@@ -2508,7 +2572,8 @@ function createSwipeCardEl(r, isTop) {
   card.className = `tinder-card ${isTop ? "top-card" : "under-card"}`;
   card.dataset.recId = r.id;
   card.innerHTML = buildSwipeCardHtml(r);
-  if (isTop) attachRecipeSwipePhysics(card, r);
+  if (isTop) makeSwipeCardActive(card, r);
+  else card.setAttribute("aria-hidden", "true");
   return card;
 }
 
@@ -2608,6 +2673,14 @@ function renderSwipeDeck() {
   if (state.liveEditMode) mountLiveEditPencils();
 }
 
+function makeSwipeCardActive(card, recipe) {
+  card.tabIndex = 0;
+  card.setAttribute("role", "button");
+  card.setAttribute("aria-label", `${t("openRecipe")}: ${recipe.title}`);
+  card.removeAttribute("aria-hidden");
+  attachRecipeSwipePhysics(card, recipe);
+}
+
 function attachRecipeSwipePhysics(card, recipe) {
   let startX = 0, startY = 0, dx = 0, dy = 0, dragging = false, rafId = null, activeStamp = null;
   const sLike = card.querySelector(".stamp-like");
@@ -2705,10 +2778,11 @@ async function commitRecipeSwipe(action, cardEl = null, recObj = null) {
   document.getElementById("btnUndoSwipe").disabled = state.swipeHistory.length === 0;
 
   const promoted = stack?.querySelector(".tinder-card.under-card");
+  const keepCardFocus = Boolean(document.activeElement?.matches(".tinder-card"));
   if (promoted && state.deck[0]) {
     promoted.classList.remove("under-card");
     promoted.classList.add("top-card");
-    attachRecipeSwipePhysics(promoted, state.deck[0]);
+    makeSwipeCardActive(promoted, state.deck[0]);
     if (state.deck[1]) stack.insertBefore(createSwipeCardEl(state.deck[1], false), promoted);
   } else if (state.deck.length > 0) {
     renderSwipeDeck();
@@ -2717,6 +2791,7 @@ async function commitRecipeSwipe(action, cardEl = null, recObj = null) {
   saveSwipeMemory();
   refillSwipeDeck();
 
+  if (keepCardFocus) (stack.querySelector(".top-card") || document.getElementById("btnUndoSwipe")).focus({ preventScroll: true });
   await saveRecipeToLibrary({ ...recipe, favTag: cleanAction, isFavorite: Boolean(state.savedRecipes[recipe.id]?.isFavorite) });
 }
 async function undoLastSwipe() {
@@ -2727,7 +2802,7 @@ async function undoLastSwipe() {
   } else {
     delete state.savedRecipes[last.recipe.id];
     saveLocal(KEYS.SAVED, state.savedRecipes);
-    if (state.user && state.isApproved && state.db) {
+    if (canSync()) {
       deleteDoc(doc(state.db, "users", state.user.uid, "recipes", last.recipe.id)).catch(() => {});
     }
   }
@@ -2765,7 +2840,7 @@ async function openRecipeModal(rawRecipe, restoreOpts = null) {
   const base = saved ? { ...saved } : rawRecipe;
   const full = await ensureFullRecipeLoaded(base, {
     onProgress: (msg) => setModalLoader(msg, isHe ? "תרגום מדויק לשפת האתר — אנא המתן רגע..." : "Accurately translating...")
-  });
+  }).catch(() => base);
   if (reqSeq !== state.modalReqSeq) return;
 
   state.currentRecipe = full;
@@ -2849,7 +2924,7 @@ function renderRecipeModalContent() {
           ${hasActiveDietaryFilters() && dietCheck.allowed ? `<span class="badge badge-green">🛡️ ${isHe ? "תואם לסינון שלך" : "Matches Your Filters"}</span>` : ""}
           ${r.area ? `<span class="badge badge-blue">🌍 ${esc(areaLabel(r.area))}</span>` : ""}
           <span class="badge">⏱️ ${t("prep")} ${r.prepTime || 15} ${t("mins")} • ${t("cook")} ${r.cookTime || 25} ${t("mins")}</span>
-          ${r.calories ? `<span class="badge badge-green">🔥 ~${r.calories} ${t("kcalPerServing")}</span>` : ""}
+          ${r.calories ? `<span class="badge badge-green">🔥 ~${Number(r.calories) || 0} ${t("kcalPerServing")}</span>` : ""}
           ${r._translatedBy ? `<span class="badge">🌐 ${esc(r._translatedBy)}</span>` : ""}
         </div>
         <h2 style="font-size:1.6rem;font-weight:900;word-break:break-word;">${esc(r.title)}</h2>
@@ -3240,6 +3315,7 @@ function renderRecipeModalContent() {
       alert(`🔄 ${ingName}:\n\n${text}`);
     } catch (e) { showToast(`❌ ${e.message}`); }
   });
+  if (state.liveEditMode) mountLiveEditPencils();
 }
 
 async function openCookingMode(r, startIdx = 0, fromRestore = false) {
@@ -3426,7 +3502,7 @@ function renderRecipeCardHtml(r) {
         ${r.description ? `<p class="recipe-desc">${esc(r.description)}</p>` : ""}
         <div class="recipe-meta-row">
           ${totalMins ? `<span>⏱️ ${totalMins} ${t("mins")}</span>` : ""}
-          <span>🍽️ ${r.servings || 4} ${t("servingsLbl")}</span>
+          <span>🍽️ ${Number(r.servings) || 4} ${t("servingsLbl")}</span>
           ${r.area ? `<span>🌍 ${esc(areaLabel(r.area))}</span>` : ""}
         </div>
         <div class="recipe-card-actions">
@@ -3473,6 +3549,7 @@ function renderDiscoverGrid() {
   const grid = document.getElementById("discoverGrid");
   grid.innerHTML = list.length ? list.map(renderRecipeCardHtml).join("") : `<div class="muted-text">${t("noRecipesFound")}</div>`;
   bindCardButtons(grid, list);
+  if (state.liveEditMode) mountLiveEditPencils();
   tryApplyPendingScroll();
 }
 
@@ -3583,7 +3660,7 @@ function renderFavoritesGrid() {
             <span class="badge ${statusBadge.cls}">${statusBadge.label}</span>
             ${dietWarning ? `<span class="badge badge-nope">⚠️ ${isHe ? "חורג מסינון" : "Filter Alert"}</span>` : ""}
           </div>
-          ${r.userRating ? `<span class="badge badge-gold">★ ${r.userRating}/10</span>` : `<span class="badge">${esc(catLabel(r.category))}</span>`}
+          ${r.userRating ? `<span class="badge badge-gold">★ ${Number(r.userRating) || 0}/10</span>` : `<span class="badge">${esc(catLabel(r.category))}</span>`}
         </div>
       </div>
       <div class="recipe-body">
@@ -3592,7 +3669,7 @@ function renderFavoritesGrid() {
         ${r.description ? `<p class="recipe-desc">${esc(r.description)}</p>` : ""}
         <div class="recipe-meta-row">
           ${totalMins ? `<span>⏱️ ${totalMins} ${t("mins")}</span>` : ""}
-          <span>🍽️ ${r.servings || 4} ${t("servingsLbl")}</span>
+          <span>🍽️ ${Number(r.servings) || 4} ${t("servingsLbl")}</span>
           ${(r.ingredients || []).length ? `<span>🧺 ${r.ingredients.length}</span>` : ""}
         </div>
         <div class="recipe-card-actions">
@@ -3633,7 +3710,7 @@ function renderFavoritesGrid() {
       const backup = { ...state.savedRecipes[id] };
       delete state.savedRecipes[id];
       saveLocal(KEYS.SAVED, state.savedRecipes);
-      if (state.user && state.isApproved && state.db) deleteDoc(doc(state.db, "users", state.user.uid, "recipes", id)).catch(() => {});
+      if (canSync()) deleteDoc(doc(state.db, "users", state.user.uid, "recipes", id)).catch(() => {});
       renderFavoritesGrid();
       showToast(`${isHe ? "נמחק" : "Deleted"}: ${backup.title}`, () => saveRecipeToLibrary(backup));
     };
@@ -3692,19 +3769,26 @@ function renderShoppingList() {
 // ☁️ Firebase Cloud Sync (Isolated per UID + API Keys + Admin Panel)
 // =========================================================================
 function getFbCfg() {
-  if (state.settings.firebaseConfig?.apiKey && state.settings.firebaseConfig?.projectId) return state.settings.firebaseConfig;
+  const configured = readRaw(DEVICE_PROJECT, null) || readRaw(KEYS.SETTINGS, {})?.firebaseConfig;
+  if (configured?.apiKey && configured?.projectId) return configured;
   if (DEFAULT_FIREBASE_CONFIG.apiKey && DEFAULT_FIREBASE_CONFIG.projectId) return DEFAULT_FIREBASE_CONFIG;
   return null;
 }
 
-async function saveRecipeToLibrary(recipe) {
+async function saveRecipeToLibrary(recipe, { confirmCloud = false } = {}) {
   const clean = JSON.parse(JSON.stringify({ ...recipe, updatedAt: new Date().toISOString() }));
+  const next = { ...state.savedRecipes, [clean.id]: clean };
+  if (!saveLocal(KEYS.SAVED, next)) return false;
   state.savedRecipes[clean.id] = clean;
-  saveLocal(KEYS.SAVED, state.savedRecipes);
   renderFavoritesGrid();
-  if (state.user && state.isApproved && state.db) {
-    await setDoc(doc(state.db, "users", state.user.uid, "recipes", clean.id), clean, { merge: true }).catch(console.error);
-  }
+  if (canSync()) {
+    const up = setDoc(doc(state.db, "users", state.user.uid, "recipes", clean.id), clean, { merge: true }).then(() => true, () => {
+      if (!confirmCloud) showToast(langText("המתכון נשמר במכשיר. הסנכרון נכשל.", "Recipe saved on this device. Cloud sync failed."));
+      return false;
+    });
+    if (confirmCloud) return await up;
+  } else if (confirmCloud) return false;
+  return true;
 }
 
 function saveShoppingAndSync() {
@@ -3713,84 +3797,121 @@ function saveShoppingAndSync() {
   saveUserProfileToCloud();
 }
 
-async function saveUserProfileToCloud(force = false) {
-  if (!state.user || !state.isApproved || !state.db) return;
-  if (!state.cloudLoaded && !force) return;
-  await setDoc(doc(state.db, "users", state.user.uid), {
-    settings: state.settings,
-    shoppingList: state.shoppingList,
-    seenIds: Array.from(state.seenIds).slice(-1200),
-    updatedAt: new Date().toISOString()
-  }, { merge: true }).catch(console.error);
+function cloudPreferences(settings) {
+  const { lang, aiTranslate, adFreeVideo, kosherMode, noFishDairy, allergies, customExclusions, filterSaved, updatedAt } = settings;
+  return { lang, aiTranslate, adFreeVideo, kosherMode, noFishDairy, allergies, customExclusions, filterSaved, updatedAt };
+}
+
+async function saveUserProfileToCloud(strict = false) {
+  if (!canSync()) return false;
+  const updatedAt = new Date().toISOString();
+  saveLocal(KEYS.PROFILE_TIME, updatedAt);
+  if (!state.cloudLoaded || !navigator.onLine) return false;
+  try {
+    await setDoc(doc(state.db, "users", workspace), {
+      settings: cloudPreferences(state.settings),
+      shoppingList: state.shoppingList,
+      seenIds: Array.from(state.seenIds).slice(-1200),
+      updatedAt
+    }, { merge: true });
+    return true;
+  } catch (err) {
+    if (strict) throw err;
+    return false;
+  }
 }
 
 function initFirebase() {
+  if (firebaseReady) return firebaseReady;
   const cfg = getFbCfg();
-  if (!cfg) { renderAccountUI(); return; }
-  try {
+  if (!cfg) return Promise.resolve(false);
+  firebaseReady = (async () => {
+    const [app, auth, fire] = await Promise.all([
+      import("https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js"),
+      import("https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js"),
+      import("https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js")
+    ]);
+    ({ initializeApp } = app);
+    ({ getAuth, GoogleAuthProvider, signInWithPopup, getRedirectResult, signOut, onAuthStateChanged } = auth);
+    ({ initializeFirestore, memoryLocalCache, doc, setDoc, deleteDoc, getDoc, collection, onSnapshot, runTransaction, getDocFromServer, serverTimestamp } = fire);
+    cloudProject = String(cfg.projectId);
     state.fbApp = initializeApp(cfg);
     state.auth = getAuth(state.fbApp);
-    try { state.db = initializeFirestore(state.fbApp, { localCache: persistentLocalCache() }); }
-    catch { state.db = initializeFirestore(state.fbApp, { localCache: memoryLocalCache() }); }
-
+    state.db = initializeFirestore(state.fbApp, { localCache: memoryLocalCache() });
     subscribeCmsFromCloud();
-    getRedirectResult(state.auth).then(res => {
-      if (res?.user) { localStorage.removeItem(KEYS.LOCAL_BYPASS); showToast("✅ התחברת בהצלחה עם Google!"); }
-    }).catch(() => {});
-
-    onAuthStateChanged(state.auth, async (u) => {
-      state.user = u;
-      state.isApproved = false;
-      state.isAdmin = Boolean(u && ADMIN_EMAILS.includes((u.email || "").toLowerCase()));
-      state.cloudLoaded = false;
-      if (state.unsubUser) { state.unsubUser(); state.unsubUser = null; }
-      if (state.unsubRecipes) { state.unsubRecipes(); state.unsubRecipes = null; }
-      if (state.unsubAdmin) { state.unsubAdmin(); state.unsubAdmin = null; }
-
-      if (!u) {
-        renderAccountUI();
-        updateCmsAdminVisibility();
-        if (!localStorage.getItem(KEYS.LOCAL_BYPASS)) document.getElementById("authGate").classList.remove("hidden");
-        return;
-      }
-
-      const email = u.email.toLowerCase();
-      const accessRef = doc(state.db, "allowedUsers", email);
-      if (state.isAdmin) {
-        state.isApproved = true;
-        setDoc(accessRef, { email, uid: u.uid, displayName: u.displayName || "", status: "approved", updatedAt: new Date().toISOString() }, { merge: true }).catch(() => {});
-        startAdminListener();
-      } else {
-        const snap = await getDoc(accessRef).catch(() => null);
-        if (snap?.exists() && snap.data().status === "approved") {
-          state.isApproved = true;
-        } else {
-          if (!snap?.exists()) {
-            await setDoc(accessRef, { email, uid: u.uid, displayName: u.displayName || "", status: "pending", requestedAt: new Date().toISOString() }).catch(() => {});
-          }
-          document.getElementById("authStatusMsg").textContent = "⏳ החשבון ממתין לאישור מנהל האתר.";
-          document.getElementById("authStatusMsg").classList.remove("hidden");
-          document.getElementById("btnGateSignOut").classList.remove("hidden");
-          document.getElementById("authGate").classList.remove("hidden");
-          renderAccountUI();
-          return;
+    getRedirectResult(state.auth).catch(() => {});
+    return new Promise(resolve => {
+      let seq = 0;
+      onAuthStateChanged(state.auth, async u => {
+        const request = ++seq;
+        authEligible = false;
+        state.isApproved = false;
+        state.isAdmin = false;
+        state.cloudLoaded = false;
+        for (const key of ["unsubUser", "unsubRecipes", "unsubAccess"]) { state[key]?.(); state[key] = null; }
+        if (isAccountWorkspace() && u?.uid !== workspace) {
+          leaveCloudWorkspace(); resolve(false); return;
         }
-      }
-
-      document.getElementById("authGate").classList.add("hidden");
-      startCloudListeners(u.uid);
-      subscribeCmsFromCloud();
-      updateCmsAdminVisibility();
-      renderAccountUI();
+        state.user = u;
+        if (!u?.emailVerified || !u.email || !UID_PATTERN.test(u.uid)) {
+          if (booted) { renderAccountUI(); updateCmsAdminVisibility(); }
+          resolve(false); return;
+        }
+        const refs = [doc(state.db, ADMIN_ROLES, u.uid), doc(state.db, CLOUD_ACCESS, u.uid),
+          doc(state.db, "allowedUsers", u.email.toLowerCase())];
+        const values = new Map();
+        function update() {
+          if (request !== seq || values.size !== refs.length) return;
+          const role = values.get(0), access = values.get(1), legacy = values.get(2);
+          const admin = Boolean(role?.enabled === true && Object.keys(role).length === 1);
+          const eligible = access ? access.status === "approved" : admin || (legacy?.status === "approved" && (!Object.hasOwn(legacy, "uid") || legacy.uid === u.uid));
+          const started = state.isApproved;
+          authEligible = Boolean(eligible);
+          state.isAdmin = admin;
+          state.isApproved = isAccountWorkspace() && authEligible;
+          if (isAccountWorkspace() && !authEligible) { leaveCloudWorkspace(); resolve(false); return; }
+          if (state.isApproved && !started) startCloudListeners(u.uid);
+          if (booted) { renderAccountUI(); updateCmsAdminVisibility(); }
+          resolve(authEligible);
+        }
+        const unsubs = refs.map((ref, i) => onSnapshot(ref, { includeMetadataChanges: true }, snap => {
+          if (snap.metadata.fromCache || snap.metadata.hasPendingWrites) return;
+          values.set(i, snap.exists() ? snap.data() : null); update();
+        }, () => { values.set(i, i === 1 ? { status: "unknown" } : null); update(); }));
+        state.unsubAccess = () => unsubs.forEach(unsub => unsub());
+      }, () => resolve(false));
     });
-  } catch (err) { console.error(err); }
+  })().catch(() => { firebaseReady = null; return false; });
+  return firebaseReady;
+}
+
+function leaveCloudWorkspace() {
+  setCloudTab(""); enterAccountViewOnReload();
+  document.body.hidden = true;
+  location.reload();
+}
+
+function loadAccountWorkspace(uid) {
+  workspace = uid;
+  state.settings = loadSettings();
+  state.savedRecipes = loadLocal(KEYS.SAVED, {});
+  state.shoppingList = loadLocal(KEYS.SHOPPING, []);
+  state.seenIds = new Set(loadLocal(KEYS.SWIPE_MEM, []));
+  transCache = loadLocal(KEYS.TRANS, {});
+  state.isApproved = true;
+  startCloudListeners(uid);
 }
 
 function startCloudListeners(uid) {
-  state.unsubUser = onSnapshot(doc(state.db, "users", uid), (snap) => {
+  state.unsubUser = onSnapshot(doc(state.db, "users", uid), { includeMetadataChanges: true }, (snap) => {
+    if (!canSync() || state.user.uid !== uid || snap.metadata.fromCache || snap.metadata.hasPendingWrites) return;
     state.cloudLoaded = true;
-    if (snap.exists() && !snap.metadata.hasPendingWrites) {
+    if (booted) renderAccountUI();
+    if (snap.exists()) {
       const d = snap.data();
+      // Ignore an older network response until the user can retry syncing local edits.
+      const localStamp = loadLocal(KEYS.PROFILE_TIME, "");
+      if (localStamp && String(d.updatedAt || "") < localStamp) return;
       if (d.settings) {
         const prevLang = state.settings.lang;
         const prevDietSig = JSON.stringify([state.settings.kosherMode, state.settings.noFishDairy, state.settings.allergies, state.settings.customExclusions, state.settings.filterSaved]);
@@ -3803,12 +3924,7 @@ function startCloudListeners(uid) {
           allergies: Array.isArray(d.settings.allergies) ? d.settings.allergies : state.settings.allergies,
           customExclusions: d.settings.customExclusions !== undefined ? d.settings.customExclusions : state.settings.customExclusions,
           filterSaved: d.settings.filterSaved !== undefined ? d.settings.filterSaved : state.settings.filterSaved,
-          geminiKey: d.settings.geminiKey || state.settings.geminiKey,
-          groqKey: d.settings.groqKey || state.settings.groqKey,
-          openrouterKey: d.settings.openrouterKey || state.settings.openrouterKey,
-          spoonacularKey: d.settings.spoonacularKey || state.settings.spoonacularKey,
-          youtubeKey: d.settings.youtubeKey || state.settings.youtubeKey,
-          firebaseConfig: state.settings.firebaseConfig || d.settings.firebaseConfig,
+          ...Object.fromEntries(["geminiKey", "groqKey", "openrouterKey", "spoonacularKey", "youtubeKey", "firebaseConfig"].map(k => [k, state.settings[k]])),
           updatedAt: d.settings.updatedAt || new Date().toISOString()
         };
         saveLocal(KEYS.SETTINGS, state.settings);
@@ -3830,60 +3946,67 @@ function startCloudListeners(uid) {
         saveLocal(KEYS.SHOPPING, state.shoppingList);
         renderShoppingList();
       }
+      if (d.updatedAt) saveLocal(KEYS.PROFILE_TIME, d.updatedAt);
       if (Array.isArray(d.seenIds)) {
-        d.seenIds.forEach(id => state.seenIds.add(id));
+        state.seenIds = new Set(d.seenIds);
         saveLocal(KEYS.SWIPE_MEM, Array.from(state.seenIds).slice(-1200));
       }
-    } else if (!snap.exists()) {
-      saveUserProfileToCloud(true);
     }
-  });
+  }, () => { state.cloudLoaded = false; if (booted) renderAccountUI(); });
 
-  let initialRecipesPulled = false;
-  state.unsubRecipes = onSnapshot(collection(state.db, "users", uid, "recipes"), (snap) => {
-    const cloudIds = new Set();
+  let knownRemote = new Set(loadLocal(KEYS.LAST_CLOUD_IDS, []));
+  state.unsubRecipes = onSnapshot(collection(state.db, "users", uid, "recipes"), { includeMetadataChanges: true }, (snap) => {
+    if (!canSync() || state.user.uid !== uid || snap.metadata.fromCache || snap.metadata.hasPendingWrites) return;
     snap.docs.forEach(d => {
-      cloudIds.add(d.id);
       const remote = d.data();
       const local = state.savedRecipes[d.id];
       if (!local || String(remote.updatedAt || "") >= String(local.updatedAt || "")) {
         state.savedRecipes[d.id] = remote;
       }
     });
-    if (initialRecipesPulled) {
-      snap.docChanges().forEach(ch => {
-        if (ch.type === "removed") delete state.savedRecipes[ch.doc.id];
-      });
-    } else {
-      initialRecipesPulled = true;
-      // דוחף אוטומטית לענן בחירות שנוצרו מקומית לפני ההתחברות
-      Object.values(state.savedRecipes).forEach(rec => {
-        if (rec?.id && !cloudIds.has(rec.id)) {
-          setDoc(doc(state.db, "users", uid, "recipes", rec.id), JSON.parse(JSON.stringify(rec)), { merge: true }).catch(() => {});
-        }
-      });
-    }
+    const remoteIds = new Set(snap.docs.map(d => d.id));
+    for (const id of knownRemote) if (!remoteIds.has(id)) delete state.savedRecipes[id];
+    knownRemote = remoteIds;
+    saveLocal(KEYS.LAST_CLOUD_IDS, [...knownRemote]);
     saveLocal(KEYS.SAVED, state.savedRecipes);
     renderFavoritesGrid();
   });
 }
 
-function startAdminListener() {
-  document.getElementById("adminUsersPanel").classList.remove("hidden");
-  state.unsubAdmin = onSnapshot(collection(state.db, "allowedUsers"), (snap) => {
-    const list = snap.docs.map(d => ({ emailId: d.id, ...d.data() }));
-    const host = document.getElementById("adminUsersList");
-    host.innerHTML = list.map(u => `
-      <div class="check-item" style="justify-content:space-between;align-items:center;flex-wrap:wrap;">
-        <div><strong>${esc(u.displayName || u.emailId)}</strong> <span class="badge ${u.status === 'approved' ? 'badge-green' : 'badge-gold'}">${esc(u.status)}</span><div class="muted-text" dir="ltr">${esc(u.emailId)}</div></div>
-        <div class="btn-row">
-          ${u.status !== "approved" ? `<button class="btn btn-xs btn-success" data-adm-ok="${esc(u.emailId)}">✅ אשר</button>` : ""}
-          ${!ADMIN_EMAILS.includes(u.emailId) ? `<button class="btn btn-xs btn-danger" data-adm-no="${esc(u.emailId)}">🚫 חסום</button>` : ""}
-        </div>
-      </div>
-    `).join("");
-    host.querySelectorAll("[data-adm-ok]").forEach(b => b.onclick = () => setDoc(doc(state.db, "allowedUsers", b.dataset.admOk), { status: "approved", updatedAt: new Date().toISOString() }, { merge: true }));
-    host.querySelectorAll("[data-adm-no]").forEach(b => b.onclick = () => setDoc(doc(state.db, "allowedUsers", b.dataset.admNo), { status: "rejected", updatedAt: new Date().toISOString() }, { merge: true }));
+function bindCloudAccessAdmin() {
+  const form = document.getElementById("adminCloudAccessForm");
+  const input = document.getElementById("adminAccessUid");
+  const status = document.getElementById("adminAccessStatus");
+  const resultButtons = [...form.querySelectorAll("[data-access-status]")];
+  let checkedUid = "";
+  const clear = () => { checkedUid = ""; resultButtons.forEach(b => b.disabled = true); };
+  const currentAdmin = () => state.isAdmin && state.auth?.currentUser?.uid === state.user?.uid;
+  input.oninput = () => { clear(); status.textContent = ""; };
+  form.onsubmit = async e => {
+    e.preventDefault(); clear();
+    const uid = input.value.trim();
+    if (!currentAdmin() || !UID_PATTERN.test(uid)) return;
+    status.textContent = "בודק הרשאה…";
+    try {
+      const snap = await getDocFromServer(doc(state.db, CLOUD_ACCESS, uid));
+      if (!currentAdmin() || input.value.trim() !== uid) return;
+      checkedUid = uid;
+      const access = snap.data()?.status;
+      status.textContent = access === "approved" ? "גישה אושרה" : access === "suspended" ? "גישה מושהית" : "אין החלטה לפי UID. ייתכן שהחשבון אושר בעבר לפי דוא״ל.";
+      resultButtons.forEach(b => b.disabled = false);
+    } catch { status.textContent = "לא ניתן לבדוק את ההרשאה מהשרת."; }
+  };
+  resultButtons.forEach(b => b.onclick = async () => {
+    const uid = checkedUid;
+    if (!currentAdmin() || uid !== input.value.trim() || !UID_PATTERN.test(uid)) return;
+    const next = b.dataset.accessStatus;
+    if (!confirm(`${next === "approved" ? "לאשר" : "להשעות"} גיבוי לענן עבור ${uid}?`)) return;
+    clear(); input.disabled = true;
+    try {
+      await setDoc(doc(state.db, CLOUD_ACCESS, uid), { status: next, updatedAt: serverTimestamp() });
+      status.textContent = next === "approved" ? "הגישה אושרה בשרת." : "הגישה הושעתה בשרת. הגיבוי לא נמחק.";
+    } catch { status.textContent = "ההרשאה לא השתנתה. בדקו חיבור והרשאת מנהל."; }
+    finally { input.disabled = false; }
   });
 }
 
@@ -3892,23 +4015,45 @@ function renderAccountUI() {
   const badge = document.getElementById("syncBadge");
   const av = document.getElementById("headerAvatarImg");
   const fb = document.getElementById("headerAvatarFallback");
+  const open = document.getElementById("btnOpenAccountWorkspace");
+  document.getElementById("workspacePrivacyNote").textContent = langText("הספר המקומי וספר החשבון נשמרים בנפרד. מפתחות API אינם עוברים לענן או לגיבוי.", "Local and account cookbooks stay separate. API keys are excluded from cloud sync and backups.");
+  open.textContent = langText("פתחו את ספר החשבון", "Open account cookbook");
+  document.getElementById("btnUseLocalWorkspace").textContent = langText("חזרו לספר המקומי", "Return to local cookbook");
+  document.getElementById("btnRestoreLegacy").textContent = langText("שחזור מידע מגרסה קודמת במכשיר הזה", "Recover data from the previous version on this device");
+  document.getElementById("btnFavSyncCloud").classList.toggle("hidden", !isAccountWorkspace());
+  open.classList.toggle("hidden", !state.user || !authEligible || isAccountWorkspace());
+  document.getElementById("btnUseLocalWorkspace").classList.toggle("hidden", !isAccountWorkspace());
+  document.getElementById("btnRestoreLegacy").classList.toggle("hidden", ![KEYS.SAVED, KEYS.SHOPPING, KEYS.SETTINGS].some(k => readRaw(k, null) !== null));
+  document.getElementById("adminUsersPanel").classList.toggle("hidden", !state.isAdmin);
+  const uid = document.getElementById("cloudAccountUid");
+  uid.hidden = !state.user;
+  uid.value = state.user?.uid || "";
+  document.getElementById("activeCloudProject").textContent = cloudProject || getFbCfg()?.projectId || "";
+
   if (state.user) {
     badge.className = `sync-badge ${state.isApproved ? 'synced' : 'pending'}`;
-    badge.textContent = state.isApproved ? t("syncSynced") : t("syncPending");
+    badge.textContent = isAccountWorkspace()
+      ? (state.cloudLoaded && navigator.onLine ? langText("☁️ מצב חשבון", "☁️ Account workspace") : langText("🟠 ענן לא זמין", "🟠 Cloud unavailable"))
+      : t("syncLocal");
     if (state.user.photoURL) { av.src = state.user.photoURL; av.classList.remove("hidden"); fb.classList.add("hidden"); }
+    else { av.removeAttribute("src"); av.classList.add("hidden"); fb.classList.remove("hidden"); }
     document.getElementById("accountUserBox").innerHTML = isHe
       ? `מחובר כ-<strong>${esc(state.user.displayName || state.user.email)}</strong> (${esc(state.user.email)})${state.isAdmin ? " • 👑 אדמין" : ""}`
       : `Signed in as <strong>${esc(state.user.displayName || state.user.email)}</strong> (${esc(state.user.email)})${state.isAdmin ? " • 👑 Admin" : ""}`;
     document.getElementById("btnGoogleSignIn").classList.add("hidden");
     document.getElementById("btnGoogleSignOut").classList.remove("hidden");
-    document.getElementById("btnForceSync").classList.toggle("hidden", !state.isApproved);
+    document.getElementById("accountUserBox").append(document.createTextNode(isAccountWorkspace()
+      ? langText(" • ספר החשבון", " • Account cookbook")
+      : authEligible ? langText(" • הספר המקומי נשאר נפרד", " • Your local cookbook stays separate")
+      : langText(" • הענן ממתין לאישור או אינו זמין", " • Cloud access is pending or unavailable")));
+    document.getElementById("btnForceSync").classList.toggle("hidden", !canSync());
   } else {
     badge.className = "sync-badge";
     badge.textContent = t("syncLocal");
     av.classList.add("hidden"); fb.classList.remove("hidden");
     document.getElementById("accountUserBox").textContent = isHe
-      ? "התחבר עם Google כדי לסנכרן הכל לענן (מתכונים, קניות, שפה ומפתחות API)."
-      : "Sign in with Google to sync everything to the cloud (recipes, shopping list, language & API keys).";
+      ? "הספר המקומי עובד בלי חשבון. כדי לפתוח ספר נפרד ולסנכרן מתכונים והגדרות, התחבר עם Google."
+      : "The local cookbook works without an account. Sign in with Google to open a separate cookbook and sync recipes and preferences.";
     document.getElementById("btnGoogleSignIn").classList.remove("hidden");
     document.getElementById("btnGoogleSignOut").classList.add("hidden");
     document.getElementById("btnForceSync").classList.add("hidden");
@@ -3951,7 +4096,6 @@ function populateSettingsUI() {
   document.getElementById("inpOpenRouterKey").value = state.settings.openrouterKey || "";
   document.getElementById("inpSpoonacularKey").value = state.settings.spoonacularKey || "";
   if (document.getElementById("inpYoutubeKey")) document.getElementById("inpYoutubeKey").value = state.settings.youtubeKey || "";
-  document.getElementById("inpFirebaseCfg").value = state.settings.firebaseConfig ? JSON.stringify(state.settings.firebaseConfig, null, 2) : "";
   updateApiKeyStatusDots();
 }
 
@@ -4050,7 +4194,7 @@ function initAppBackNavigation() {
     // 1) סגירת חלוניות פתוחות לפי סדר שכבות
     const legalEl = document.getElementById("legalModalOverlay");
     if (legalEl && !legalEl.classList.contains("hidden")) {
-      if (localStorage.getItem(KEYS.LEGAL) === "1") closeModal("legalModalOverlay", { fromBack: true });
+      if (readRaw(KEYS.LEGAL, null) === 1) closeModal("legalModalOverlay", { fromBack: true });
       keepBackGuardAliveIfRoot();
       return;
     }
@@ -4133,13 +4277,15 @@ function switchView(name, { preserveScroll = false, skipSave = false, fromBack =
   document.body.classList.toggle("is-swipe-view", name === "swipe");
   document.querySelectorAll(".view").forEach(v => v.classList.remove("active"));
   document.getElementById(`view-${name}`)?.classList.add("active");
-  document.querySelectorAll(".nav-item").forEach(b => b.classList.toggle("active", b.dataset.view === name));
+  document.querySelectorAll(".nav-item").forEach(b => {
+    const active = b.dataset.view === name;
+    b.classList.toggle("active", active);
+    if (active) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
+  });
   document.getElementById("btnQuickShopping")?.classList.toggle("active-nav", name === "shopping");
   document.getElementById("btnHeaderAccount")?.classList.toggle("active-nav", name === "account");
-  if (name !== "swipe") {
-    if (preserveScroll) tryApplyPendingScroll();
-    else window.scrollTo({ top: 0, behavior: "smooth" });
-  }
+  if (preserveScroll) tryApplyPendingScroll();
+  else window.scrollTo({ top: 0, behavior: "instant" });
   if (name === "swipe") { renderSwipeDeck(); refillSwipeDeck(); }
   if (name === "favorites") renderFavoritesGrid();
   if (name === "shopping") renderShoppingList();
@@ -4151,6 +4297,7 @@ function closeModal(id, { fromBack = false, skipHistoryBack = false } = {}) {
   const wasOpen = el && !el.classList.contains("hidden");
   el?.classList.add("hidden");
   if (id === "recipeModalOverlay") {
+    state.modalReqSeq++;
     document.getElementById("recipeModalContent").innerHTML = "";
     state.currentRecipe = null;
     saveSessionState({ openRecipeModal: null, cookingMode: null });
@@ -4161,7 +4308,47 @@ function closeModal(id, { fromBack = false, skipHistoryBack = false } = {}) {
   }
   if (wasOpen && !fromBack && !skipHistoryBack) popModalHistoryIfTop(id);
 }
+function bindAccessibleDialogs() {
+  const selectors = ["recipeModalOverlay", "cookingModeOverlay", "liveEditDrawer", "cmsStudioModal", "legalModalOverlay", "workspaceLoading"];
+  const dialogs = selectors.map(id => document.getElementById(id));
+  const background = [...document.querySelectorAll(".top-header, main, .bottom-nav, #scrollDock, #timerDock, #cmsQuickMenu, #floatingEditDock, #siteAnnouncementBar")];
+  const restore = new WeakMap();
+  let active = null;
+  const canFocus = el => el && el.getClientRects().length && !el.disabled && !el.closest("[inert]");
+  const focusables = dialog => [...dialog.querySelectorAll('button, [href], input, select, textarea, [tabindex="0"]')].filter(canFocus);
+  const sync = () => {
+    const next = [...dialogs].reverse().find(el => !el.hidden && !el.classList.contains("hidden")) || null;
+    if (next === active) return;
+    const prev = active;
+    if (next && (!prev || dialogs.indexOf(next) > dialogs.indexOf(prev))) restore.set(next, document.activeElement);
+    active = next;
+    dialogs.forEach(el => { el.inert = Boolean(next && next !== el); });
+    background.forEach(el => { el.inert = Boolean(next); });
+    document.body.classList.toggle("has-modal", Boolean(next));
+    const previousTrigger = prev && restore.get(prev);
+    if (canFocus(previousTrigger) && (!next || next.contains(previousTrigger))) previousTrigger.focus({ preventScroll: true });
+    else if (next) (focusables(next)[0] || next).focus({ preventScroll: true });
+    else if (prev) document.querySelector(".nav-item.active:not([hidden]), #btnHeaderHome")?.focus({ preventScroll: true });
+  };
+  const observer = new MutationObserver(sync);
+  dialogs.forEach(el => observer.observe(el, { attributes: true, attributeFilter: ["class", "hidden"] }));
+  document.addEventListener("keydown", e => {
+    if (e.key !== "Tab" || !active) return;
+    const all = focusables(active), first = all[0], last = all.at(-1);
+    if (!first) { e.preventDefault(); active.focus(); return; }
+    if (!all.includes(document.activeElement) || (!e.shiftKey && document.activeElement === last) || (e.shiftKey && document.activeElement === first)) {
+      e.preventDefault(); (e.shiftKey ? last : first).focus();
+    }
+  });
+  sync();
+}
+
 function bindEvents() {
+  bindAccessibleDialogs();
+  document.addEventListener("error", e => {
+    if (!(e.target instanceof HTMLImageElement) || !e.target.matches(".card-poster-bg, .recipe-img-wrap img, .modal-hero-img")) return;
+    if (!e.target.dataset.fallback) { e.target.dataset.fallback = "1"; e.target.src = "./recipe-placeholder.svg"; }
+  }, true);
   document.getElementById("copyrightYear").textContent = new Date().getFullYear();
   document.getElementById("btnHeaderHome").onclick = () => {
     closeModal("cookingModeOverlay", { skipHistoryBack: true });
@@ -4178,6 +4365,7 @@ function bindEvents() {
       document.querySelectorAll("#swipeCategoryPills .pill").forEach(x => x.classList.remove("active"));
       p.classList.add("active");
       state.deckCat = p.dataset.swipeCat;
+      state.deckReqSeq++; state.isLoadingDeck = false;
       saveSessionState({ deckCat: state.deckCat, topSwipeRecipe: null });
       state.deck = [];
       renderSwipeDeck();
@@ -4191,8 +4379,10 @@ function bindEvents() {
 
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
+      if (!document.getElementById("cmsStudioModal").classList.contains("hidden")) { document.getElementById("btnCloseCmsStudio").click(); return; }
+      if (!document.getElementById("liveEditDrawer").hidden) { document.getElementById("btnLiveEditCancel").click(); return; }
       if (!document.getElementById("legalModalOverlay")?.classList.contains("hidden")) {
-        if (localStorage.getItem(KEYS.LEGAL) === "1") closeModal("legalModalOverlay");
+        if (readRaw(KEYS.LEGAL, null) === 1) closeModal("legalModalOverlay");
       } else if (!document.getElementById("cookingModeOverlay")?.classList.contains("hidden")) {
         closeModal("cookingModeOverlay");
       } else if (!document.getElementById("recipeModalOverlay")?.classList.contains("hidden")) {
@@ -4200,14 +4390,14 @@ function bindEvents() {
       }
       return;
     }
-    if (["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)) return;
+    if (!document.activeElement?.matches(".tinder-card.top-card") || e.altKey || e.ctrlKey || e.metaKey || e.repeat) return;
     if (state.activeView !== "swipe") return;
     if (!document.getElementById("recipeModalOverlay").classList.contains("hidden")) return;
-    if (e.key === "ArrowRight") commitRecipeSwipe("like");
-    else if (e.key === "ArrowLeft") commitRecipeSwipe("nope");
+    if (e.key === "ArrowRight") { e.preventDefault(); commitRecipeSwipe("like"); }
+    else if (e.key === "ArrowLeft") { e.preventDefault(); commitRecipeSwipe("nope"); }
     else if (e.key === "ArrowUp") { e.preventDefault(); commitRecipeSwipe("cooked"); }
     else if (e.key === "ArrowDown") { e.preventDefault(); commitRecipeSwipe("hide"); }
-    else if (e.key === "Enter" && state.deck[0]) openRecipeModal(state.deck[0]);
+    else if ((e.key === "Enter" || e.key === " ") && state.deck[0]) { e.preventDefault(); openRecipeModal(state.deck[0]); }
   });
 
   // Discover
@@ -4297,8 +4487,9 @@ function bindEvents() {
       hydrateVerifiedRecipeVideo(full, reqSeq);
       prefetchRandomRecipes();
     } catch {
-      const fb = getActiveStarterRecipes().find(isRecipeAllowedByDietary) || STARTER_RECIPES[0];
-      openRecipeModal(fb);
+      const fb = getActiveStarterRecipes().find(isRecipeAllowedByDietary);
+      if (fb) openRecipeModal(fb);
+      else { closeModal("recipeModalOverlay"); showToast(langText("אין מתכון מתאים כרגע.", "No matching recipe is available.")); }
     } finally {
       state.isRandomLoading = false;
       setBusy(false);
@@ -4311,7 +4502,7 @@ function bindEvents() {
     state.settings.adFreeVideo = e.target.checked;
     state.settings.updatedAt = new Date().toISOString();
     saveLocal(KEYS.SETTINGS, state.settings);
-    saveUserProfileToCloud(true);
+    saveUserProfileToCloud();
     showToast(e.target.checked ? "🛡️ נגן נקי ללא פרסומות הופעל" : "🎬 עבר לנגן No-Cookie רגיל");
   });
 
@@ -4323,40 +4514,40 @@ function bindEvents() {
   });
 
   // Upload & Editor
-  document.getElementById("uploadRecipeImgInput").onchange = (e) => {
-    const f = e.target.files?.[0]; if (!f) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      const img = new Image();
-      img.onload = () => {
-        const cv = document.createElement("canvas");
-        const sc = Math.min(1, 960 / img.width);
-        cv.width = img.width * sc; cv.height = img.height * sc;
-        cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
-        state.pendingUploadImage = cv.toDataURL("image/jpeg", 0.82);
-        document.getElementById("uploadImgPreview").src = state.pendingUploadImage;
-        document.getElementById("uploadImgPreviewWrap").classList.remove("hidden");
-        document.getElementById("btnClearUploadImg").classList.remove("hidden");
-      };
-      img.src = reader.result;
-    };
-    reader.readAsDataURL(f);
+  document.getElementById("uploadRecipeImgInput").onchange = async e => {
+    const input = e.currentTarget, f = input.files?.[0]; if (!f) return;
+    const uid = workspace;
+    try {
+      const url = await compressCmsImage(f, 960, 260000);
+      if (input.files?.[0] !== f || workspace !== uid) return;
+      state.pendingUploadImage = url;
+      const editor = document.getElementById("recipeEditorForm");
+      if (!editor.classList.contains("hidden")) document.getElementById("edImageUrl").value = url;
+      document.getElementById("uploadImgPreview").src = url;
+      document.getElementById("uploadImgPreviewWrap").classList.remove("hidden");
+      document.getElementById("btnClearUploadImg").classList.remove("hidden");
+    } catch { showToast(langText("לא ניתן לטעון את התמונה.", "The image could not be loaded.")); }
   };
   document.getElementById("btnClearUploadImg").onclick = () => {
+    if (document.getElementById("edImageUrl").value === state.pendingUploadImage) document.getElementById("edImageUrl").value = "";
     state.pendingUploadImage = null;
     document.getElementById("uploadImgPreviewWrap").classList.add("hidden");
     document.getElementById("btnClearUploadImg").classList.add("hidden");
     document.getElementById("uploadRecipeImgInput").value = "";
   };
   document.getElementById("btnAiStructureRecipe").onclick = handleAiStructureUpload;
-  document.getElementById("btnManualBlankRecipe").onclick = () => populateEditorForm({ id: `mine_${Date.now()}`, servings: 4, prepTime: 15, cookTime: 25 });
+  document.getElementById("btnManualBlankRecipe").onclick = () => populateEditorForm({ id: `mine_${Date.now()}`, servings: 4, prepTime: 15, cookTime: 25, image: state.pendingUploadImage });
   document.getElementById("btnCancelEdit").onclick = () => document.getElementById("recipeEditorForm").classList.add("hidden");
 
   document.getElementById("recipeEditorForm").onsubmit = async (e) => {
     e.preventDefault();
     const id = document.getElementById("edRecipeId").value || `mine_${Date.now()}`;
     const existing = state.savedRecipes[id];
+    const video = document.getElementById("edVideoUrl").value.trim();
+    const image = document.getElementById("edImageUrl").value.trim();
+    if ((image && !cmsImageUrl(image)) || (video && !cmsVideoUrl(video))) return showToast(langText("קישור התמונה או הסרטון אינו תקין. השתמשו ב-HTTPS.", "Invalid image or video address. Use HTTPS."));
     const rec = {
+      ...existing,
       id, source: existing?.source || "mine", isMine: true,
       isFavorite: Boolean(existing?.isFavorite),
       favTag: existing?.favTag || "like",
@@ -4367,8 +4558,8 @@ function bindEvents() {
       prepTime: Number(document.getElementById("edPrepTime").value) || 0,
       cookTime: Number(document.getElementById("edCookTime").value) || 0,
       calories: Number(document.getElementById("edCalories").value) || 0,
-      videoUrl: document.getElementById("edVideoUrl").value.trim(),
-      image: state.pendingUploadImage || existing?.image || "https://images.unsplash.com/photo-1495521821757-a1efb6729352?auto=format&fit=crop&w=900&q=80",
+      videoUrl: video, _manualVideo: Boolean(video),
+      image: cmsImageUrl(image) || "./recipe-placeholder.svg",
       prepAhead: document.getElementById("edPrepAhead").value.split(/\r?\n/).map(s => s.trim()).filter(Boolean),
       ingredients: document.getElementById("edIngredients").value.split(/\r?\n/).map(line => {
         const parts = line.split("|").map(x => x.trim());
@@ -4381,9 +4572,9 @@ function bindEvents() {
       }).filter(s => s.text),
       tips: document.getElementById("edTips").value.trim()
     };
-    await saveRecipeToLibrary(rec);
+    if (!await saveRecipeToLibrary(rec)) return;
     document.getElementById("recipeEditorForm").classList.add("hidden");
-    showToast("✅ המתכון נשמר בספר המתכונים ובענן!");
+    showToast("✅ המתכון נשמר בספר המתכונים!");
     switchView("favorites");
     openRecipeModal(rec);
   };
@@ -4454,17 +4645,19 @@ function bindEvents() {
 
   // Auth & Settings & Backup
   const doLogin = async () => {
-    if (!state.auth) { switchView("account"); document.getElementById("authGate").classList.add("hidden"); return showToast("הדבק תחילה Firebase Config במסך חשבון"); }
+    if (!state.auth) {
+      showToast(langText("טוען את חיבור Google...", "Loading Google sign-in..."));
+      await Promise.race([initFirebase(), new Promise(r => setTimeout(r, 6500))]);
+      if (!state.auth) return showToast(langText("הענן לא זמין כרגע. הספר המקומי עדיין עובד.", "Cloud is unavailable. The local cookbook still works."));
+    }
     const p = new GoogleAuthProvider(); p.setCustomParameters({ prompt: "select_account" });
     try {
       await signInWithPopup(state.auth, p);
-      localStorage.removeItem(KEYS.LOCAL_BYPASS);
+      showToast(langText("לאחר אישור, פתחו את ספר החשבון מהמסך הזה.", "Once approved, open the account cookbook here."));
     } catch (e) {
       if (e.code === "auth/popup-closed-by-user") return;
       if (["auth/popup-blocked", "auth/cancelled-popup-request", "auth/operation-not-supported-in-this-environment"].includes(e.code)) {
-        showToast("🔄 מעביר למסך התחברות Google...");
-        signInWithRedirect(state.auth, p).catch(err => showToast(`❌ ${err.message}`));
-        return;
+        return showToast(langText("לא ניתן לפתוח חלון Google. אפשרו חלונות קופצים ופתחו את האתר בדפדפן רגיל, לא מתוך אפליקציה.", "The Google window could not open. Allow pop-ups and open the site in a standalone browser."));
       }
       showToast(`❌ ${e.message}`);
     }
@@ -4472,17 +4665,27 @@ function bindEvents() {
   document.getElementById("btnGoogleSignIn").onclick = doLogin;
   document.getElementById("btnGoogleLoginGate").onclick = doLogin;
   document.getElementById("btnContinueLocal").onclick = () => { localStorage.setItem(KEYS.LOCAL_BYPASS, "1"); document.getElementById("authGate").classList.add("hidden"); };
-  const doLogout = async () => { if (state.auth) await signOut(state.auth); localStorage.removeItem(KEYS.SAVED); localStorage.removeItem(KEYS.SHOPPING); location.reload(); };
+  const doLogout = async () => {
+    setCloudTab(""); enterAccountViewOnReload();
+    try { if (state.auth) await signOut(state.auth); location.reload(); }
+    catch { showToast(langText("לא הצלחנו להתנתק. נסו שוב.", "Could not sign out. Try again.")); }
+  };
+  document.getElementById("btnOpenAccountWorkspace").onclick = () => {
+    if (!authEligible || !state.user?.uid) return;
+    if (confirm(langText(`לפתוח את ספר החשבון של ${state.user.email}? הספר המקומי לא יועתק לענן.`, `Open the cookbook for ${state.user.email}? Your local cookbook will not be copied to the cloud.`))) {
+      setCloudTab(JSON.stringify([cloudProject, state.user.uid])); enterAccountViewOnReload(); location.reload();
+    }
+  };
+  document.getElementById("btnUseLocalWorkspace").onclick = () => { setCloudTab(""); enterAccountViewOnReload(); location.reload(); };
   document.getElementById("btnGoogleSignOut").onclick = doLogout;
   document.getElementById("btnGateSignOut").onclick = doLogout;
-  document.getElementById("btnForceSync").onclick = async () => { await saveUserProfileToCloud(); showToast("☁️ סונכרן בהצלחה!"); };
 
   const switchSiteLanguage = async (nextLang) => {
     state.settings.lang = nextLang === "en" ? "en" : "he";
     state.settings.updatedAt = new Date().toISOString();
     saveLocal(KEYS.SETTINGS, state.settings);
     applyLanguage();
-    await saveUserProfileToCloud(true);
+    await saveUserProfileToCloud();
     state.deck = [];
     state.randomQueue = [];
     refillSwipeDeck();
@@ -4503,7 +4706,7 @@ function bindEvents() {
     state.settings.aiTranslate = e.target.checked;
     state.settings.updatedAt = new Date().toISOString();
     saveLocal(KEYS.SETTINGS, state.settings);
-    await saveUserProfileToCloud(true);
+    await saveUserProfileToCloud();
   });
 
   // ✡️ אירועי סינון כשרות, אלרגיות והחרגות (מתעדכן מיידית בכל האתר + סנכרון לענן)
@@ -4518,7 +4721,7 @@ function bindEvents() {
     saveLocal(KEYS.SETTINGS, state.settings);
     await refreshCustomExclusionsEn();
     renderActiveDietaryBanner();
-    saveUserProfileToCloud(true);
+    saveUserProfileToCloud();
     state.deck = [];
     state.randomQueue = [];
     saveSessionState({ topSwipeRecipe: null });
@@ -4533,7 +4736,7 @@ function bindEvents() {
     if (!silent) {
       showToast(state.settings.lang === "en"
         ? "🛡️ Dietary & kosher filters updated across the entire site!"
-        : "🛡️ סינון הכשרות והאלרגיות עודכן בכל האתר וסונכרן לענן!");
+        : "🛡️ סינון הכשרות והאלרגיות עודכן בכל האתר!");
     }
   };
 
@@ -4586,17 +4789,12 @@ function bindEvents() {
     state.settings.openrouterKey = document.getElementById("inpOpenRouterKey").value.trim();
     state.settings.spoonacularKey = document.getElementById("inpSpoonacularKey").value.trim();
     state.settings.youtubeKey = (document.getElementById("inpYoutubeKey")?.value || "").trim();
-    const fbRaw = document.getElementById("inpFirebaseCfg").value.trim();
-    if (fbRaw) {
-      try { state.settings.firebaseConfig = JSON.parse(fbRaw); } catch { return showToast("❌ Firebase JSON invalid"); }
-    }
     state.settings.updatedAt = new Date().toISOString();
     saveLocal(KEYS.SETTINGS, state.settings);
     updateApiKeyStatusDots();
     applyLanguage();
-    await saveUserProfileToCloud(true);
-    showToast(state.settings.lang === "en" ? "✅ Settings & API keys saved & synced to cloud!" : "✅ כל המפתחות וההגדרות נשמרו וסונכרנו לענן!");
-    if (fbRaw && !state.fbApp) setTimeout(() => location.reload(), 600);
+    await saveUserProfileToCloud();
+    showToast(state.settings.lang === "en" ? "✅ Settings saved. API keys stay on this device." : "✅ ההגדרות נשמרו. מפתחות API נשארים במכשיר.");
   };
 
   document.getElementById("btnTestAiKeys").onclick = async () => {
@@ -4636,12 +4834,7 @@ function bindEvents() {
     out.textContent = checks.join("  |  ");
   };
 
-  document.getElementById("adminAddEmailForm").onsubmit = async (e) => {
-    e.preventDefault();
-    const inp = document.getElementById("adminAddEmailInput");
-    const em = inp.value.trim().toLowerCase();
-    if (em && state.db) { await setDoc(doc(state.db, "allowedUsers", em), { email: em, status: "approved", updatedAt: new Date().toISOString() }, { merge: true }); inp.value = ""; showToast(`✅ ${em} אושר!`); }
-  };
+  bindCloudAccessAdmin();
 
   // Full Sync + Full Export (JSON & Complete Categorized TXT with Every Recipe Part)
   const formatSingleRecipeText = (r, factor = 1) => {
@@ -4659,9 +4852,9 @@ function bindEvents() {
     const lines = [
       `🍽️ ${r.title || "מתכון"}`,
       `${isHe ? "קטגוריה" : "Category"}: ${catLabel(r.category)}${r.area ? ` | ${isHe ? "מטבח" : "Cuisine"}: ${areaLabel(r.area)}` : ""} | ${isHe ? "מנות" : "Servings"}: ${effServ}`,
-      `${isHe ? "זמנים" : "Time"}: ${t("prep")} ${r.prepTime || 15} ${t("mins")} + ${t("cook")} ${r.cookTime || 25} ${t("mins")}${r.calories ? ` | ~${r.calories} ${t("kcalPerServing")}` : ""}`
+      `${isHe ? "זמנים" : "Time"}: ${t("prep")} ${r.prepTime || 15} ${t("mins")} + ${t("cook")} ${r.cookTime || 25} ${t("mins")}${r.calories ? ` | ~${Number(r.calories) || 0} ${t("kcalPerServing")}` : ""}`
     ];
-    if (r.userRating) lines.push(`⭐ ${isHe ? "הדירוג האישי שלי" : "My Rating"}: ${r.userRating}/10`);
+    if (r.userRating) lines.push(`⭐ ${isHe ? "הדירוג האישי שלי" : "My Rating"}: ${Number(r.userRating) || 0}/10`);
     if (r.description) lines.push(`${isHe ? "תיאור" : "Description"}: ${r.description}`);
     if (r.videoUrl) lines.push(`🎥 ${isHe ? "סרטון הדרכה ראשי" : "Main Video"}: ${r.videoUrl}`);
     if (prep.length) lines.push(`\n🔪 ${isHe ? "הכנות מראש" : "Prep Ahead"}:\n${prep.join("\n")}`);
@@ -4681,19 +4874,21 @@ function bindEvents() {
   };
 
   const syncAllChoicesToCloud = async () => {
-    if (!state.user || !state.isApproved || !state.db) {
-      return showToast(state.settings.lang === "en" ? "Sign in with Google first to sync to cloud" : "התחבר עם Google כדי לסנכרן לענן");
+    if (!canSync() || !state.cloudLoaded || !navigator.onLine) {
+      return showToast(langText("פתחו ספר חשבון וחכו לחיבור לענן לפני הסנכרון.", "Open the account cookbook and wait for cloud access before syncing."));
     }
+    const email = state.user.email;
+    if (!confirm(langText(`לסנכרן את הספר של ${email}? הסנכרון שולח מתכונים והעדפות מהמכשיר, ועשוי להחליף שינויים ממכשיר אחר.`, `Sync ${email}? This sends recipes and preferences on this device and may replace changes from another device.`))) return;
     setBusy(true);
     try {
       const allRecs = Object.values(state.savedRecipes);
       await Promise.all(allRecs.map(rec =>
         setDoc(doc(state.db, "users", state.user.uid, "recipes", rec.id), JSON.parse(JSON.stringify(rec)), { merge: true })
       ));
-      await saveUserProfileToCloud(true);
+      if (!(await saveUserProfileToCloud(true))) throw new Error("Cloud not ready");
       showToast(state.settings.lang === "en"
-        ? `☁️ Synced all ${allRecs.length} choices, settings & keys to cloud!`
-        : `☁️ סונכרנו לענן כל ${allRecs.length} הבחירות, המתכונים, ההגדרות והמפתחות!`);
+        ? `☁️ Synced all ${allRecs.length} choices and preferences to cloud!`
+        : `☁️ סונכרנו לענן כל ${allRecs.length} הבחירות, המתכונים וההגדרות!`);
     } catch (err) {
       showToast(`❌ ${err.message}`);
     } finally { setBusy(false); }
@@ -4702,19 +4897,18 @@ function bindEvents() {
   const exportFullJsonFile = () => {
     const payload = {
       app: "MEIR TASTE LAB",
-      schema: 3,
+      schema: 4,
       exportedAt: new Date().toISOString(),
       savedRecipes: state.savedRecipes,
       shoppingList: state.shoppingList,
       seenIds: Array.from(state.seenIds),
-      settings: state.settings,
-      cms: state.cms
+      settings: cloudPreferences(state.settings)
     };
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: "application/json;charset=utf-8" }));
     a.download = `Meir_Chefs_Cut_Full_Backup_${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
-    showToast(state.settings.lang === "en" ? "✅ Full JSON backup downloaded!" : "✅ גיבוי JSON מלא (כל הבחירות, המתכונים והמפתחות) ירד!");
+    showToast(state.settings.lang === "en" ? "✅ Full JSON backup downloaded!" : "✅ גיבוי JSON מלא (כל הבחירות, המתכונים וההגדרות) ירד!");
   };
 
   const exportFullTxtFile = () => {
@@ -4761,11 +4955,11 @@ function bindEvents() {
     }
 
     const fullPayload = {
+      app: "MEIR TASTE LAB", schema: 4,
       savedRecipes: state.savedRecipes,
       shoppingList: state.shoppingList,
       seenIds: Array.from(state.seenIds),
-      settings: state.settings,
-      cms: state.cms
+      settings: cloudPreferences(state.settings)
     };
     out.push("============================================================");
     out.push(`[MCC_FULL_BACKUP_JSON]:${JSON.stringify(fullPayload)}`);
@@ -4784,40 +4978,72 @@ function bindEvents() {
   document.getElementById("btnFavSyncCloud")?.addEventListener("click", syncAllChoicesToCloud);
   document.getElementById("btnForceSync").onclick = syncAllChoicesToCloud;
 
+  const readBackupData = (input) => {
+    if (!input || typeof input !== "object" || input.app !== "MEIR TASTE LAB" || ![2, 3, 4].includes(input.schema)) throw new Error("backup format");
+    const items = input.savedRecipes;
+    if (items && (typeof items !== "object" || Array.isArray(items))) throw new Error("recipes format");
+    const records = Object.values(items || {}).filter(r => r && typeof r.id === "string" && /^[\w.-]{1,150}$/.test(r.id) && !Object.hasOwn(Object.prototype, r.id) && typeof r.title === "string" && Array.isArray(r.ingredients) && Array.isArray(r.steps));
+    if (records.length !== Object.keys(items || {}).length) throw new Error("recipe format");
+    return { records, input };
+  };
+  const restoreBackup = async ({ records, input }) => {
+    const destination = isAccountWorkspace() ? state.user.email : langText("הספר המקומי", "the local cookbook");
+    if (isAccountWorkspace() && (!state.cloudLoaded || !navigator.onLine)) {
+      return showToast(langText("חכו שהענן יהיה זמין לפני ייבוא לספר החשבון.", "Wait for cloud access before importing into the account cookbook."));
+    }
+    if (!confirm(langText(`לשחזר אל ${destination}? מתכונים קיימים יישארו, מזהים שכבר קיימים יידלגו. רשימת הקניות וההעדפות יוחלפו אם הן כלולות.`, `Restore into ${destination}? Existing recipe IDs are kept. Shopping and preferences are replaced if included.`))) return;
+    if (input.settings && typeof input.settings === "object") {
+      const prefs = cloudPreferences(state.settings);
+      for (const key of Object.keys(prefs)) if (typeof input.settings[key] === typeof prefs[key] && input.settings[key] !== null) prefs[key] = input.settings[key];
+      state.settings = { ...state.settings, ...prefs };
+      saveLocal(KEYS.SETTINGS, state.settings);
+      populateSettingsUI(); applyLanguage();
+    }
+    if (Array.isArray(input.shoppingList)) { state.shoppingList = input.shoppingList.filter(x => x && typeof x.text === "string"); saveLocal(KEYS.SHOPPING, state.shoppingList); renderShoppingList(); }
+    if (Array.isArray(input.seenIds)) { input.seenIds.filter(id => typeof id === "string").forEach(id => state.seenIds.add(id)); saveLocal(KEYS.SWIPE_MEM, Array.from(state.seenIds).slice(-1200)); }
+    const account = isAccountWorkspace();
+    let complete = true;
+    for (const rec of records) {
+      if (!Object.hasOwn(state.savedRecipes, rec.id) && !(await saveRecipeToLibrary(rec, { confirmCloud: account }))) complete = false;
+    }
+    // A personal restore must never publish site-wide design, even for an admin.
+    if (account && !(await saveUserProfileToCloud())) complete = false;
+    renderFavoritesGrid();
+    showToast(complete
+      ? langText("הגיבוי שוחזר לספר הנבחר, ללא מפתחות API או הגדרות אתר כלליות.", "Backup restored to the selected cookbook, without API keys or site-wide settings.")
+      : langText("השחזור לא הושלם. בדקו מה נשמר בספר לפני ניסיון נוסף. אם חיבור הענן חזר, אפשר לסנכרן ידנית.", "Restore did not finish. Check what was saved before retrying. If the cloud is back online, you can sync manually."));
+  };
+  document.getElementById("btnRestoreLegacy").onclick = async () => {
+    try {
+      await restoreBackup(readBackupData({ app: "MEIR TASTE LAB", schema: 3, savedRecipes: readRaw(KEYS.SAVED, {}), shoppingList: readRaw(KEYS.SHOPPING, null), settings: readRaw(KEYS.SETTINGS, null), seenIds: readRaw(KEYS.SWIPE_MEM, []) }));
+    } catch { showToast(langText("לא ניתן לשחזר את נתוני הגרסה הקודמת.", "The previous version's data could not be restored.")); }
+  };
   document.getElementById("inputImportBackup").onchange = async (e) => {
     const f = e.target.files?.[0]; if (!f) return;
     try {
       const raw = (await f.text()).replace(/^\uFEFF/, "").trim();
       const match = raw.match(/\[MCC_FULL_BACKUP_JSON\]:(\{[\s\S]*\})$/);
-      const parsed = match ? JSON.parse(match[1]) : JSON.parse(raw);
-      if (parsed.settings) { state.settings = { ...state.settings, ...parsed.settings }; saveLocal(KEYS.SETTINGS, state.settings); populateSettingsUI(); applyLanguage(); }
-      if (Array.isArray(parsed.shoppingList)) { state.shoppingList = parsed.shoppingList; saveShoppingAndSync(); }
-      if (Array.isArray(parsed.seenIds)) { parsed.seenIds.forEach(id => state.seenIds.add(id)); saveLocal(KEYS.SWIPE_MEM, Array.from(state.seenIds)); }
-      if (parsed.savedRecipes) {
-        for (const rec of Object.values(parsed.savedRecipes)) await saveRecipeToLibrary(rec);
-      }
-      if (parsed.cms && typeof parsed.cms === "object") {
-        await saveCmsConfig(parsed.cms, "");
-      }
-      await saveUserProfileToCloud(true);
-      renderFavoritesGrid();
-      showToast(state.settings.lang === "en" ? "✅ Full backup restored & synced!" : "✅ הגיבוי (כל הבחירות, המתכונים, הקניות והמפתחות) שוחזר וסונכרן!");
-    } catch { showToast("❌ שגיאה בקריאת קובץ הגיבוי"); }
-    e.target.value = "";
+      const parsed = JSON.parse(match ? match[1] : raw);
+      if (match && !parsed.app && !parsed.schema) Object.assign(parsed, { app: "MEIR TASTE LAB", schema: 3 });
+      await restoreBackup(readBackupData(parsed));
+    } catch { showToast(langText("קובץ הגיבוי לא תקין.", "Invalid backup file.")); }
+    finally { e.target.value = ""; }
   };
 
   // Scroll Dock & Legal
   const dock = document.getElementById("scrollDock"), up = document.getElementById("scrollTopBtn"), down = document.getElementById("scrollBotBtn"), div = document.getElementById("scrollDockDiv");
   const updateDock = () => {
     const max = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
-    if (max < 220) { dock.classList.add("is-hidden"); return; }
-    const y = window.scrollY, showUp = y > 120, showDown = y < max - 120;
+    const y = window.scrollY, showUp = max > 30 && y > 12, showDown = max > 30 && y < max - 12;
     dock.classList.toggle("is-hidden", !showUp && !showDown);
     up.style.display = showUp ? "grid" : "none"; down.style.display = showDown ? "grid" : "none"; div.style.display = (showUp && showDown) ? "block" : "none";
   };
   up.onclick = () => window.scrollTo({ top: 0, behavior: "smooth" });
   down.onclick = () => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "smooth" });
   window.addEventListener("scroll", updateDock, { passive: true });
+  window.addEventListener("resize", updateDock, { passive: true });
+  new ResizeObserver(updateDock).observe(document.querySelector("main"));
+  updateDock();
 
   document.getElementById("btnOpenLegal").onclick = () => {
     document.getElementById("btnCloseLegal").classList.remove("hidden");
@@ -4827,7 +5053,7 @@ function bindEvents() {
     if (wasHidden) pushNavHistoryEntry("modal", "legalModalOverlay");
   };
   document.getElementById("btnCloseLegal").onclick = () => closeModal("legalModalOverlay");
-  document.getElementById("btnAcceptLegal").onclick = () => { localStorage.setItem(KEYS.LEGAL, "1"); closeModal("legalModalOverlay"); };
+  document.getElementById("btnAcceptLegal").onclick = () => { saveLocal(KEYS.LEGAL, 1); closeModal("legalModalOverlay"); };
 
   // PWA Install
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("./sw.js").catch(() => {});
@@ -4863,7 +5089,7 @@ async function prefetchRandomRecipes() {
 // 🛠️ מערכת עריכה מלאה ללא קוד (Full CMS + Live Edit — ברמה של hadad-360 ומעבר)
 // =========================================================================
 function canEditCms() {
-  return Boolean(state.isAdmin || !state.user);
+  return !isAccountWorkspace() || canPublishCms();
 }
 
 function setCmsSyncStatus(status, label) {
@@ -4881,62 +5107,155 @@ function closeCmsQuickMenu() {
 
 function updateCmsAdminVisibility() {
   const allow = canEditCms();
+  for (const id of ["btnToggleLiveEdit", "btnAccountLiveEdit"]) document.getElementById(id).hidden = !canPublishCms();
+  if (state.liveEditMode && !canPublishCms()) setLiveEditMode(false);
   document.getElementById("btnHeaderCmsMenu")?.classList.toggle("hidden", !allow);
   document.getElementById("accountCmsCard")?.classList.toggle("hidden", !allow);
   if (!allow) {
     closeCmsQuickMenu();
     if (state.liveEditMode) setLiveEditMode(false);
+    if (state.cmsDraft) applyCmsTheme(state.cms);
+    state.cmsDraft = null;
+    document.getElementById("cmsStudioModal")?.classList.add("hidden");
   }
   const lbl = document.getElementById("cmsAdminLabel");
   if (lbl) lbl.textContent = state.isAdmin ? "👑 ניהול האתר (ענן)" : "🛠️ עריכת האתר (מקומי)";
-  setCmsSyncStatus("online", state.isAdmin ? "מסונכרן לענן ✓" : "שמירה מקומית ✓");
+  setCmsSyncStatus("online", isAccountWorkspace() ? (confirmedCmsStamp === undefined ? "ממתין לקריאת הענן" : "העיצוב בענן נטען ✓") : "שמירה מקומית בלבד");
+}
+
+function canPublishCms() {
+  const u = state.auth?.currentUser;
+  return isAccountWorkspace() && state.isAdmin && Boolean(state.db && u?.uid === workspace &&
+    u.emailVerified && state.isApproved);
+}
+
+function cmsStamp(value) {
+  return JSON.stringify(value, (_, v) => v && typeof v === "object" && !Array.isArray(v) && Object.getPrototypeOf(v) === Object.prototype
+    ? Object.fromEntries(Object.keys(v).sort().map(k => [k, v[k]])) : v);
+}
+
+function cmsPublicCacheKey() {
+  const project = cloudProject || getFbCfg()?.projectId || DEFAULT_FIREBASE_CONFIG.projectId;
+  return project === DEFAULT_FIREBASE_CONFIG.projectId ? KEYS.CMS : `${KEYS.CMS}:public:${project}`;
+}
+
+function syncNewerLocalDesign() {
+  if (isAccountWorkspace()) return;
+  const saved = readRaw(KEYS.CMS + ":local", null);
+  if (saved && cmsStamp(mergeCmsConfig(saved)) !== cmsStamp(state.cms)) {
+    state.cms = mergeCmsConfig(saved);
+    applyLanguage();
+    refreshEditedStarters();
+  }
+}
+
+function cmsEditBase() {
+  return { uid: workspace, project: cloudProject, stamp: isAccountWorkspace()
+    ? confirmedCmsStamp : cmsStamp(readRaw(KEYS.CMS + ":local", null)) };
 }
 
 function subscribeCmsFromCloud() {
   if (!state.db) return;
   if (state.unsubCms) { state.unsubCms(); state.unsubCms = null; }
-  state.unsubCms = onSnapshot(doc(state.db, "siteConfig", "main"), (snap) => {
-    if (!snap.exists() || state.liveEditSession) return;
-    state.cms = mergeCmsConfig(snap.data());
-    saveLocal(KEYS.CMS, state.cms);
-    applyCmsToDom();
-    setCmsSyncStatus("online", "מסונכרן לענן ✓");
-  }, () => {});
+  state.unsubCms = onSnapshot(doc(state.db, "siteConfig", "main"), { includeMetadataChanges: true }, (snap) => {
+    if (snap.metadata.fromCache || snap.metadata.hasPendingWrites) return;
+    const raw = snap.exists() ? snap.data() : null;
+    confirmedCmsStamp = cmsStamp(raw);
+    publicCms = mergeCmsConfig(raw);
+    saveLocal(cmsPublicCacheKey(), publicCms);
+    if ((!isAccountWorkspace() && readRaw(KEYS.CMS + ":local", null)) || state.liveEditSession) return;
+    const startersChanged = cmsStamp([state.cms.starterRecipes, state.cms.filters]) !== cmsStamp([publicCms.starterRecipes, publicCms.filters]);
+    state.cms = mergeCmsConfig(structuredClone(publicCms));
+    if (booted) { applyLanguage(); if (startersChanged) refreshEditedStarters(); }
+    if (state.isAdmin) setCmsSyncStatus("online", "העיצוב בענן נטען ✓");
+  }, () => { confirmedCmsStamp = undefined; });
 }
 
-async function saveCmsConfig(nextCms = state.cms, msg = "✅ שינויי העריכה נשמרו ופורסמו!") {
-  state.cms = mergeCmsConfig(nextCms);
-  saveLocal(KEYS.CMS, state.cms);
-  applyCmsToDom();
-  if (state.db && state.isAdmin) {
-    if (new Blob([JSON.stringify(state.cms)]).size > 950000) {
-      return showToast("⚠️ משקל הגדרות האתר חורג מ-1MB (הקטן תמונה ונסה שוב)");
-    }
-    setCmsSyncStatus("saving", "שומר לענן...");
-    try {
-      await setDoc(doc(state.db, "siteConfig", "main"), state.cms);
-      setCmsSyncStatus("online", "מסונכרן לענן ✓");
-    } catch (e) {
-      setCmsSyncStatus("error", "שגיאת שמירה");
-      return showToast(`❌ שמירת CMS לענן נכשלה: ${e.message}`);
-    }
+async function saveCmsConfig(nextCms, base) {
+  if (cmsSaving || !base || !canEditCms() || base.uid !== workspace || (isAccountWorkspace() && base.project !== cloudProject)) return false;
+  const next = mergeCmsConfig(structuredClone(nextCms));
+  if (isAccountWorkspace()) {
+    for (const k of Object.keys(next)) if (!Object.hasOwn(DEFAULT_CMS_CONFIG, k) || k === "customCode") delete next[k];
+    delete next.theme.customCss;
   }
-  if (msg) showToast(msg);
+  const invalid = validateCmsDraft(next);
+  if (invalid) { showToast(invalid); return false; }
+  // Keep navigation usable, even when a previous editor hid all five buttons.
+  if (!Object.values(next.navTabs).some(tab => tab.visible !== false)) {
+    showToast("יש להשאיר לפחות לשונית ניווט אחת גלויה."); return false;
+  }
+  if (new Blob([JSON.stringify(next)]).size > 900000) {
+    showToast("העיצוב גדול מדי לשמירה. הקטינו תמונות ונסו שוב."); return false;
+  }
+  const cloud = isAccountWorkspace();
+  if (cloud && (base.stamp === undefined || !navigator.onLine)) {
+    showToast("אי אפשר לפרסם לפני שגרסת הענן אומתה. אפשר להוריד את הטיוטה מהסטודיו."); return false;
+  }
+  cmsSaving = true;
+  try {
+    if (cloud) {
+      setCmsSyncStatus("saving", "מפרסם לענן…");
+      await runTransaction(state.db, async tx => {
+        const ref = doc(state.db, "siteConfig", "main");
+        const snap = await tx.get(ref);
+        if (!canPublishCms() || workspace !== base.uid || cloudProject !== base.project) throw Error("access");
+        if (cmsStamp(snap.exists() ? snap.data() : null) !== base.stamp) throw Error("conflict");
+        tx.set(ref, next);
+      });
+      if (!canPublishCms() || workspace !== base.uid || cloudProject !== base.project) return false;
+      publicCms = mergeCmsConfig(structuredClone(next));
+      confirmedCmsStamp = cmsStamp(next);
+      saveLocal(cmsPublicCacheKey(), next);
+      setCmsSyncStatus("online", "העיצוב פורסם בענן ✓");
+    } else {
+      if (cmsEditBase().stamp !== base.stamp) throw Error("conflict");
+      if (!saveLocal(KEYS.CMS + ":local", next)) return false;
+    }
+    const previous = state.liveEditSession?.snapCms ?? state.cms;
+    const dataChanged = cmsStamp([previous.starterRecipes, previous.filters]) !== cmsStamp([next.starterRecipes, next.filters]);
+    state.cms = next;
+    applyLanguage();
+    if (dataChanged) refreshEditedStarters();
+    showToast(cloud ? "העיצוב פורסם באתר." : "העיצוב נשמר בדפדפן הזה בלבד.");
+    return true;
+  } catch (e) {
+    if (cloud) setCmsSyncStatus("error", "הפרסום נכשל");
+    showToast(e.message === "conflict" ? "העיצוב השתנה מאז פתיחת העורך. הורידו את הטיוטה ופתחו את הגרסה המעודכנת לפני שתנסו שוב." : "לא ניתן לפרסם כעת. הטיוטה בעורך לא נמחקה.");
+    return false;
+  } finally { cmsSaving = false; }
+}
+
+function refreshEditedStarters() {
+  const current = new Map(getActiveStarterRecipes().map(r => [r.id, r]));
+  state.deckReqSeq++;
+  state.isLoadingDeck = false;
+  const update = list => list.flatMap(r => {
+    if (r.source !== "starter" && !String(r.id).startsWith("starter_")) return [r];
+    const fresh = current.get(r.id);
+    return fresh && isRecipeAllowedByDietary(fresh) ? [structuredClone(fresh)] : [];
+  });
+  state.deck = update(state.deck);
+  state.discoverList = update(state.discoverList);
+  renderSwipeDeck();
+  renderDiscoverGrid();
+  fetchGlobalRecipes({ query: document.getElementById("globalSearchInput")?.value.trim() || "", category: state.activeDiscoverCat, area: document.getElementById("globalAreaSelect")?.value || "" });
+  if (state.activeView === "swipe") refillSwipeDeck();
 }
 
 async function compressCmsImage(file, maxW = 900, maxLen = 280000) {
+  if (!/^image\/(?:png|jpeg|webp|gif|avif|bmp|heic|heif)$/i.test(file.type) || file.size > 16_000_000) throw Error("image");
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => {
       const img = new Image();
       img.onload = () => {
-        const sc = Math.min(1, maxW / img.width);
+        const sc = Math.min(1, maxW / Math.max(img.width, img.height));
         const cv = document.createElement("canvas");
-        cv.width = Math.round(img.width * sc); cv.height = Math.round(img.height * sc);
+        cv.width = Math.max(1, Math.round(img.width * sc)); cv.height = Math.max(1, Math.round(img.height * sc));
         cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
         let q = 0.82, out = cv.toDataURL("image/jpeg", q);
         while (out.length > maxLen && q > 0.35) { q -= 0.1; out = cv.toDataURL("image/jpeg", q); }
-        resolve(out);
+        if (out.length > maxLen) reject(Error("image-size")); else resolve(out);
       };
       img.onerror = reject; img.src = reader.result;
     };
@@ -4949,29 +5268,29 @@ function applyCmsTheme(cms = state.cms) {
   if (!st) { st = document.createElement("style"); st.id = "cmsDynamicThemeStyle"; document.head.appendChild(st); }
   const th = cms.theme || {};
   const ly = cms.layout || {};
-  const safeCss = IS_SAFE_MODE ? "" : String(th.customCss || "").replace(/<\/style/gi, "");
+  const color = (k, fallback) => typeof th[k] === "string" && /^#[\da-f]{6}$/i.test(th[k]) ? th[k] : fallback;
   st.textContent = `
-    html { font-size: ${Math.max(85, Math.min(120, Number(ly.fontScale) || 100))}%; background: ${th.bg || "#090d16"}; }
+    html { font-size: ${Math.max(85, Math.min(120, Number(ly.fontScale) || 100))}%; background: ${color("bg", "#090d16")}; }
     :root {
-      --bg: ${th.bg || "#090d16"}; --bg-card: ${th.bgCard || "#111827"};
-      --primary: ${th.primary || "#6366f1"}; --accent: ${th.accent || "#f59e0b"};
-      --text: ${th.text || "#f8fafc"}; --success: ${th.success || "#10b981"};
-      --danger: ${th.danger || "#f43f5e"}; --radius: ${Math.max(8, Math.min(32, Number(ly.radius) || 20))}px;
+      --bg: ${color("bg", "#090d16")}; --bg-card: ${color("bgCard", "#111827")};
+      --primary: ${color("primary", "#6366f1")}; --accent: ${color("accent", "#f59e0b")};
+      --text: ${color("text", "#f8fafc")}; --success: ${color("success", "#10b981")};
+      --danger: ${color("danger", "#f43f5e")}; --radius: ${Math.max(8, Math.min(32, Number(ly.radius) || 20))}px;
     }
     body { background: radial-gradient(circle at top right, color-mix(in srgb, var(--primary) 20%, var(--bg)) 0%, var(--bg) 56%, #05070d 100%); }
-    .recipe-grid { grid-template-columns: repeat(auto-fill, minmax(${Math.max(190, Math.min(420, Number(ly.cardMinWidth) || 260))}px, 1fr)); }
+    .recipe-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, ${Math.max(190, Math.min(420, Number(ly.cardMinWidth) || 260))}px), 1fr)); }
     .recipe-card, .panel-box { border-radius: var(--radius); }
-    ${safeCss}
   `;
 }
 
 function registerInlineCmsTargets() {
-  const skipInside = "#cmsStudioModal, #liveEditDrawer, #cmsQuickMenu, #cmsCtxBackdrop, #floatingEditDock, #cardStack, #discoverGrid, #favoritesGrid, #aiChefResults, #shoppingListContainer, #recipeModalContent, #adminUsersList, #choicesStatsPills";
+  const skipInside = "#cmsStudioModal, #liveEditDrawer, #cmsQuickMenu, #cmsCtxBackdrop, #floatingEditDock, #cardStack, #discoverGrid, #favoritesGrid, #aiChefResults, #shoppingListContainer, #recipeModalContent, #adminUsersPanel, #choicesStatsPills";
   const skipIds = new Set(["syncBadge", "headerCartBadge", "discoverStatus", "aiChefStatus", "uploadAiStatus", "apiTestOut", "timerDisplay", "copyrightYear", "dietarySummaryBadge"]);
   let idx = 0;
 
   document.querySelectorAll("main h1, main h2, main h3, main p, main label, main button, main .item-txt, #swipeHints, .site-footer > span, #btnOpenLegal").forEach(el => {
-    if (el.dataset.cmsText || el.closest(skipInside)) return;
+    if (el.dataset.cmsText) { if (el.dataset.cmsText.startsWith("auto:")) idx++; return; }
+    if (el.closest(skipInside)) return;
     if (el.id && skipIds.has(el.id)) return;
     if (el.querySelector("input, select, textarea, span[id^='cnt-'], .fab-icon")) return;
     if (el.children.length > 0 && !el.matches("button, .cat-tab, .pill, .chip-btn")) return;
@@ -4987,32 +5306,8 @@ function registerInlineCmsTargets() {
   });
 }
 
-function applyCmsCustomCode(forceRun = false) {
-  const cc = state.cms?.customCode || {};
-  const on = cc.enabled !== false && !IS_SAFE_MODE;
-  let topHost = document.getElementById("cmsCustomHtmlTop");
-  if (!topHost) {
-    topHost = document.createElement("div"); topHost.id = "cmsCustomHtmlTop"; topHost.hidden = true;
-    document.querySelector("header.top-header")?.insertAdjacentElement("afterend", topHost);
-  }
-  const topHtml = on ? String(cc.htmlTop || "").trim() : "";
-  topHost.hidden = !topHtml;
-  if (state.lastCustomHtmlTop !== topHtml) { topHost.innerHTML = topHtml; state.lastCustomHtmlTop = topHtml; }
-
-  const botHost = document.getElementById("cmsCustomHtmlBottom");
-  if (botHost) {
-    const botHtml = on ? String(cc.htmlBottom || "").trim() : "";
-    botHost.hidden = !botHtml;
-    if (state.lastCustomHtmlBottom !== botHtml) { botHost.innerHTML = botHtml; state.lastCustomHtmlBottom = botHtml; }
-  }
-
-  window.TASTELAB_API = { state, applyCmsToDom, showToast, openCmsStudio, setLiveEditMode };
-  const jsCode = on ? String(cc.js || "").trim() : "";
-  if (jsCode && (forceRun || jsCode !== state.lastCustomJs)) {
-    state.lastCustomJs = jsCode;
-    try { new Function("api", jsCode)(window.TASTELAB_API); }
-    catch (err) { showToast(`⚠️ שגיאת JS מותאם: ${err.message}`); }
-  } else if (!jsCode) state.lastCustomJs = "";
+function applyCmsCustomCode() {
+  // Legacy custom code remains exportable as text, but is never executed in the cookbook origin.
 }
 
 function applyCmsToDom() {
@@ -5022,15 +5317,16 @@ function applyCmsToDom() {
 
   if (cms.pageTitle) document.title = cms.pageTitle;
   document.querySelectorAll(".brand-cut-pill").forEach(el => { if (cms.brandName) el.textContent = cms.brandName; });
-  const logoSrc = cms.brandLogo || "./icon.png";
-  document.querySelectorAll(".header-logo, .auth-logo").forEach(im => { im.src = logoSrc; im.style.display = ""; });
+  const logoSrc = (!IS_SAFE_MODE && cmsImageUrl(cms.brandLogo)) || "./icon.png";
+  document.querySelectorAll(".header-logo, .auth-logo").forEach(im => { im.referrerPolicy = "no-referrer"; im.src = logoSrc; im.alt = cms.brandName || "MEIR TASTE LAB"; im.style.display = ""; });
   document.querySelector('link[rel="icon"]')?.setAttribute("href", logoSrc);
 
   const ann = document.getElementById("siteAnnouncementBar");
   if (ann) {
     const showAnn = Boolean(cms.announcement?.enabled && String(cms.announcement?.text || "").trim());
     ann.hidden = !showAnn;
-    ann.className = `site-announcement-bar tone-${cms.announcement?.tone || "gold"}`;
+    const tone = ["gold", "success", "danger"].includes(cms.announcement?.tone) ? cms.announcement.tone : "gold";
+    ann.className = `site-announcement-bar tone-${tone}`;
     const aTxt = document.getElementById("siteAnnouncementText");
     if (aTxt) aTxt.textContent = cms.announcement?.text || "";
   }
@@ -5046,7 +5342,13 @@ function applyCmsToDom() {
     if (tx && cfg.label) tx.textContent = cfg.label;
   });
   const navBar = document.querySelector(".bottom-nav");
-  if (navBar && visibleTabs > 0) navBar.style.gridTemplateColumns = `repeat(${visibleTabs}, 1fr)`;
+  if (navBar) {
+    const tabs = [...navBar.querySelectorAll(".nav-item")];
+    const order = [...new Set([...(cms.navOrder || []), ...Object.keys(DEFAULT_CMS_CONFIG.navTabs)])];
+    order.forEach(k => { const el = tabs.find(btn => btn.dataset.view === k); if (el) navBar.append(el); });
+    if (!visibleTabs) { navBar.querySelector('[data-view="swipe"]').hidden = false; visibleTabs = 1; }
+    navBar.style.gridTemplateColumns = `repeat(${visibleTabs}, minmax(0, 1fr))`;
+  }
 
   const v = cms.visibility || {};
   document.getElementById("btnQuickRandom")?.classList.toggle("hidden", v.showRandomBtn === false);
@@ -5071,7 +5373,8 @@ function applyCmsToDom() {
 
   // צ׳יפים מהירים של שף AI (דינמיים לחלוטין)
   const chipsWrap = document.querySelector("#view-ai .ai-chips");
-  if (chipsWrap && Array.isArray(cms.aiQuickChips) && cms.aiQuickChips.length) {
+  if (chipsWrap && Array.isArray(cms.aiQuickChips)) {
+    chipsWrap.hidden = cms.aiQuickChips.length === 0;
     chipsWrap.innerHTML = cms.aiQuickChips.map(c =>
       `<button type="button" class="chip-btn" data-ai-prompt="${esc(c.prompt || c.label)}">${esc(c.label)}</button>`
     ).join("");
@@ -5100,24 +5403,150 @@ function applyCmsToDom() {
   if (cms.authGate?.loginBtn) { const b = document.getElementById("btnGoogleLoginGate"); if (b) b.textContent = cms.authGate.loginBtn; }
   if (cms.authGate?.localBtn) { const b = document.getElementById("btnContinueLocal"); if (b) b.textContent = cms.authGate.localBtn; }
 
-  // החלת עקיפות טקסט חופשיות בלי לדרוס תרגום שפה כשאין עקיפה
-  const ov = cms.textOverrides || {};
-  document.querySelectorAll("[data-cms-text]").forEach(el => {
-    const val = ov[el.dataset.cmsText];
-    if (val !== undefined && val !== "") el.textContent = val;
-  });
-  document.querySelectorAll("[data-cms-ph-key]").forEach(inp => {
-    const val = ov[inp.dataset.cmsPhKey];
-    inp.placeholder = (val !== undefined && val !== "") ? val : (inp.dataset.cmsDefaultPh || "");
-  });
-
+  applyCmsCopy(cms);
+  applyCmsFilters(cms);
+  renderCmsBlocks(cms);
   applyCmsCustomCode(false);
   if (state.liveEditMode) mountLiveEditPencils();
 }
 
+const CMS_FILTER_GROUPS = {
+  swipeCategoryPills: ["סינון במסך הגילוי", "swipeCat", "all", "deckCat"],
+  discoverCategoryTabs: ["סינון במאגר", "cat", "all", "activeDiscoverCat"],
+  favFilterTabs: ["סינון בספר האישי", "favCat", "allChoices", "activeFavCat"]
+};
+function cmsFilterRows(cfg, id) {
+  const [, attr, all] = CMS_FILTER_GROUPS[id];
+  const host = document.getElementById(id);
+  const nodes = [...host.children].filter(el => el.dataset[attr]);
+  const known = nodes.map(el => el.dataset[attr]);
+  const saved = cfg?.filters?.[id];
+  const fromFile = Array.isArray(saved?.order) ? saved.order.filter(k => known.includes(k)) : [];
+  const order = [...new Set([all, ...fromFile, ...known])];
+  const hidden = (Array.isArray(saved?.hidden) ? saved.hidden : []).filter(k => k !== all && known.includes(k));
+  return { host, order, hidden, nodes: new Map(nodes.map(el => [el.dataset[attr], el])) };
+}
+function applyCmsFilters(cms) {
+  for (const [id, [, , all, stateKey]] of Object.entries(CMS_FILTER_GROUPS)) {
+    const { host, order, hidden, nodes } = cmsFilterRows(cms, id);
+    const reset = hidden.includes(state[stateKey]);
+    if (reset && !state.liveEditSession) {
+      state[stateKey] = all;
+      if (stateKey === "deckCat") { state.deck = []; state.deckReqSeq++; state.isLoadingDeck = false; }
+      if (stateKey === "activeDiscoverCat") state.discoverAbortCtrl?.abort();
+    }
+    const current = [...nodes.values()].map(el => el);
+    order.forEach(k => {
+      const el = nodes.get(k); if (!el) return;
+      el.hidden = hidden.includes(k); el.classList.toggle("active", k === state[stateKey]);
+    });
+    // Order may include the default button already at the first index; append everyone when any move is needed.
+    if (order.some((k, i) => current[i] !== nodes.get(k))) order.forEach(k => { const el = nodes.get(k); if (el) host.append(el); });
+  }
+}
+
+function cmsCopyTargets() {
+  const fields = [];
+  const add = (el, attr, legacy, group, key = legacy) => fields.push({ el, attr, legacy, group, key });
+  document.querySelectorAll("[data-cms-text], [data-cms-ph-key]").forEach(el => {
+    const view = el.closest(".view")?.id;
+    const group = ({ "view-swipe": "גילוי", "view-discover": "מאגר", "view-ai": "שף AI", "view-upload": "עריכת מתכון אישי", "view-favorites": "הבחירות שלי", "view-shopping": "רשימת קניות" })[view];
+    // Do not repurpose authentication, permission, allergy, status or account-management controls.
+    if (!group || el.closest(".ai-chips, #uploadImgPreviewWrap, #swiperEmpty, #favEmpty, .status-line, [role=status], button[data-cms-tab]")) return;
+    if (el.dataset.cmsPhKey) add(el, "placeholder", el.dataset.cmsPhKey, group);
+    if (el.dataset.cmsText && !el.children.length && !el.matches("[data-swipe-cat], [data-cat], #favFilterTabs .cat-tab, #btnUndoSwipe")) {
+      // Keep old auto keys working while writing new overrides to a stable per-view field identifier.
+      const key = el.id ? `id:${el.id}` : `static:${view}:${domCopyPath(el)}`;
+      add(el, "text", el.dataset.cmsText, group, key);
+    }
+  });
+  document.querySelectorAll("[data-swipe-cat], #discoverCategoryTabs [data-cat], #favFilterTabs [data-choice-text], #globalAreaSelect option, #globalSortSelect option, #favSortSelect option, #edCategory option, #aiChefPeople option, #aiChefDiet option").forEach(el => {
+    const owner = el.closest("select, #swipeCategoryPills, #discoverCategoryTabs, #favFilterTabs");
+    if (!owner?.id || el.children.length) return;
+    const value = el.value || el.dataset.swipeCat || el.dataset.cat || el.closest("[data-fav-cat]")?.dataset.favCat || "default";
+    add(el, "text", el.dataset.cmsText, "קטגוריות ותפריטי בחירה", `choice:${owner.id}:${value}`);
+  });
+  ["btnHeaderHome", "btnHeaderAccount", "btnQuickShopping", "btnQuickRandom", "btnInstallPwa", "btnUndoSwipe"].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) add(el, "title", null, "שמות כפתורים לקוראי מסך", `title:${id}`);
+  });
+  return fields;
+}
+
+function domCopyPath(el) {
+  if (el.id) return el.id;
+  const parent = el.parentElement;
+  if (!parent) return el.tagName;
+  // The editor list only uses static copy, never rendered personal recipes, menus or shopping rows.
+  const sibs = [...parent.children].filter(c => c.tagName === el.tagName && !c.classList.contains("live-edit-pencil"));
+  return `${domCopyPath(parent)}/${el.tagName.toLowerCase()}:${sibs.indexOf(el)}`;
+}
+
+function readCmsCopy({ el, attr }) { return attr === "text" ? el.textContent : el.getAttribute(attr) || ""; }
+function writeCmsCopy({ el, attr }, text) {
+  if (attr === "text") { if (el.textContent !== text) el.textContent = text; }
+  else { el.setAttribute(attr, text); if (attr === "title") el.setAttribute("aria-label", text); }
+}
+function captureCmsCopy(item) {
+  const values = cmsTextDefaults.get(item.el) || {};
+  values[item.attr] = readCmsCopy(item);
+  cmsTextDefaults.set(item.el, values);
+}
+function applyCmsCopy(cms) {
+  const lang = state.settings.lang === "en" ? "en" : "he";
+  for (const item of cmsCopyTargets()) {
+    if (cmsTextDefaults.get(item.el)?.[item.attr] === undefined) captureCmsCopy(item);
+    const def = cmsTextDefaults.get(item.el)[item.attr];
+    const copies = cms.uiCopy?.[lang];
+    const val = copies && Object.hasOwn(copies, item.key) ? (copies[item.key] || def) : cms.textOverrides?.[item.legacy];
+    writeCmsCopy(item, typeof val === "string" && val ? val : def);
+  }
+}
+
+function cmsHttpsUrl(raw) {
+  try { const url = new URL(String(raw).trim()); return url.protocol === "https:" && !url.username && !url.password ? url.href : ""; }
+  catch { return ""; }
+}
+function cmsImageUrl(raw) {
+  const val = String(raw || "").trim();
+  if (/^\.\/(?:icon(?:1|-192)?\.png|recipe-placeholder\.svg)$/.test(val) || /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/i.test(val)) return val;
+  return cmsHttpsUrl(val);
+}
+function cmsVideoUrl(raw) {
+  const url = cmsHttpsUrl(raw);
+  if (!url) return "";
+  const parsed = parseAnyVideoUrl(url);
+  if (parsed?.embedType === "iframe" && new URL(parsed.src).hostname === new URL(location.href).hostname) return "";
+  if (parsed?.platform === "PeerTube" && !/\/videos\/embed\/[\w-]+\/?$/.test(new URL(url).pathname)) return "";
+  return url;
+}
+function renderCmsBlocks(cms) {
+  for (const [slot, id] of [["top", "cmsCustomHtmlTop"], ["bottom", "cmsCustomHtmlBottom"]]) {
+    const host = document.getElementById(id);
+    if (!host) continue;
+    const list = (cms.contentBlocks || []).map((b, idx) => ({ b, idx })).filter(({ b }) => b.visible !== false && (b.slot === "bottom" ? "bottom" : "top") === slot && (b.title || b.body || cmsImageUrl(b.image) || (b.label && cmsHttpsUrl(b.url))));
+    host.hidden = !list.length;
+    host.replaceChildren(...list.map(({ b, idx }) => {
+      const section = document.createElement("section"); section.className = "sub-card cms-public-block"; section.dataset.liveBlock = String(idx);
+      if (b.image && cmsImageUrl(b.image)) {
+        const img = document.createElement("img"); img.src = cmsImageUrl(b.image); img.alt = typeof b.alt === "string" ? b.alt : "";
+        img.loading = "lazy"; img.referrerPolicy = "no-referrer"; section.append(img);
+      }
+      if (b.title) { const h = document.createElement("h2"); h.textContent = b.title; section.append(h); }
+      if (b.body) { const p = document.createElement("p"); p.textContent = b.body; section.append(p); }
+      const url = cmsHttpsUrl(b.url);
+      if (b.label && url) {
+        const a = document.createElement("a"); a.href = url; a.textContent = b.label; a.target = "_blank"; a.rel = "noopener noreferrer"; a.className = "btn btn-xs btn-glass"; section.append(a);
+      }
+      return section;
+    }));
+  }
+}
+
 function setLiveEditMode(on) {
-  const next = Boolean(on && canEditCms());
+  const next = Boolean(on && canPublishCms());
   if (next && !state.liveEditMode) {
+    syncNewerLocalDesign();
     state.liveSessionSnapshot = JSON.parse(JSON.stringify(state.cms));
     state.liveSessionDirty = false;
     state.clickTextEditEnabled = true;
@@ -5131,117 +5560,161 @@ function setLiveEditMode(on) {
   const dock = document.getElementById("floatingEditDock");
   if (dock) dock.hidden = !next;
   const btn = document.getElementById("btnToggleLiveEdit");
-  if (btn) btn.textContent = next ? "✅ שמור וצא מעריכה" : "🪄 מצב עריכה חי בדף";
+  if (btn) btn.textContent = next ? "סיים עריכה חיה" : "🪄 מצב עריכה חי בדף";
   const accBtn = document.getElementById("btnAccountLiveEdit");
-  if (accBtn) accBtn.textContent = next ? "✅ שמור וצא מעריכה" : "🪄 הפעל מצב עריכה חי בדף";
+  if (accBtn) accBtn.textContent = next ? "סיים עריכה חיה" : "🪄 הפעל מצב עריכה חי בדף";
   document.getElementById("btnHeaderCmsMenu")?.classList.toggle("is-editing", next);
   closeCmsQuickMenu();
 
   if (next) {
     mountLiveEditPencils();
-    showToast("✏️ מצב עריכה חי פעיל — לחץ על עיפרון, טקסט או לחיצה ארוכה/קליק ימני על כל אלמנט!");
+    showToast("מצב עריכה חיה: לחצו על טקסט או עיפרון זמין. כל שמירה חלה על העריכה הפתוחה בלבד.");
   } else {
     document.querySelectorAll(".live-edit-pencil").forEach(p => p.remove());
-    document.querySelectorAll("[data-live-editable]").forEach(e => e.removeAttribute("data-live-editable"));
+    document.querySelectorAll("[data-live-editable]").forEach(e => { liveTargets.delete(e); e.removeAttribute("data-live-editable"); });
   }
 }
 
-function attachLivePencil(el, label, onClick) {
+const liveTargets = new WeakMap();
+function bindLiveTarget(el, label, edit, pencil = true, direct = true) {
   if (!el) return;
-  el.setAttribute("data-live-editable", "1");
-  el.querySelector(":scope > .live-edit-pencil")?.remove();
-  const pen = document.createElement("span");
-  pen.className = "live-edit-pencil"; pen.title = `ערוך: ${label}`; pen.textContent = "✏️";
-  pen.onclick = (e) => { e.preventDefault(); e.stopPropagation(); onClick(el); };
-  el.appendChild(pen);
+  liveTargets.set(el, { label, edit: () => edit(el), direct });
+  el.dataset.liveEditable = "1";
+  let pen = el.querySelector(":scope > .live-edit-pencil");
+  if (!pencil) { pen?.remove(); return; }
+  if (!pen) {
+    pen = document.createElement("span");
+    pen.className = "live-edit-pencil";
+    pen.setAttribute("aria-hidden", "true");
+    pen.textContent = "✎";
+    el.append(pen);
+  }
+  pen.title = `עריכה: ${label}`;
+  pen.onclick = e => { e.preventDefault(); e.stopImmediatePropagation(); liveTargets.get(el)?.edit(); };
+}
+
+function cmsValue(path, label, type, options) {
+  const parts = path.split(".");
+  const key = parts.pop();
+  const obj = () => parts.reduce((o, part) => o[part], state.cms);
+  return { label, type, options, get: () => obj()?.[key], set: v => { if (obj()) obj()[key] = v; } };
+}
+
+function copyLiveField(item, label, type = "text") {
+  const lang = state.settings.lang === "en" ? "en" : "he";
+  return { label, type, get: () => state.cms.uiCopy[lang][item.key] ?? readCmsCopy(item),
+    set: v => { state.cms.uiCopy[lang][item.key] = v.trim(); } };
 }
 
 function mountLiveEditPencils() {
-  if (!state.liveEditMode) return;
-  attachLivePencil(document.getElementById("btnHeaderHome"), "לוגו ושם האתר", (el) => openLiveEditDrawer({
-    el, title: "עריכת זהות ולוגו האתר",
-    fields: [
-      { label: "שם המותג", get: () => state.cms.brandName, set: v => state.cms.brandName = v },
-      { label: "כותרת דף הדפדפן", get: () => state.cms.pageTitle, set: v => state.cms.pageTitle = v },
-      { label: "לוגו האתר", type: "image", get: () => state.cms.brandLogo, set: v => state.cms.brandLogo = v }
-    ]
-  }));
-  document.querySelectorAll(".bottom-nav .nav-item").forEach(btn => {
-    const k = btn.dataset.view;
-    if (!state.cms.navTabs?.[k]) return;
-    attachLivePencil(btn, `לשונית ${state.cms.navTabs[k].label}`, (el) => openLiveEditDrawer({
-      el, title: `עריכת לשונית תפריט (${k})`,
-      fields: [
-        { label: "אייקון", get: () => state.cms.navTabs[k].icon, set: v => state.cms.navTabs[k].icon = v },
-        { label: "שם הלשונית", get: () => state.cms.navTabs[k].label, set: v => state.cms.navTabs[k].label = v },
-        { label: "הצג לשונית", type: "checkbox", get: () => state.cms.navTabs[k].visible !== false, set: v => state.cms.navTabs[k].visible = v }
-      ]
-    }));
-  });
-  document.querySelectorAll(".recipe-card").forEach(card => {
-    const rid = card.querySelector("[data-open-rec]")?.dataset?.openRec;
-    if (!rid) return;
-    attachLivePencil(card, "עריכת מתכון, תמונה וסרטון", () => {
-      const rec = state.savedRecipes[rid] || state.discoverList.find(x => x.id === rid) || getActiveStarterRecipes().find(x => x.id === rid);
-      if (rec) openQuickRecipeLiveEditor(card, rec);
-    });
-  });
-  const topSwipeCard = document.querySelector("#cardStack .tinder-card.top-card");
-  if (topSwipeCard && state.deck[0]) {
-    attachLivePencil(topSwipeCard, "עריכת מתכון זה", () => openQuickRecipeLiveEditor(topSwipeCard, state.deck[0]));
+  if (!state.liveEditMode || !canPublishCms()) return;
+  const $ = id => document.getElementById(id);
+  const v = cmsValue;
+  const mark = (el, title, fields, pencil = true, direct = true) => {
+    if (fields.length) bindLiveTarget(el, title, el => openLiveEditDrawer({ el, title, fields }), pencil, direct);
+  };
+  const copy = cmsCopyTargets();
+  const titleField = (id, caption) => copy.filter(item => item.el.id === id && item.attr === "title").map(item => copyLiveField(item, caption));
+  for (const item of copy) {
+    if (item.el.matches("option") || item.attr === "title" || item.el.closest("#swipeCategoryPills,#discoverCategoryTabs,#favFilterTabs")) continue;
+    const ph = item.attr === "placeholder";
+    mark(item.el, ph ? "טקסט רמז בשדה" : "טקסט באתר",
+      [copyLiveField(item, "טקסט (ריק = ברירת מחדל)", ph ? "text" : "textarea")], false, !ph);
   }
-  attachLivePencil(document.getElementById("siteAnnouncementBar"), "פס הודעה עליון", () => openCmsStudio("identity"));
-  attachLivePencil(document.querySelector(".site-footer"), "פוטר וזכויות יוצרים", () => openCmsStudio("identity"));
-  document.querySelectorAll("main input[data-cms-ph-key], main textarea[data-cms-ph-key]").forEach(inp => {
-    const phKey = inp.dataset.cmsPhKey;
-    inp.oncontextmenu = (e) => {
-      if (!state.liveEditMode) return;
-      e.preventDefault();
-      openLiveEditDrawer({
-        el: inp, title: "עריכת טקסט רמז (Placeholder) בשדה",
-        fields: [{
-          label: "טקסט רמז חדש (ריק = ברירת מחדל)",
-          get: () => state.cms.textOverrides?.[phKey] ?? inp.placeholder ?? "",
-          set: v => { if (v.trim()) state.cms.textOverrides[phKey] = v.trim(); else delete state.cms.textOverrides[phKey]; }
-        }]
-      });
-    };
+  const optionGroups = new Map();
+  for (const item of copy.filter(item => item.el.matches("option"))) {
+    const select = item.el.closest("select");
+    if (select) optionGroups.set(select, [...(optionGroups.get(select) || []), item]);
+  }
+  for (const [select, items] of optionGroups) {
+    const parent = select.closest("label") || select.parentElement;
+    const fields = items.map(item => copyLiveField(item, cmsTextDefaults.get(item.el)?.text || item.el.textContent));
+    mark(select, "כיתובי תפריט בחירה", fields, false, false);
+    if (parent && parent.querySelectorAll("select").length === 1) mark(parent, "כיתובי תפריט בחירה", fields, true, false);
+  }
+  // Labels, visibility and content stay scoped to their actual objects.
+  mark($("btnHeaderHome"), "לוגו ושם האתר", [v("brandName", "שם המותג"), v("pageTitle", "כותרת הלשונית"),
+    v("brandLogo", "לוגו האתר", "image"), ...titleField("btnHeaderHome", "כיתוב נגיש")]);
+  for (const [id, key, label] of [["btnQuickRandom", "showRandomBtn", "מתכון בהפתעה"], ["btnQuickShopping", "showShoppingBtn", "רשימת קניות"],
+    ["btnHeaderAccount", null, "חשבון והגדרות"], ["btnInstallPwa", null, "התקנת האפליקציה"], ["btnUndoSwipe", null, "ביטול החלקה"]]) {
+    mark($(id), label, [...titleField(id, "כיתוב נגיש"), ...(key ? [v(`visibility.${key}`, "הצגה", "checkbox")] : [])], true, false);
+  }
+  document.querySelectorAll(".bottom-nav .nav-item").forEach(el => {
+    const k = el.dataset.view;
+    if (!state.cms.navTabs[k]) return;
+    const order = () => [...new Set([...state.cms.navOrder, ...Object.keys(DEFAULT_CMS_CONFIG.navTabs)])];
+    mark(el, `לשונית ${state.cms.navTabs[k].label}`, [v(`navTabs.${k}.icon`, "סמל"), v(`navTabs.${k}.label`, "שם הלשונית"),
+      v(`navTabs.${k}.visible`, "הצגה", "checkbox"), {
+        label: "מיקום", type: "select", options: order().map((_, i) => [String(i), String(i + 1)]),
+        get: () => String(order().indexOf(k)), set: pos => { const next = order().filter(x => x !== k); next.splice(Number(pos), 0, k); state.cms.navOrder = next; }
+      }
+    ], true, false);
   });
+  for (const [id, [title, , all]] of Object.entries(CMS_FILTER_GROUPS)) {
+    const { nodes, order } = cmsFilterRows(state.cms, id);
+    for (const [key, node] of nodes) {
+      const item = copy.find(item => item.el === node || node.contains(item.el));
+      const fields = item ? [copyLiveField(item, "כיתוב המסנן")] : [];
+      if (key !== all) fields.push({ label: "הצגת המסנן", type: "checkbox", get: () => !cmsFilterRows(state.cms, id).hidden.includes(key),
+        set: on => { const { order, hidden } = cmsFilterRows(state.cms, id); state.cms.filters[id] = { order, hidden: on ? hidden.filter(k => k !== key) : [...new Set([...hidden, key])] }; } },
+      { label: "מיקום", type: "select", options: order.slice(1).map((_, i) => [String(i + 1), String(i + 2)]),
+        get: () => String(cmsFilterRows(state.cms, id).order.indexOf(key)),
+        set: pos => { const { order, hidden } = cmsFilterRows(state.cms, id); const next = order.filter(k => k !== key); next.splice(Number(pos), 0, key); state.cms.filters[id] = { order: next, hidden }; } });
+      mark(node, title, fields, false, false);
+    }
+  }
+  document.querySelectorAll("[data-swipe-action]").forEach(el => {
+    const k = el.dataset.swipeAction;
+    mark(el, "כפתור החלקה", [v(`swipeActions.${k}.icon`, "סמל"), v(`swipeActions.${k}.label`, "כיתוב"), v("visibility.showSwipeActions", "הצגת סרגל ההחלקה", "checkbox")]);
+  });
+  document.querySelectorAll("#view-ai [data-ai-prompt]").forEach((el, i) => {
+    mark(el, "קיצור לשף AI", [v(`aiQuickChips.${i}.label`, "כיתוב"), v(`aiQuickChips.${i}.prompt`, "הבקשה שתישלח לשף", "textarea")], false);
+  });
+  mark($("siteAnnouncementBar"), "פס הודעה", [v("announcement.enabled", "הצגה", "checkbox"), v("announcement.text", "הודעה", "textarea"),
+    v("announcement.tone", "סגנון", "select", [["gold", "זהב"], ["success", "ירוק"], ["danger", "אדום"]])]);
+  mark(document.querySelector(".site-footer"), "תחתית האתר", [v("legal.footerText", "טקסט (‎{year}‎ = השנה)", "textarea"), v("visibility.showFooter", "הצגה", "checkbox")]);
+  mark($("btnOpenLegal"), "תנאי שימוש", [v("legal.legalLinkText", "כיתוב פתיחה"), v("legal.modalTitle", "כותרת"),
+    v("legal.body1", "תוכן", "textarea"), v("legal.body2", "שורה נוספת", "textarea"), v("legal.acceptText", "כפתור אישור"),
+    v("legal.showPopupToGuests", "פתיחה למבקרים חדשים", "checkbox")], false, false);
+  document.querySelectorAll("[data-live-block]").forEach(el => {
+    const prefix = `contentBlocks.${el.dataset.liveBlock}`;
+    mark(el, "בלוק תוכן", [v(`${prefix}.title`, "כותרת"), v(`${prefix}.body`, "טקסט", "textarea"),
+      v(`${prefix}.image`, "תמונה", "image"), v(`${prefix}.alt`, "תיאור חלופי"), v(`${prefix}.label`, "כיתוב כפתור"),
+      v(`${prefix}.url`, "קישור HTTPS"), v(`${prefix}.slot`, "מיקום", "select", [["top", "מעל התוכן"], ["bottom", "מתחת לתוכן"]]), v(`${prefix}.visible`, "הצגה", "checkbox")]);
+  });
+  const starter = id => getActiveStarterRecipes().find(r => r.id === id);
+  const recipeEdit = (el, rec) => {
+    if (el && rec && !el.closest("#favoritesGrid") && starter(rec.id) && (rec.source === "starter" || rec === starter(rec.id))) {
+      bindLiveTarget(el, "מתכון בסיס באתר", () => openQuickRecipeLiveEditor(el, rec), true, false);
+    }
+  };
+  document.querySelectorAll("#discoverGrid .recipe-card").forEach(el => {
+    const id = el.querySelector("[data-open-rec]")?.dataset.openRec;
+    recipeEdit(el, state.discoverList.find(r => r.id === id));
+  });
+  recipeEdit(document.querySelector("#cardStack .tinder-card.top-card"), state.deck[0]);
+  const details = $("recipeModalContent");
+  if (details && details.childElementCount) recipeEdit(details, state.currentRecipe);
 }
 
 function openQuickRecipeLiveEditor(el, rec) {
-  openLiveEditDrawer({
-    el, title: `עריכת מתכון: ${rec.title}`,
-    fields: [
-      { label: "שם המתכון", get: () => rec.title, set: v => rec.title = v },
-      { label: "תיאור קצר", type: "textarea", get: () => rec.description || "", set: v => rec.description = v },
-      { label: "תמונת המתכון", type: "image", get: () => rec.image || "", set: v => rec.image = v },
-      { label: "קישור סרטון (YouTube / Vimeo / Dailymotion / MP4)", dir: "ltr", get: () => rec.videoUrl || "", set: v => { rec.videoUrl = v.trim(); rec._manualVideo = Boolean(v.trim()); } }
-    ],
-    onSave: async () => {
-      const starters = getActiveStarterRecipes();
-      const sIdx = starters.findIndex(x => x.id === rec.id);
-      if (sIdx >= 0) {
-        const nextStarters = JSON.parse(JSON.stringify(starters));
-        nextStarters[sIdx] = { ...nextStarters[sIdx], ...rec };
-        state.cms.starterRecipes = nextStarters;
-        await saveCmsConfig(state.cms, "✅ המתכון עודכן ופורסם!");
-      }
-      const updateInList = (arr) => {
-        const idx = arr.findIndex(x => x.id === rec.id);
-        if (idx >= 0) arr[idx] = { ...arr[idx], ...rec };
-      };
-      updateInList(state.discoverList);
-      updateInList(state.deck);
-      await saveRecipeToLibrary(rec);
-      renderSwipeDeck(); renderDiscoverGrid(); renderFavoritesGrid();
-    }
-  });
+  const all = Array.isArray(state.cms.starterRecipes) ? state.cms.starterRecipes : STARTER_RECIPES;
+  const index = all.findIndex(r => r.id === rec.id);
+  if (index < 0 || !canPublishCms()) return;
+  if (!document.getElementById("recipeModalOverlay").classList.contains("hidden")) closeModal("recipeModalOverlay");
+  openCmsStudio("recipes");
+  if (state.cmsDraft && !state.liveEditMode) { openCmsRecipe(index); document.getElementById("cms-f-title")?.focus(); }
 }
 
 function openLiveEditDrawer(spec) {
-  if (state.liveEditSession) closeLiveEditDrawer(true);
-  state.liveEditSession = { spec, snapCms: JSON.parse(JSON.stringify(state.cms)) };
+  if (!canPublishCms() || !state.liveEditMode || cmsSaving) return;
+  if (state.liveEditSession) {
+    if (state.liveEditSession.dirty && !confirm("לעבור לפריט אחר בלי לשמור את השינוי?")) return;
+    closeLiveEditDrawer(true);
+  }
+  syncNewerLocalDesign();
+  const session = { spec, base: cmsEditBase(), snapCms: structuredClone(state.cms) };
+  state.liveEditSession = session;
   spec.el?.classList.add("live-editing-active");
   document.getElementById("liveEditTitle").textContent = `✏️ ${spec.title}`;
   const body = document.getElementById("liveEditFields");
@@ -5249,60 +5722,66 @@ function openLiveEditDrawer(spec) {
 
   spec.fields.forEach(f => {
     const wrap = document.createElement("div");
-    if (f.type === "checkbox") {
+    const apply = value => {
+      if (state.liveEditSession !== session || !canPublishCms() || cmsSaving) return;
+      f.set(value); session.dirty = true; applyCmsToDom();
+    };
+    if (f.type === "select") {
+      const label = document.createElement("label"); label.textContent = f.label;
+      const picker = document.createElement("select"); picker.className = "input-glass";
+      for (const [value, text] of f.options) picker.add(new Option(text, value));
+      picker.value = f.get() ?? f.options[0]?.[0]; picker.onchange = () => apply(picker.value);
+      label.append(picker); wrap.append(label);
+    } else if (f.type === "checkbox") {
       wrap.innerHTML = `<label class="check-item" style="cursor:pointer;"><input type="checkbox" ${f.get() ? "checked" : ""} /><span class="item-txt">${esc(f.label)}</span></label>`;
-      wrap.querySelector("input").onchange = (e) => { f.set(e.target.checked); applyCmsToDom(); };
+      wrap.querySelector("input").onchange = (e) => { apply(e.target.checked); };
     } else if (f.type === "image") {
       wrap.innerHTML = `<label class="muted-text">${esc(f.label)}</label><div class="btn-row"><input class="input-glass" dir="ltr" style="flex:1;" value="${esc(f.get() || "")}" /><label class="btn btn-xs btn-primary" style="cursor:pointer;">📷 העלה<input type="file" accept="image/*" hidden /></label></div>`;
       const txt = wrap.querySelector('input:not([type="file"])');
-      txt.oninput = () => { f.set(txt.value); applyCmsToDom(); };
+      txt.oninput = () => { apply(txt.value); };
       wrap.querySelector('input[type="file"]').onchange = async (e) => {
         const file = e.target.files?.[0]; if (!file) return;
-        const dataUrl = await compressCmsImage(file, 900, 220000);
-        f.set(dataUrl); txt.value = dataUrl; applyCmsToDom();
+        try {
+          const dataUrl = await compressCmsImage(file, 900, 220000);
+          if (state.liveEditSession !== session || !canEditCms()) return;
+          txt.value = dataUrl; apply(dataUrl);
+        } catch { showToast("התמונה לא נטענה. בחרו תמונת PNG, JPG או WebP קטנה יותר."); }
       };
     } else {
       wrap.innerHTML = `<label class="muted-text">${esc(f.label)}</label>${f.type === "textarea" ? `<textarea rows="3" class="input-glass"></textarea>` : `<input class="input-glass" />`}`;
       const inp = wrap.querySelector("input, textarea");
       if (f.dir) inp.dir = f.dir;
       inp.value = f.get() ?? "";
-      inp.oninput = () => { f.set(inp.value); applyCmsToDom(); };
+      inp.oninput = () => { apply(inp.value); };
     }
+    const field = wrap.querySelector("input, textarea, select");
+    const label = wrap.querySelector("label");
+    if (label && field && !label.contains(field)) { field.id = `live-field-${body.children.length}`; label.htmlFor = field.id; }
     body.appendChild(wrap);
   });
 
   document.getElementById("btnLiveEditSave").onclick = async () => {
-    if (spec.onSave) await spec.onSave();
-    else await saveCmsConfig(state.cms);
-    state.liveSessionDirty = true;
+    if (!session.dirty) { closeLiveEditDrawer(true); return true; }
+    if (!confirm("לפרסם את העריכה באתר לכל המבקרים?")) return false;
+    if (!await saveCmsConfig(state.cms, session.base)) return;
     state.liveEditSession = null;
     closeLiveEditDrawer(false);
+    return true;
   };
   document.getElementById("liveEditDrawer").hidden = false;
+  body.querySelector("input, textarea, select")?.focus({ preventScroll: true });
 }
 
 function closeLiveEditDrawer(revert = false) {
   if (revert && state.liveEditSession) {
-    state.cms = mergeCmsConfig(state.liveEditSession.snapCms);
-    applyCmsToDom();
+    const original = state.liveEditSession;
+    state.cms = mergeCmsConfig(structuredClone(isAccountWorkspace() && confirmedCmsStamp !== original.base.stamp && publicCms ? publicCms : original.snapCms));
+    applyLanguage();
   }
   state.liveEditSession = null;
   document.querySelectorAll(".live-editing-active").forEach(e => e.classList.remove("live-editing-active"));
   const d = document.getElementById("liveEditDrawer");
   if (d) d.hidden = true;
-}
-
-function openDirectTextEditor(el) {
-  const key = el?.dataset?.cmsText;
-  if (!key) return;
-  openLiveEditDrawer({
-    el, title: "עריכת טקסט ישירה",
-    fields: [{
-      label: "טקסט חדש (השאר ריק לאיפוס)", type: "textarea",
-      get: () => state.cms.textOverrides?.[key] ?? el.textContent.trim(),
-      set: (v) => { if (v.trim()) state.cms.textOverrides[key] = v.trim(); else delete state.cms.textOverrides[key]; }
-    }]
-  });
 }
 
 let activeInspectedCmsEl = null;
@@ -5315,30 +5794,14 @@ function closeCmsContextMenu() {
 function openCmsContextMenu(target, x, y) {
   if (!target || target.closest("#cmsStudioModal, #liveEditDrawer, #cmsCtxBackdrop, #floatingEditDock, #adminCmsBar")) return;
   closeCmsContextMenu();
-  const card = target.closest(".recipe-card, .tinder-card.top-card");
-  const txt = target.closest("[data-cms-text]");
-  const actions = [];
-
-  if (txt) actions.push({ icon: "✏️", label: `ערוך טקסט: "${txt.textContent.trim().slice(0, 28)}"`, primary: true, run: () => openDirectTextEditor(txt) });
-  if (card) {
-    const rid = card.dataset.recId || card.querySelector("[data-open-rec]")?.dataset?.openRec;
-    const rec = state.savedRecipes[rid] || state.discoverList.find(x => x.id === rid) || state.deck.find(x => x.id === rid);
-    if (rec) {
-      actions.push({ icon: "🍽️", label: "ערוך מתכון, תמונה וסרטון", primary: !txt, run: () => openQuickRecipeLiveEditor(card, rec) });
-      actions.push({ icon: "📝", label: "פתח בעורך המתכונים המלא", run: () => { setLiveEditMode(false); switchView("upload"); populateEditorForm(rec); } });
-    }
-  }
-  actions.push(
-    { sep: true },
-    { icon: "🎨", label: "צבעים, פריסה ו-CSS חי", run: () => openCmsStudio("design") },
-    { icon: "🧭", label: "תפריטים והצגה/הסתרה", run: () => openCmsStudio("layout") },
-    { icon: "🎛️", label: "פתח סטודיו עריכת הכל", run: () => openCmsStudio("identity") }
-  );
-
-  const el = txt || card || target;
+  const el = target.closest("[data-live-editable]");
+  const entry = el && liveTargets.get(el);
+  if (!entry) return;
+  const actions = [{ icon: "✎", label: entry.label, primary: true, run: entry.edit },
+    { icon: "🎛️", label: "פתח סטודיו עריכת האתר", run: () => openCmsStudio("identity") }];
   activeInspectedCmsEl = el; el.classList.add("cms-inspected-target");
-  document.getElementById("cmsCtxTitle").textContent = card ? "🍽️ כרטיס מתכון" : (txt ? "✏️ אלמנט טקסט" : "🛠️ עריכת אלמנט");
-  document.getElementById("cmsCtxSub").textContent = (txt?.textContent || card?.querySelector(".recipe-title")?.textContent || "שליטה מלאה ללא קוד").trim().slice(0, 48);
+  document.getElementById("cmsCtxTitle").textContent = "עריכת תוכן באתר";
+  document.getElementById("cmsCtxSub").textContent = entry.label;
   const host = document.getElementById("cmsCtxActions");
   host.innerHTML = "";
   actions.forEach(a => {
@@ -5359,13 +5822,195 @@ function openCmsContextMenu(target, x, y) {
   }
 }
 
+function cmsDraftStatus(message, dirty = false) {
+  if (dirty) state.cmsStudioDirty = true;
+  const st = document.getElementById("cmsStudioStatus");
+  st.textContent = message;
+  st.style.color = dirty ? "#fbbf24" : "var(--text-muted)";
+}
+const markCmsDraft = () => cmsDraftStatus("טיוטה • שינויים טרם נשמרו", true);
+
 function openCmsStudio(tab = "identity") {
-  if (!canEditCms()) return;
-  state.cmsDraft = JSON.parse(JSON.stringify(state.cms));
+  if (!canEditCms() || cmsSaving) return;
+  if (state.liveEditSession && !confirm("לסגור את העריכה הפתוחה בלי לשמור?")) return;
+  if (state.liveEditMode) setLiveEditMode(false);
+  syncNewerLocalDesign();
+  state.cmsDraft = structuredClone(state.cms);
+  state.cmsDraftBase = cmsEditBase();
   state.cmsStudioTab = tab;
   state.cmsStudioDirty = false;
+  const cloud = isAccountWorkspace();
+  cmsDraftStatus(cloud ? "עריכת עיצוב האתר • פרסום משפיע על המבקרים" : "עריכה בדפדפן הזה בלבד • שום דבר לא מתפרסם");
+  document.getElementById("btnSaveCmsStudio").textContent = cloud ? "בדיקה לפני פרסום" : "שמור בדפדפן";
   document.getElementById("cmsStudioModal").classList.remove("hidden");
   renderCmsStudioTab(tab);
+}
+
+function cmsMove(arr, index, by) {
+  const dest = index + by;
+  if (!arr[index] || dest < 0 || dest >= arr.length) return false;
+  [arr[index], arr[dest]] = [arr[dest], arr[index]];
+  return true;
+}
+function cmsOrderButtons(i, len, type) {
+  return `<button type="button" class="btn btn-xs btn-glass" data-cms-move="${type}:${i}:-1" aria-label="העבר מעלה" ${i === 0 ? "disabled" : ""}>↑</button>
+  <button type="button" class="btn btn-xs btn-glass" data-cms-move="${type}:${i}:1" aria-label="העבר מטה" ${i >= len - 1 ? "disabled" : ""}>↓</button>`;
+}
+function cmsFormField(key, spec, value) {
+  const [label, type = "text", max = 240, min = 0] = spec;
+  const body = type === "area" ? `<textarea data-cms-field="${key}" class="input-glass" rows="3" maxlength="${max}">${esc(value ?? "")}</textarea>`
+    : type === "file-image" ? `<input data-cms-field="${key}" type="text" dir="ltr" class="input-glass" placeholder="https://" value="${esc(value ?? "")}" /><span class="cms-upload-label">העלה תמונה<input type="file" accept="image/png,image/jpeg,image/webp" data-cms-image-for="${key}" /></span>`
+    : `<input data-cms-field="${key}" type="${type === "url" ? "text" : type}" ${type === "number" ? `min="${min}" max="${max}" step="any"` : `maxlength="${max}"`} ${type === "url" ? 'dir="ltr" placeholder="https://"' : ""} class="input-glass" value="${esc(value ?? "")}" />`;
+  return `<div class="cms-field"><label class="cms-field-label" for="cms-f-${key}">${label}</label>${body}</div>`;
+}
+function linkCmsFields(root, obj, spec, redraw = () => {}) {
+  root.querySelectorAll("[data-cms-field]").forEach(el => {
+    const k = el.dataset.cmsField;
+    el.id = `cms-f-${k}`;
+    el.addEventListener("input", () => {
+      obj[k] = spec[k][1] === "number" ? Math.max(spec[k][3] || 0, Math.min(spec[k][2], Number(el.value) || 0)) : el.value;
+      if (k === "videoUrl") obj._manualVideo = Boolean(el.value.trim());
+      markCmsDraft();
+    });
+  });
+  root.querySelectorAll("[data-cms-image-for]").forEach(upload => upload.addEventListener("change", async () => {
+    const f = upload.files?.[0]; if (!f) return;
+    try {
+      const image = await compressCmsImage(f, 800, 220000);
+      if (!upload.isConnected || !canEditCms() || cmsSaving) return;
+      obj[upload.dataset.cmsImageFor] = image;
+      markCmsDraft(); redraw();
+    } catch { showToast("התמונה לא נטענה או גדולה מדי."); }
+  }));
+}
+const CMS_RECIPE_FIELDS = {
+  title: ["שם המתכון"], originalTitle: ["שם מקורי / אנגלית"], description: ["תיאור", "area", 1600],
+  image: ["תמונה (כתובת HTTPS או העלאה)", "file-image"], videoUrl: ["קישור לסרטון הראשי", "url", 2048],
+  servings: ["מספר מנות", "number", 500, 1], prepTime: ["הכנה בדקות", "number", 1440],
+  cookTime: ["בישול בדקות", "number", 1440], calories: ["קלוריות משוערות למנה", "number", 20000], tips: ["טיפים", "area", 5000]
+};
+
+function openCmsRecipe(index) {
+  const d = state.cmsDraft;
+  if (!canEditCms() || !d) return;
+  if (!Array.isArray(d.starterRecipes)) d.starterRecipes = structuredClone(STARTER_RECIPES);
+  if (!d.starterRecipes[index]) return;
+  const rec = d.starterRecipes[index];
+  const body = document.getElementById("cmsStudioBody");
+  const sections = {
+    prepAhead: { label: "הכנות מראש", create: () => "", markup: (v, i) => `<label>פעולה ${i + 1}<textarea rows="2" maxlength="2500" class="input-glass" data-line="prepAhead:${i}:value">${esc(v)}</textarea></label>` },
+    ingredients: { label: "רכיבים", create: () => ({ amount: 0, unit: "", name: "" }), markup: (v, i) => `<div class="cms-recipe-numbers"><label>כמות<input class="input-glass" type="number" min="0" step="any" data-line="ingredients:${i}:amount" value="${esc(v.amount ?? 0)}" /></label><label>יחידה<input maxlength="100" class="input-glass" data-line="ingredients:${i}:unit" value="${esc(v.unit || "")}" /></label><label>שם רכיב<input maxlength="240" class="input-glass" data-line="ingredients:${i}:name" value="${esc(v.name || "")}" /></label></div>` },
+    steps: { label: "שלבי הכנה", create: () => ({ text: "", videoUrl: "" }), markup: (v, i) => `<label>שלב ${i + 1}<textarea class="input-glass" rows="3" maxlength="3000" data-line="steps:${i}:text">${esc(v.text)}</textarea></label><label>קישור לסרטון שלב<input class="input-glass" dir="ltr" maxlength="2048" data-line="steps:${i}:videoUrl" value="${esc(v.videoUrl || "")}" /></label>` }
+  };
+  const cat = [...new Set([rec.category, ...Object.keys(CAT_LABELS)])].filter(k => k && k !== "all");
+  const areas = [...new Set([rec.area, ...Object.keys(AREA_LABELS)])].filter(Boolean);
+  const selected = (list, current) => list.map(k => `<option value="${esc(k)}" ${k === current ? "selected" : ""}>${esc(k)}</option>`).join("");
+  body.innerHTML = `<div class="cms-panel-intro"><button type="button" id="cmsBackRecipeList" class="btn btn-xs btn-glass">חזרה לרשימת המתכונים</button><h4>מתכון בסיס ${index + 1}</h4><p class="muted-text">העריכה כאן אינה משנה עותקים שכבר נשמרו בספרים אישיים.</p></div>
+    <div class="cms-editor-grid sub-card">${Object.entries(CMS_RECIPE_FIELDS).map(([k, spec]) => cmsFormField(k, spec, rec[k])).join("")}
+    <label>קטגוריה<select id="cmsRecipeCategory" class="input-glass">${selected(cat, rec.category)}</select></label>
+    <label>מטבח<select id="cmsRecipeArea" class="input-glass"><option value="">ללא שיוך</option>${selected(areas, rec.area)}</select></label></div>
+    ${Object.entries(sections).map(([key, section]) => {
+      const arr = Array.isArray(rec[key]) ? rec[key] : [];
+      return `<section class="sub-card cms-repeatable"><div class="cms-row-head"><h4>${section.label}</h4><button type="button" class="btn btn-xs btn-primary" data-add-line="${key}">הוסף שורה</button></div>
+      ${arr.map((v, i) => `<div class="cms-repeatable-line"><div>${section.markup(v ?? section.create(), i)}</div><div class="btn-row">${cmsOrderButtons(i, arr.length, key)}<button type="button" class="btn btn-xs btn-danger" data-delete-line="${key}:${i}">הסר</button></div></div>`).join("")}</section>`;
+    }).join("")}`;
+  linkCmsFields(body, rec, CMS_RECIPE_FIELDS, () => openCmsRecipe(index));
+  body.querySelector("#cmsBackRecipeList").onclick = () => { renderCmsStudioTab("recipes"); document.querySelector(`[data-cms-edit-full="${index}"]`)?.focus(); };
+  ["Category", "Area"].forEach(k => body.querySelector(`#cmsRecipe${k}`).onchange = e => { rec[k.toLowerCase()] = e.target.value; markCmsDraft(); });
+  body.querySelectorAll("[data-line]").forEach(el => el.oninput = () => {
+    const [key, i, field] = el.dataset.line.split(":");
+    if (field === "value") rec[key][i] = el.value;
+    else { rec[key][i] ||= sections[key].create(); rec[key][i][field] = field === "amount" ? Math.max(0, Number(el.value) || 0) : el.value; }
+    markCmsDraft();
+  });
+  body.querySelectorAll("[data-add-line]").forEach(el => el.onclick = () => {
+    const key = el.dataset.addLine; rec[key] ||= [];
+    rec[key].push(sections[key].create()); markCmsDraft(); openCmsRecipe(index);
+    document.querySelector(`[data-line^="${key}:${rec[key].length - 1}:"]`)?.focus({ preventScroll: false });
+  });
+  body.querySelectorAll("[data-delete-line]").forEach(el => el.onclick = () => {
+    const [key, i] = el.dataset.deleteLine.split(":"); rec[key].splice(Number(i), 1); markCmsDraft(); openCmsRecipe(index);
+  });
+  body.querySelectorAll("[data-cms-move]").forEach(el => el.onclick = () => {
+    const [key, i, by] = el.dataset.cmsMove.split(":"); if (cmsMove(rec[key], Number(i), Number(by))) { markCmsDraft(); openCmsRecipe(index); }
+  });
+}
+
+function renderCmsCopyTab(body, draft) {
+  registerInlineCmsTargets();
+  const targets = cmsCopyTargets();
+  body.innerHTML = `<div class="cms-panel-intro"><h4>טקסטים קיימים באתר</h4><p class="muted-text">שנו כותרות, תוויות, רמזי שדות ושמות קטגוריות לפי שפה. לא משנים את הפעולה שכפתור מבצע.</p>
+    <div class="cms-editor-grid"><label>שפת הטקסט<select id="cmsCopyLang" class="input-glass"><option value="he">עברית</option><option value="en">English</option></select></label><label>חיפוש לפי טקסט או אזור<input id="cmsCopySearch" class="input-glass" type="search" /></label></div></div><div id="cmsCopyRows" class="cms-copy-rows"></div>`;
+  const lang = body.querySelector("#cmsCopyLang"); lang.value = state.cmsCopyLang || state.settings.lang;
+  const search = body.querySelector("#cmsCopySearch");
+  const draw = () => {
+    const local = lang.value;
+    state.cmsCopyLang = local;
+    const q = search.value.trim().toLocaleLowerCase();
+    const rowHost = body.querySelector("#cmsCopyRows");
+    const shown = [];
+    targets.forEach((item, i) => {
+      const initial = cmsTextDefaults.get(item.el)?.[item.attr] || readCmsCopy(item);
+      const chosen = draft.uiCopy[local];
+      const val = Object.hasOwn(chosen, item.key) ? chosen[item.key] : draft.textOverrides[item.legacy] || "";
+      if (!q || `${initial} ${item.group} ${val}`.toLocaleLowerCase().includes(q)) shown.push(`<div class="sub-card cms-copy-row"><label for="cms-copy-${i}"><strong>${esc(item.group)}</strong><span>${esc(initial.slice(0, 140))}</span></label><input id="cms-copy-${i}" class="input-glass" maxlength="600" placeholder="ברירת המחדל" data-cms-copy-index="${i}" value="${esc(val)}" /><button type="button" class="btn btn-xs btn-glass" data-cms-copy-reset="${i}">ברירת מחדל</button></div>`);
+    });
+    rowHost.innerHTML = shown.join("") || '<p class="muted-text">אין טקסטים שתואמים לחיפוש.</p>';
+    rowHost.querySelectorAll("[data-cms-copy-index]").forEach(el => el.oninput = () => { draft.uiCopy[local][targets[Number(el.dataset.cmsCopyIndex)].key] = el.value; markCmsDraft(); });
+    rowHost.querySelectorAll("[data-cms-copy-reset]").forEach(el => el.onclick = () => {
+      const i = Number(el.dataset.cmsCopyReset); draft.uiCopy[local][targets[i].key] = "";
+      rowHost.querySelector(`#cms-copy-${i}`).value = ""; markCmsDraft();
+    });
+  };
+  lang.onchange = draw; search.oninput = draw; draw();
+}
+
+function renderCmsBlocksTab(body, d) {
+  const fields = { title: ["כותרת"], body: ["טקסט", "area", 3500], image: ["תמונה (כתובת HTTPS או העלאה)", "file-image"], alt: ["תיאור חלופי לתמונה"], label: ["כיתוב כפתור"], url: ["קישור לכפתור", "url", 2048] };
+  body.innerHTML = `<div class="cms-panel-intro"><h4>בלוקים של תוכן</h4><p class="muted-text">הוסיפו טקסט, תמונה וכפתור מעל או מתחת לתוכן הקבוע. אפשר לשנות סדר, להסתיר או להסיר.</p>
+    <button type="button" class="btn btn-xs btn-accent" id="cmsAddBlock" ${d.contentBlocks.length >= 24 ? "disabled" : ""}>הוסף בלוק</button></div>
+    ${d.contentBlocks.map((b, i) => `<div class="sub-card cms-repeatable" data-cms-block="${i}"><div class="cms-row-head"><h4>בלוק ${i + 1}</h4>
+    <div class="btn-row">${cmsOrderButtons(i, d.contentBlocks.length, "contentBlocks")}<button type="button" class="btn btn-xs btn-danger" data-delete-block="${i}">הסר</button></div></div>
+    <div class="cms-editor-grid"><label>מיקום<select class="input-glass" data-block-slot><option value="top">מעל התוכן</option><option value="bottom" ${b.slot === "bottom" ? "selected" : ""}>מתחת לתוכן</option></select></label><label class="check-item"><input type="checkbox" data-block-visible ${b.visible !== false ? "checked" : ""} /> הצג בלוק</label>
+    ${Object.entries(fields).map(([k, spec]) => cmsFormField(k, spec, b[k])).join("")}</div></div>`).join("")}`;
+  const redraw = () => renderCmsBlocksTab(body, d);
+  body.querySelector("#cmsAddBlock").onclick = () => {
+    d.contentBlocks.push({ title: "", body: "", image: "", alt: "", label: "", url: "", slot: "top", visible: true }); markCmsDraft(); redraw();
+    body.querySelector(`[data-cms-block="${d.contentBlocks.length - 1}"] input`)?.focus();
+  };
+  body.querySelectorAll("[data-cms-block]").forEach(root => {
+    const i = Number(root.dataset.cmsBlock); const b = d.contentBlocks[i];
+    linkCmsFields(root, b, fields, redraw);
+    root.querySelectorAll("[data-cms-field]").forEach(el => { el.id += `-block${i}`; el.parentElement.querySelector("label").htmlFor = el.id; });
+    root.querySelector("[data-block-slot]").onchange = e => { b.slot = e.target.value; markCmsDraft(); };
+    root.querySelector("[data-block-visible]").onchange = e => { b.visible = e.target.checked; markCmsDraft(); };
+    root.querySelector("[data-delete-block]").onclick = () => { d.contentBlocks.splice(i, 1); markCmsDraft(); redraw(); };
+  });
+  body.querySelectorAll("[data-cms-move]").forEach(b => b.onclick = () => {
+    const [, i, by] = b.dataset.cmsMove.split(":"); if (cmsMove(d.contentBlocks, Number(i), Number(by))) { markCmsDraft(); redraw(); }
+  });
+}
+
+function validateCmsDraft(d) {
+  if (d.brandLogo && !cmsImageUrl(d.brandLogo)) return "הלוגו צריך להיות תמונת HTTPS או תמונה שהועלתה מהעורך.";
+  for (const [i,b] of (d.contentBlocks || []).entries()) {
+    if ((b.image && !cmsImageUrl(b.image)) || (b.url && !cmsHttpsUrl(b.url))) return `בדקו את כתובת התמונה או הקישור בבלוק ${i + 1}. השתמשו בכתובת HTTPS.`;
+    if (b.visible !== false && ((b.label && !b.url) || (b.url && !b.label))) return `השלימו כתובת וכיתוב לכפתור בבלוק ${i + 1}.`;
+  }
+  for (const [i, rec] of (d.starterRecipes || []).entries()) {
+    if (!String(rec.title || "").trim()) return `חסר שם למתכון ${i + 1}.`;
+    if (rec.image && !cmsImageUrl(rec.image)) return `תמונת מתכון ${i + 1} צריכה להיות HTTPS או תמונה שהועלתה בעורך.`;
+    if ((rec.videoUrl && !cmsVideoUrl(rec.videoUrl)) || (rec.steps || []).some(st => st.videoUrl && !cmsVideoUrl(st.videoUrl))) return `בדקו את כתובות הסרטונים במתכון ${i + 1}. השתמשו ב-HTTPS.`;
+    if ((rec.ingredients || []).some(x => !String(x.name || "").trim()) || (rec.steps || []).some(x => !String(x.text || "").trim()) || (rec.prepAhead || []).some(x => !String(x).trim())) return `מלאו או הסירו שורות ריקות במתכון ${i + 1}.`;
+  }
+  return "";
+}
+
+function downloadCmsDraft() {
+  if (!canEditCms() || !state.cmsDraft) return;
+  const url = URL.createObjectURL(new Blob([JSON.stringify(state.cmsDraft, null, 2)], { type: "application/json" }));
+  const anchor = document.createElement("a"); anchor.href = url; anchor.download = "MeirTasteLab-design-draft.json"; anchor.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 function renderCmsStudioTab(tab) {
@@ -5373,11 +6018,8 @@ function renderCmsStudioTab(tab) {
   document.querySelectorAll("#cmsStudioTabsBar [data-cms-tab]").forEach(b => b.classList.toggle("active", b.dataset.cmsTab === tab));
   const body = document.getElementById("cmsStudioBody");
   const d = state.cmsDraft;
-  const markDirty = () => {
-    state.cmsStudioDirty = true;
-    const st = document.getElementById("cmsStudioStatus");
-    if (st) { st.textContent = "🟡 יש שינויים שטרם נשמרו"; st.style.color = "#fbbf24"; }
-  };
+  if (!canEditCms() || !d) return;
+  const markDirty = markCmsDraft;
 
   if (tab === "identity") {
     body.innerHTML = `
@@ -5388,7 +6030,7 @@ function renderCmsStudioTab(tab) {
           <div><label class="muted-text">כותרת בלשונית הדפדפן</label><input id="cmsPageTitle" class="input-glass" value="${esc(d.pageTitle)}" /></div>
         </div>
         <div class="btn-row">
-          <img id="cmsLogoPrev" src="${esc(d.brandLogo)}" style="width:46px;height:46px;border-radius:10px;object-fit:cover;border:1px solid var(--border-gold);" />
+          <img id="cmsLogoPrev" src="${esc(cmsImageUrl(d.brandLogo) || "./icon.png")}" alt="תצוגה מקדימה של הלוגו" referrerpolicy="no-referrer" style="width:46px;height:46px;border-radius:10px;object-fit:cover;border:1px solid var(--border-gold);" />
           <input id="cmsBrandLogo" dir="ltr" class="input-glass" style="flex:1;" value="${esc(d.brandLogo)}" />
           <button type="button" id="cmsPickLogoBtn" class="btn btn-xs btn-primary">📷 העלה לוגו</button>
         </div>
@@ -5436,10 +6078,11 @@ function renderCmsStudioTab(tab) {
       d.brandName = document.getElementById("cmsBrandName").value;
       d.pageTitle = document.getElementById("cmsPageTitle").value;
       d.brandLogo = document.getElementById("cmsBrandLogo").value || "./icon.png";
-      document.getElementById("cmsLogoPrev").src = d.brandLogo;
+      document.getElementById("cmsLogoPrev").src = cmsImageUrl(d.brandLogo) || "./icon.png";
       d.videoAdBlockMode = document.getElementById("cmsVidAdMode").value;
       d.announcement = { enabled: document.getElementById("cmsAnnOn").checked, text: document.getElementById("cmsAnnTxt").value, tone: document.getElementById("cmsAnnTone").value };
       d.legal = {
+        ...d.legal,
         footerText: document.getElementById("cmsFooterTxt").value,
         legalLinkText: document.getElementById("cmsLegalLink").value,
         modalTitle: document.getElementById("cmsLegalTitle").value,
@@ -5449,6 +6092,7 @@ function renderCmsStudioTab(tab) {
         showPopupToGuests: document.getElementById("cmsLegalPopup").checked
       };
       d.authGate = {
+        ...d.authGate,
         subtitle: document.getElementById("cmsAuthSub").value.trim(),
         loginBtn: document.getElementById("cmsAuthLogin").value.trim(),
         localBtn: document.getElementById("cmsAuthLocal").value.trim()
@@ -5460,83 +6104,49 @@ function renderCmsStudioTab(tab) {
   }
 
   else if (tab === "recipes") {
-    const list = Array.isArray(d.starterRecipes) && d.starterRecipes.length ? d.starterRecipes : JSON.parse(JSON.stringify(STARTER_RECIPES));
-    d.starterRecipes = list;
-    body.innerHTML = `
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:8px;">
-        <span class="muted-text">ערוך ישירות מתכוני בסיס, תמונות וקישורי סרטונים (ללא קוד):</span>
-        <button type="button" id="cmsAddStarterRec" class="btn btn-xs btn-accent">➕ הוסף מתכון חדש</button>
-      </div>
-      ${list.map((r, i) => `
-        <div class="sub-card" style="margin-bottom:10px;">
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-            <strong>#${i + 1} ${esc(r.title)}</strong>
-            <div class="btn-row">
-              <button type="button" class="btn btn-xs btn-glass" data-cms-mv-rec="${i}:-1">↑</button>
-              <button type="button" class="btn btn-xs btn-glass" data-cms-mv-rec="${i}:1">↓</button>
-              <button type="button" class="btn btn-xs btn-glass" data-cms-dup-rec="${i}" title="שכפל">📑</button>
-              <button type="button" class="btn btn-xs btn-glass" data-cms-edit-full="${i}">📝 ערוך מלא</button>
-              <button type="button" class="btn btn-xs btn-danger" data-cms-del-rec="${i}">🗑️</button>
-            </div>
-          </div>
-          <div class="form-row">
-            <input class="input-glass" data-cr-i="${i}" data-cr-f="title" value="${esc(r.title)}" placeholder="שם המתכון" />
-            <input class="input-glass" dir="ltr" data-cr-i="${i}" data-cr-f="videoUrl" value="${esc(r.videoUrl || "")}" placeholder="קישור סרטון מאומת..." />
-          </div>
-          <div class="btn-row">
-            <input class="input-glass" dir="ltr" style="flex:1;" data-cr-i="${i}" data-cr-f="image" value="${esc(r.image || "")}" placeholder="קישור תמונה..." />
-            <button type="button" class="btn btn-xs btn-primary" data-cms-up-img="${i}">📷 העלה תמונה</button>
-          </div>
-        </div>`).join("")}`;
-    body.querySelectorAll("[data-cr-i]").forEach(inp => {
-      inp.oninput = () => {
-        const idx = Number(inp.dataset.crI), f = inp.dataset.crF;
-        d.starterRecipes[idx][f] = inp.value;
-        if (f === "videoUrl") d.starterRecipes[idx]._manualVideo = Boolean(inp.value.trim());
-        markDirty();
-      };
+    const list = Array.isArray(d.starterRecipes) ? d.starterRecipes : STARTER_RECIPES;
+    const init = () => { if (!Array.isArray(d.starterRecipes)) d.starterRecipes = structuredClone(STARTER_RECIPES); };
+    body.innerHTML = `<div class="cms-panel-intro"><h4>מתכוני בסיס של האתר</h4>
+      <p class="muted-text">הוסיפו, סדרו, הציגו או הסתירו מתכונים; ערכו מרכיבים, שלבים ותמונות. הספר האישי נשאר נפרד.</p>
+      <button type="button" id="cmsAddStarterRec" class="btn btn-xs btn-accent">הוסף מתכון</button></div>
+      ${list.map((rec, i) => `<div class="sub-card cms-repeatable cms-row-head"><div><strong>${esc(rec.title)}</strong><div class="muted-text">${esc(rec.category || "")} · ${rec.hidden ? "מוסתר" : "גלוי"}</div></div>
+      <div class="btn-row">${cmsOrderButtons(i, list.length, "recipes")}
+      <button type="button" class="btn btn-xs btn-glass" data-cms-edit-full="${i}">ערוך מתכון</button>
+      <button type="button" class="btn btn-xs btn-glass" data-cms-toggle-rec="${i}">${rec.hidden ? "הצג" : "הסתר"}</button>
+      <button type="button" class="btn btn-xs btn-glass" data-cms-dup-rec="${i}">שכפל</button>
+      <button type="button" class="btn btn-xs btn-danger" data-cms-del-rec="${i}">הסר</button></div></div>`).join("")}`;
+    const rerender = () => { markDirty(); renderCmsStudioTab("recipes"); };
+    body.querySelectorAll("[data-cms-move]").forEach(b => b.onclick = () => {
+      const [,i,by] = b.dataset.cmsMove.split(":"); init(); if (cmsMove(d.starterRecipes, Number(i), Number(by))) rerender();
     });
-    body.querySelectorAll("[data-cms-mv-rec]").forEach(b => b.onclick = () => {
-      const [iStr, dStr] = b.dataset.cmsMvRec.split(":");
-      const i = Number(iStr), t = i + Number(dStr);
-      if (t < 0 || t >= d.starterRecipes.length) return;
-      [d.starterRecipes[i], d.starterRecipes[t]] = [d.starterRecipes[t], d.starterRecipes[i]];
-      markDirty(); renderCmsStudioTab("recipes");
-    });
+    body.querySelectorAll("[data-cms-toggle-rec]").forEach(b => b.onclick = () => { init(); const rec = d.starterRecipes[Number(b.dataset.cmsToggleRec)]; rec.hidden = !rec.hidden; rerender(); });
+    body.querySelectorAll("[data-cms-del-rec]").forEach(b => b.onclick = () => { init(); d.starterRecipes.splice(Number(b.dataset.cmsDelRec), 1); rerender(); });
+    body.querySelectorAll("[data-cms-edit-full]").forEach(b => b.onclick = () => { init(); openCmsRecipe(Number(b.dataset.cmsEditFull)); body.querySelector("#cms-f-title")?.focus(); });
     body.querySelectorAll("[data-cms-dup-rec]").forEach(b => b.onclick = () => {
-      const i = Number(b.dataset.cmsDupRec);
-      const copy = JSON.parse(JSON.stringify(d.starterRecipes[i]));
-      copy.id = `starter_${Date.now()}`; copy.title += " (עותק)";
-      d.starterRecipes.splice(i + 1, 0, copy);
-      markDirty(); renderCmsStudioTab("recipes");
-    });
-    body.querySelectorAll("[data-cms-del-rec]").forEach(b => b.onclick = () => { d.starterRecipes.splice(Number(b.dataset.cmsDelRec), 1); markDirty(); renderCmsStudioTab("recipes"); });
-    body.querySelectorAll("[data-cms-edit-full]").forEach(b => b.onclick = () => {
-      const rec = d.starterRecipes[Number(b.dataset.cmsEditFull)];
-      document.getElementById("cmsStudioModal").classList.add("hidden");
-      switchView("upload"); populateEditorForm(rec);
-    });
-    body.querySelectorAll("[data-cms-up-img]").forEach(b => b.onclick = () => {
-      const inp = document.getElementById("cmsRecipeImgUploadInput");
-      inp.dataset.targetIdx = b.dataset.cmsUpImg;
-      inp.click();
+      init(); const i = Number(b.dataset.cmsDupRec); const copy = structuredClone(d.starterRecipes[i]);
+      copy.id = `starter_${crypto.randomUUID()}`; copy.title += " (עותק)";
+      d.starterRecipes.splice(i + 1, 0, copy); rerender();
     });
     document.getElementById("cmsAddStarterRec").onclick = () => {
-      d.starterRecipes.unshift({ id: `starter_${Date.now()}`, source: "starter", category: "Beef", area: "Israeli", title: "מתכון חדש", originalTitle: "New Recipe", description: "", image: "./icon.png", servings: 4, prepTime: 15, cookTime: 25, calories: 400, videoUrl: "", prepAhead: [], ingredients: [], steps: [], tips: "" });
-      markDirty(); renderCmsStudioTab("recipes");
+      init(); d.starterRecipes.unshift({ id: `starter_${crypto.randomUUID()}`, source: "starter", category: "Beef", area: "", title: "מתכון חדש", originalTitle: "", description: "", image: "./recipe-placeholder.svg", servings: 4, prepTime: 0, cookTime: 0, calories: 0, videoUrl: "", prepAhead: [], ingredients: [], steps: [], tips: "", hidden: true });
+      markDirty(); openCmsRecipe(0); body.querySelector("#cms-f-title")?.focus();
     };
   }
+  else if (tab === "copy") renderCmsCopyTab(body, d);
+  else if (tab === "blocks") renderCmsBlocksTab(body, d);
 
   else if (tab === "layout") {
     const v = d.visibility || {}, ly = d.layout || {};
+    const nav = [...new Set([...d.navOrder, ...Object.keys(d.navTabs)])];
     body.innerHTML = `
       <div class="sub-card">
         <h4>🧭 תפריט ניווט תחתון</h4>
-        ${Object.keys(d.navTabs).map(k => `
+        ${nav.map((k, i) => `
           <div class="btn-row">
             <label class="check-item" style="padding:5px 8px;"><input type="checkbox" data-nt-vis="${k}" ${d.navTabs[k].visible !== false ? "checked" : ""} /> הצג</label>
             <input class="input-glass" style="width:62px;text-align:center;" data-nt-ic="${k}" value="${esc(d.navTabs[k].icon)}" />
-            <input class="input-glass" style="flex:1;" data-nt-lb="${k}" value="${esc(d.navTabs[k].label)}" />
+            <input class="input-glass" style="flex:1;" data-nt-lb="${k}" aria-label="שם לשונית ${esc(k)}" value="${esc(d.navTabs[k].label)}" />
+            ${cmsOrderButtons(i, nav.length, "nav")}
           </div>`).join("")}
       </div>
       <div class="sub-card" style="margin-top:12px;">
@@ -5550,9 +6160,9 @@ function renderCmsStudioTab(tab) {
         <label class="check-item"><input type="checkbox" data-vis="showScrollDock" ${v.showScrollDock !== false ? "checked" : ""} /> ▲▼ כפתורי גלילה מהירה</label>
         <label class="check-item"><input type="checkbox" data-vis="showFooter" ${v.showFooter !== false ? "checked" : ""} /> 📄 שורת זכויות יוצרים</label>
         <div class="form-row" style="margin-top:8px;">
-          <div><label class="muted-text">רוחב מינ׳ לכרטיס: <b id="vCardW">${ly.cardMinWidth || 260}px</b></label><input type="range" id="cmsCardW" min="200" max="380" value="${ly.cardMinWidth || 260}" style="width:100%;" /></div>
-          <div><label class="muted-text">עיגול פינות: <b id="vRad">${ly.radius || 20}px</b></label><input type="range" id="cmsRad" min="8" max="32" value="${ly.radius || 20}" style="width:100%;" /></div>
-          <div><label class="muted-text">גודל גופן: <b id="vFnt">${ly.fontScale || 100}%</b></label><input type="range" id="cmsFnt" min="85" max="120" value="${ly.fontScale || 100}" style="width:100%;" /></div>
+          <div><label class="muted-text">רוחב מינ׳ לכרטיס: <b id="vCardW">${Number(ly.cardMinWidth) || 260}px</b></label><input type="range" id="cmsCardW" min="200" max="380" value="${Number(ly.cardMinWidth) || 260}" style="width:100%;" /></div>
+          <div><label class="muted-text">עיגול פינות: <b id="vRad">${Number(ly.radius) || 20}px</b></label><input type="range" id="cmsRad" min="8" max="32" value="${Number(ly.radius) || 20}" style="width:100%;" /></div>
+          <div><label class="muted-text">גודל גופן: <b id="vFnt">${Number(ly.fontScale) || 100}%</b></label><input type="range" id="cmsFnt" min="85" max="120" value="${Number(ly.fontScale) || 100}" style="width:100%;" /></div>
         </div>
         <button type="button" id="cmsClearTextOv" class="btn btn-xs btn-danger" style="align-self:flex-start;">↩️ אפס טקסטים שנערכו בלחיצה (${Object.keys(d.textOverrides || {}).length})</button>
       </div>
@@ -5574,12 +6184,19 @@ function renderCmsStudioTab(tab) {
           <div class="btn-row">
             <input class="input-glass" style="flex:1;min-width:130px;" data-ac-i="${i}" data-ac-f="label" value="${esc(c.label)}" placeholder="כיתוב הכפתור" />
             <input class="input-glass" style="flex:2;min-width:170px;" data-ac-i="${i}" data-ac-f="prompt" value="${esc(c.prompt)}" placeholder="ההנחיה שתישלח לשף AI" />
-            <button type="button" class="btn btn-xs btn-danger" data-ac-del="${i}">🗑️</button>
+            ${cmsOrderButtons(i, d.aiQuickChips.length, "ai")}
+            <button type="button" class="btn btn-xs btn-danger" data-ac-del="${i}">הסר</button>
           </div>`).join("")}
-      </div>`;
+      </div>
+      ${Object.entries(CMS_FILTER_GROUPS).map(([id, [group, , all]]) => {
+        const { order, hidden, nodes } = cmsFilterRows(d, id);
+        return `<div class="sub-card cms-repeatable"><h4>${group}</h4><p class="muted-text">מסנן הכל נשאר נגיש. שינוי השמות נמצא בלשונית הטקסטים.</p>${order.map((k, i) => `<div class="cms-row-head"><span>${esc((nodes.get(k)?.querySelector("[data-choice-text]") || nodes.get(k))?.textContent || k)}</span>
+          <div class="btn-row"><label class="check-item"><input type="checkbox" data-show-filter="${id}:${k}" ${hidden.includes(k) ? "" : "checked"} ${k === all ? "disabled" : ""} /> הצג</label>${k === all ? "" : cmsOrderButtons(i - 1, order.length - 1, id)}</div></div>`).join("")}</div>`;
+      }).join("")}`;
     const sync = () => {
       Object.keys(d.navTabs).forEach(k => {
         d.navTabs[k] = {
+          ...d.navTabs[k],
           visible: body.querySelector(`[data-nt-vis="${k}"]`).checked,
           icon: body.querySelector(`[data-nt-ic="${k}"]`).value,
           label: body.querySelector(`[data-nt-lb="${k}"]`).value
@@ -5587,6 +6204,7 @@ function renderCmsStudioTab(tab) {
       });
       ["like","cooked","hide","nope"].forEach(k => {
         d.swipeActions[k] = {
+          ...d.swipeActions[k],
           icon: body.querySelector(`[data-sa-ic="${k}"]`).value,
           label: body.querySelector(`[data-sa-lb="${k}"]`).value
         };
@@ -5596,16 +6214,33 @@ function renderCmsStudioTab(tab) {
         if (d.aiQuickChips[idx]) d.aiQuickChips[idx][inp.dataset.acF] = inp.value;
       });
       body.querySelectorAll("[data-vis]").forEach(cb => d.visibility[cb.dataset.vis] = cb.checked);
-      d.layout = { cardMinWidth: Number(document.getElementById("cmsCardW").value), radius: Number(document.getElementById("cmsRad").value), fontScale: Number(document.getElementById("cmsFnt").value) };
+      d.layout = { ...d.layout, cardMinWidth: Number(document.getElementById("cmsCardW").value), radius: Number(document.getElementById("cmsRad").value), fontScale: Number(document.getElementById("cmsFnt").value) };
       document.getElementById("vCardW").textContent = `${d.layout.cardMinWidth}px`;
       document.getElementById("vRad").textContent = `${d.layout.radius}px`;
       document.getElementById("vFnt").textContent = `${d.layout.fontScale}%`;
       applyCmsTheme(d); markDirty();
     };
-    body.querySelectorAll("input").forEach(el => { el.oninput = sync; el.onchange = sync; });
+    body.querySelectorAll("input:not([data-show-filter])").forEach(el => { el.oninput = sync; el.onchange = sync; });
+    body.querySelectorAll("[data-show-filter]:not(:disabled)").forEach(el => el.onchange = () => {
+      const [id,k] = el.dataset.showFilter.split(":");
+      const { order, hidden } = cmsFilterRows(d, id);
+      d.filters[id] = { order, hidden: el.checked ? hidden.filter(x => x !== k) : [...new Set([...hidden, k])] };
+      markDirty();
+    });
+    body.querySelectorAll("[data-cms-move]").forEach(b => b.onclick = () => {
+      const [type, i, by] = b.dataset.cmsMove.split(":");
+      if (type === "nav" && cmsMove(nav, Number(i), Number(by))) d.navOrder = nav;
+      else if (type === "ai") cmsMove(d.aiQuickChips, Number(i), Number(by));
+      else if (Object.hasOwn(CMS_FILTER_GROUPS, type)) {
+        const {order, hidden} = cmsFilterRows(d, type);
+        const all = order.shift(); cmsMove(order, Number(i), Number(by));
+        d.filters[type] = { order: [all, ...order], hidden };
+      }
+      markDirty(); renderCmsStudioTab("layout");
+    });
     body.querySelectorAll("[data-ac-del]").forEach(b => b.onclick = () => { d.aiQuickChips.splice(Number(b.dataset.acDel), 1); markDirty(); renderCmsStudioTab("layout"); });
     document.getElementById("cmsAddAiChip").onclick = () => { d.aiQuickChips.push({ label: "🍳 רעיון חדש", prompt: "מתכון מהיר וטעים" }); markDirty(); renderCmsStudioTab("layout"); };
-    document.getElementById("cmsClearTextOv").onclick = () => { d.textOverrides = {}; markDirty(); applyLanguage(); renderCmsStudioTab("layout"); };
+    document.getElementById("cmsClearTextOv").onclick = () => { if (!confirm("לאפס את הטקסטים וההחלפות בכל השפות בטיוטה?")) return; d.textOverrides = {}; d.uiCopy = { he: {}, en: {} }; markDirty(); renderCmsStudioTab("layout"); };
   }
 
   else if (tab === "design") {
@@ -5613,12 +6248,12 @@ function renderCmsStudioTab(tab) {
     const cols = [["bg","רקע ראשי"],["bgCard","רקע כרטיסים"],["primary","צבע ראשי"],["accent","צבע הדגשה (זהב)"],["text","צבע טקסט"],["success","צבע הצלחה"],["danger","צבע מחיקה/התראה"]];
     body.innerHTML = `
       <div class="sub-card">
-        <div style="display:flex;justify-content:space-between;align-items:center;"><h4>🎨 צבעי האתר ו-CSS חי</h4><button type="button" id="cmsResetTheme" class="btn btn-xs btn-danger">↩️ אפס עיצוב</button></div>
+        <div style="display:flex;justify-content:space-between;align-items:center;"><h4>🎨 צבעי האתר</h4><button type="button" id="cmsResetTheme" class="btn btn-xs btn-danger">↩️ אפס עיצוב</button></div>
         <div class="cms-color-grid">
           ${cols.map(([k, lbl]) => `<label class="cms-color-box"><span>${lbl}</span><input type="color" data-th="${k}" value="${esc(th[k] || "#6366f1")}" /></label>`).join("")}
         </div>
-        <label class="muted-text">CSS מותאם אישית (חל מיידית על כל האתר)</label>
-        <textarea id="cmsCustomCss" class="input-glass cms-code-area">${esc(th.customCss || "")}</textarea>
+        <label class="muted-text">CSS מגרסה קודמת (לעיון בלבד)</label>
+        <textarea id="cmsCustomCss" readonly class="input-glass cms-code-area">${esc(th.customCss || "")}</textarea>
       </div>`;
     const sync = () => {
       body.querySelectorAll("[data-th]").forEach(c => d.theme[c.dataset.th] = c.value);
@@ -5626,118 +6261,24 @@ function renderCmsStudioTab(tab) {
       applyCmsTheme(d); markDirty();
     };
     body.querySelectorAll("input, textarea").forEach(el => el.oninput = sync);
-    document.getElementById("cmsResetTheme").onclick = () => { d.theme = JSON.parse(JSON.stringify(DEFAULT_CMS_CONFIG.theme)); applyCmsTheme(d); markDirty(); renderCmsStudioTab("design"); };
+    document.getElementById("cmsResetTheme").onclick = () => { d.theme = { ...d.theme, ...DEFAULT_CMS_CONFIG.theme, customCss: d.theme.customCss }; applyCmsTheme(d); markDirty(); renderCmsStudioTab("design"); };
   }
 
   else if (tab === "firebase") {
-    const cc = d.customCode || { enabled: true, htmlTop: "", htmlBottom: "", js: "" };
-    const cfg = getFbCfg() || DEFAULT_FIREBASE_CONFIG;
-    const projId = cfg?.projectId || "meirtastelab";
-    const adminsCsv = ADMIN_EMAILS.join(", ");
-    const buildRules = (csv) => {
-      const cond = String(csv || adminsCsv).split(/[\s,;]+/).map(s => s.trim().toLowerCase()).filter(Boolean)
-        .map(e => `        request.auth.token.email == "${e}"`).join(" ||\n");
-      return `rules_version = '2';\nservice cloud.firestore {\n  match /databases/{database}/documents {\n    function isAdmin() {\n      return request.auth != null && (\n${cond}\n      );\n    }\n    match /siteConfig/{docId} { allow read: if true; allow write: if isAdmin(); }\n    match /allowedUsers/{email} { allow read: if request.auth != null; allow create: if request.auth != null; allow update, delete: if isAdmin(); }\n    match /users/{uid}/{document=**} { allow read, write: if request.auth != null && (request.auth.uid == uid || isAdmin()); }\n  }\n}`;
-    };
-
-    body.innerHTML = `
-      <div class="sub-card">
-        <h4>🔥 עורך מסמכי Firebase Firestore חי</h4>
-        <div class="btn-row">
-          <select id="cmsFbDocSel" class="input-glass" style="flex:1;min-width:200px;">
-            <option value="siteConfig::main">🌐 siteConfig / main (הגדרות ה-CMS של האתר)</option>
-            ${state.user ? `<option value="users::${esc(state.user.uid)}">👤 users / ${esc(state.user.email)} (הגדרות וקניות)</option>` : ""}
-          </select>
-          <button type="button" id="cmsFbLoadBtn" class="btn btn-xs btn-glass">⬇️ טען מ-Firebase</button>
-        </div>
-        <div id="cmsFbDocMeta" class="muted-text" style="color:#fde68a;"></div>
-        <textarea id="cmsFbDocArea" class="input-glass cms-code-area" placeholder="לחץ 'טען מ-Firebase'..."></textarea>
-        <div class="btn-row">
-          <button type="button" id="cmsFbSaveBtn" class="btn btn-xs btn-accent">🔥 שמור ישירות ל-Firebase</button>
-          <button type="button" id="cmsFbFmtBtn" class="btn btn-xs btn-glass">✨ סדר פורמט</button>
-        </div>
-      </div>
-
-      <div class="sub-card" style="margin-top:12px;">
-        <h4>⚡ קוד חי בענן (HTML / JS — חירום: הוסף <code>?safemode=1</code> לכתובת)</h4>
-        <label class="check-item"><input type="checkbox" id="cmsCcOn" ${cc.enabled !== false ? "checked" : ""} /> הפעל קוד HTML / JS מותאם</label>
-        <label class="muted-text">HTML בראש הדף</label><textarea id="cmsCcTop" class="input-glass cms-code-area" style="min-height:70px;">${esc(cc.htmlTop || "")}</textarea>
-        <label class="muted-text">HTML בתחתית הדף</label><textarea id="cmsCcBot" class="input-glass cms-code-area" style="min-height:70px;">${esc(cc.htmlBottom || "")}</textarea>
-        <label class="muted-text">JavaScript חי (מקבל <code>api</code>)</label><textarea id="cmsCcJs" class="input-glass cms-code-area" style="min-height:95px;">${esc(cc.js || "")}</textarea>
-      </div>
-
-      <div class="sub-card" style="margin-top:12px;">
-        <h4>🛡️ חוקי אבטחה <code>firestore.rules</code> (חובה לפרסם פעם אחת ב-Firebase Console לשמירת CMS בענן)</h4>
-        <input id="cmsRulesAdmins" dir="ltr" class="input-glass" value="${esc(adminsCsv)}" />
-        <textarea id="cmsRulesArea" class="input-glass cms-code-area" style="min-height:135px;">${esc(buildRules(adminsCsv))}</textarea>
-        <div class="btn-row">
-          <button type="button" id="cmsCopyRulesBtn" class="btn btn-xs btn-glass">📋 העתק firestore.rules</button>
-          <a href="https://console.firebase.google.com/project/${encodeURIComponent(projId)}/firestore/rules" target="_blank" rel="noopener noreferrer" class="btn btn-xs btn-primary">🔗 פתח Rules ב-Firebase Console ↗</a>
-        </div>
-      </div>`;
-
-    const sync = () => {
-      d.customCode = { enabled: document.getElementById("cmsCcOn").checked, htmlTop: document.getElementById("cmsCcTop").value, htmlBottom: document.getElementById("cmsCcBot").value, js: document.getElementById("cmsCcJs").value };
-      markDirty();
-    };
-    ["cmsCcOn", "cmsCcTop", "cmsCcBot", "cmsCcJs"].forEach(id => {
-      const el = document.getElementById(id);
-      if (el) { el.oninput = sync; el.onchange = sync; }
-    });
-
-    const loadFbDoc = async () => {
-      if (!state.db) return showToast("⚠️ אין חיבור Firebase פעיל");
-      const [col, docId] = (document.getElementById("cmsFbDocSel").value || "").split("::");
-      document.getElementById("cmsFbDocMeta").textContent = "⏳ טוען...";
-      try {
-        const snap = await getDoc(doc(state.db, col, docId));
-        const txt = snap.exists() ? JSON.stringify(snap.data(), null, 2) : "{}";
-        document.getElementById("cmsFbDocArea").value = txt;
-        document.getElementById("cmsFbDocMeta").textContent = `✅ ${col}/${docId} • ${(new Blob([txt]).size / 1024).toFixed(1)} KB`;
-      } catch (err) { document.getElementById("cmsFbDocMeta").textContent = `❌ ${err.message}`; }
-    };
-    document.getElementById("cmsFbLoadBtn").onclick = loadFbDoc;
-    document.getElementById("cmsFbDocSel").onchange = loadFbDoc;
-    document.getElementById("cmsFbFmtBtn").onclick = () => {
-      try { document.getElementById("cmsFbDocArea").value = JSON.stringify(JSON.parse(document.getElementById("cmsFbDocArea").value), null, 2); }
-      catch (err) { showToast(`❌ ${err.message}`); }
-    };
-    document.getElementById("cmsFbSaveBtn").onclick = async () => {
-      if (!state.db || !state.isAdmin) return showToast("⚠️ שמירה ישירה ל-Firebase זמינה לאדמין מחובר");
-      const [col, docId] = (document.getElementById("cmsFbDocSel").value || "").split("::");
-      try {
-        const parsed = JSON.parse(document.getElementById("cmsFbDocArea").value);
-        if (!confirm(`לשמור ישירות למסמך ${col}/${docId} ב-Firebase?`)) return;
-        await setDoc(doc(state.db, col, docId), parsed);
-        showToast(`🔥 ${col}/${docId} נשמר ישירות ב-Firebase!`);
-      } catch (err) { showToast(`❌ ${err.message}`); }
-    };
-    document.getElementById("cmsRulesAdmins").oninput = (e) => { document.getElementById("cmsRulesArea").value = buildRules(e.target.value); };
-    document.getElementById("cmsCopyRulesBtn").onclick = () => navigator.clipboard.writeText(document.getElementById("cmsRulesArea").value).then(() => showToast("📋 קוד firestore.rules הועתק!"));
-    setTimeout(loadFbDoc, 60);
+    body.innerHTML = `<div class="sub-card">
+      <h4>Firebase והפרדת נתונים</h4>
+      <p>התחברות עם Google וגיבוי ספר פרטי נמצאים במסך החשבון. מנהלים מאשרים או משהים גיבוי לפי UID בלי לקרוא ספרים אישיים. הרשאת מנהל נקבעת בקונסולת Firebase.</p>
+      <p>HTML, CSS ו-JavaScript ישנים אינם רצים באתר ולא נכללים בפרסום חדש לענן. השתמשו בעריכת צבעים, טקסטים, פריסה ומתכונים.</p>
+    </div>`;
   }
 
   else if (tab === "json") {
-    body.innerHTML = `
-      <div class="sub-card">
-        <h4>🧬 עורך JSON מלא (שליטה ב-100% בכל הגדרות האתר)</h4>
-        <textarea id="cmsRawJson" class="input-glass cms-code-area" style="min-height:280px;">${esc(JSON.stringify(d, null, 2))}</textarea>
-        <div class="btn-row">
-          <button type="button" id="cmsApplyJson" class="btn btn-xs btn-accent">✅ החל JSON לטיוטה</button>
-          <button type="button" id="cmsFmtJson" class="btn btn-xs btn-glass">✨ סדר פורמט</button>
-          ${state.lastJsonRollback ? `<button type="button" id="cmsRollJson" class="btn btn-xs btn-danger">↩️ שחזר קודם</button>` : ""}
-        </div>
-      </div>`;
-    document.getElementById("cmsFmtJson").onclick = () => { try { document.getElementById("cmsRawJson").value = JSON.stringify(JSON.parse(document.getElementById("cmsRawJson").value), null, 2); } catch (e) { showToast(`❌ ${e.message}`); } };
-    document.getElementById("cmsApplyJson").onclick = () => {
-      try {
-        state.lastJsonRollback = JSON.parse(JSON.stringify(state.cmsDraft));
-        state.cmsDraft = mergeCmsConfig(JSON.parse(document.getElementById("cmsRawJson").value));
-        applyCmsTheme(state.cmsDraft); markDirty(); showToast("✅ JSON הוחל לטיוטה — לחץ שמור ופרסם");
-      } catch (e) { showToast(`❌ ${e.message}`); }
-    };
-    document.getElementById("cmsRollJson")?.addEventListener("click", () => { state.cmsDraft = state.lastJsonRollback; state.lastJsonRollback = null; renderCmsStudioTab("json"); });
+    body.innerHTML = `<div class="sub-card cms-panel-intro"><h4>עותק של טיוטת העיצוב</h4><p>הורידו עותק לפני יציאה או אם גרסה אחרת פורסמה במקביל. התצוגה לקריאה בלבד. קוד מותאם ישן אינו מופעל ולא נכלל בפרסום חדש לענן.</p>
+      <button type="button" class="btn btn-xs btn-glass" id="cmsDownloadDraft">הורד טיוטה</button>
+      <textarea readonly dir="ltr" aria-label="טיוטת עיצוב לקריאה בלבד" class="input-glass cms-code-area" rows="10">${esc(JSON.stringify(d, null, 2))}</textarea></div>`;
+    document.getElementById("cmsDownloadDraft").onclick = downloadCmsDraft;
   }
+  body.scrollTop = 0;
 }
 
 function initFullCmsEngine() {
@@ -5758,8 +6299,14 @@ function initFullCmsEngine() {
 
   const toggleLiveHandler = async () => {
     closeCmsQuickMenu();
-    if (state.liveEditMode) { await saveCmsConfig(state.cms, "✅ שינויי העריכה החיה נשמרו!"); setLiveEditMode(false); }
-    else setLiveEditMode(true);
+    if (cmsSaving) return;
+    if (state.liveEditMode) {
+      if (state.liveEditSession && !confirm("לצאת בלי לשמור את העריכה הפתוחה?")) return;
+      setLiveEditMode(false);
+    } else {
+      if (state.activeView === "account" && canPublishCms()) switchView("swipe");
+      setLiveEditMode(true);
+    }
   };
   document.getElementById("btnToggleLiveEdit")?.addEventListener("click", toggleLiveHandler);
   document.getElementById("btnAccountLiveEdit")?.addEventListener("click", toggleLiveHandler);
@@ -5770,64 +6317,73 @@ function initFullCmsEngine() {
   document.getElementById("btnQuickCmsFirebase")?.addEventListener("click", () => { closeCmsQuickMenu(); openCmsStudio("firebase"); });
   document.getElementById("dockStudioBtn")?.addEventListener("click", () => openCmsStudio("identity"));
   document.getElementById("dockSaveExitBtn")?.addEventListener("click", async () => {
-    if (!document.getElementById("liveEditDrawer").hidden) await document.getElementById("btnLiveEditSave").onclick?.();
-    await saveCmsConfig(state.cms, "✅ כל השינויים נשמרו ויצאת ממצב עריכה!");
+    if (cmsSaving) return;
+    if (state.liveEditSession && !(await document.getElementById("btnLiveEditSave").onclick?.())) return;
     setLiveEditMode(false);
   });
-  document.getElementById("dockDiscardBtn")?.addEventListener("click", async () => {
-    if (state.liveSessionDirty && !confirm("לבטל את כל השינויים ולצאת ללא שמירה?")) return;
-    if (state.liveSessionSnapshot) {
-      if (state.liveSessionDirty) await saveCmsConfig(state.liveSessionSnapshot, "");
-      else { state.cms = mergeCmsConfig(state.liveSessionSnapshot); saveLocal(KEYS.CMS, state.cms); applyCmsToDom(); }
-    }
-    setLiveEditMode(false); showToast("↩️ יצאת ללא שמירה — האתר חזר למצב הקודם");
+  document.getElementById("dockDiscardBtn")?.addEventListener("click", () => {
+    if (cmsSaving || (state.liveEditSession && !confirm("לבטל את העריכה הפתוחה?"))) return;
+    setLiveEditMode(false);
   });
+
   document.getElementById("dockClickTextBtn")?.addEventListener("click", (e) => {
     state.clickTextEditEnabled = !state.clickTextEditEnabled;
     document.body.classList.toggle("cms-text-edit-mode", state.liveEditMode && state.clickTextEditEnabled);
     e.currentTarget.classList.toggle("active-cms-btn", state.clickTextEditEnabled);
   });
-  document.getElementById("btnLiveEditCancel")?.addEventListener("click", () => closeLiveEditDrawer(true));
-  document.getElementById("btnLiveEditCancelX")?.addEventListener("click", () => closeLiveEditDrawer(true));
+  document.getElementById("btnLiveEditCancel")?.addEventListener("click", () => { if (!cmsSaving) closeLiveEditDrawer(true); });
+  document.getElementById("btnLiveEditCancelX")?.addEventListener("click", () => { if (!cmsSaving) closeLiveEditDrawer(true); });
   document.getElementById("btnCmsCtxClose")?.addEventListener("click", closeCmsContextMenu);
   document.getElementById("cmsCtxBackdrop")?.addEventListener("click", (e) => { if (e.target.id === "cmsCtxBackdrop") closeCmsContextMenu(); });
 
   document.querySelectorAll("#cmsStudioTabsBar [data-cms-tab]").forEach(b => b.onclick = () => renderCmsStudioTab(b.dataset.cmsTab));
   const closeStudio = () => {
-    if (state.cmsStudioDirty && !confirm("לצאת ללא שמירה?")) return;
+    if (cmsSaving || (state.cmsStudioDirty && !confirm("לצאת בלי לשמור את הטיוטה?"))) return;
     applyCmsTheme(state.cms);
+    state.cmsDraft = null;
+    state.cmsStudioDirty = false;
     document.getElementById("cmsStudioModal").classList.add("hidden");
   };
   document.getElementById("btnCloseCmsStudio")?.addEventListener("click", closeStudio);
   document.getElementById("btnDiscardCmsStudio")?.addEventListener("click", closeStudio);
-  document.getElementById("btnSaveCmsStudio")?.addEventListener("click", async () => {
-    state.cmsStudioDirty = false;
-    await saveCmsConfig(state.cmsDraft, "✅ כל שינויי הסטודיו נשמרו ופורסמו!");
-    document.getElementById("cmsStudioModal").classList.add("hidden");
-    fetchGlobalRecipes({ category: state.activeDiscoverCat, area: document.getElementById("globalAreaSelect")?.value || "" });
+  document.getElementById("btnCmsBackupDraft")?.addEventListener("click", downloadCmsDraft);
+  document.getElementById("btnSaveCmsStudio")?.addEventListener("click", async e => {
+    if (!state.cmsDraft || !canEditCms() || cmsSaving) return;
+    if (!state.cmsStudioDirty) { closeStudio(); return; }
+    const err = validateCmsDraft(state.cmsDraft);
+    if (err) { cmsDraftStatus(err, true); return; }
+    if (isAccountWorkspace() && !confirm("לפרסם את הטיוטה הזו לכל המבקרים באתר? לא יישמרו בה נתוני ספר אישי.")) return;
+    const btn = e.currentTarget; btn.disabled = true;
+    try {
+      if (!await saveCmsConfig(state.cmsDraft, state.cmsDraftBase)) {
+        cmsDraftStatus("הטיוטה לא נשמרה. אפשר להוריד אותה לפני היציאה.", true); return;
+      }
+      state.cmsStudioDirty = false;
+      closeStudio();
+    } finally { btn.disabled = false; }
   });
 
   document.getElementById("cmsLogoUploadInput")?.addEventListener("change", async (e) => {
-    const f = e.target.files?.[0]; if (!f) return;
-    const url = await compressCmsImage(f, 256, 160000);
-    if (state.cmsDraft) { state.cmsDraft.brandLogo = url; renderCmsStudioTab("identity"); state.cmsStudioDirty = true; }
-    e.target.value = "";
+    const input = e.currentTarget; const f = input.files?.[0]; if (!f) return;
+    const draft = state.cmsDraft;
+    try {
+      const url = await compressCmsImage(f, 256, 160000);
+      if (draft && state.cmsDraft === draft && canEditCms() && !cmsSaving) {
+        draft.brandLogo = url; markCmsDraft();
+        if (state.cmsStudioTab === "identity") renderCmsStudioTab("identity");
+      }
+    } catch { showToast("התמונה לא נטענה או גדולה מדי."); }
+    input.value = "";
   });
-  document.getElementById("cmsRecipeImgUploadInput")?.addEventListener("change", async (e) => {
-    const f = e.target.files?.[0]; const idx = Number(e.target.dataset.targetIdx);
-    if (!f || !state.cmsDraft?.starterRecipes?.[idx]) return;
-    state.cmsDraft.starterRecipes[idx].image = await compressCmsImage(f, 900, 220000);
-    state.cmsStudioDirty = true; renderCmsStudioTab("recipes");
-    e.target.value = "";
-  });
+
 
   // עריכה בלחיצה ישירה על טקסט + לחיצה ארוכה / קליק ימני על כל אלמנט
   let holdTimer = null, sx = 0, sy = 0;
   const ring = document.getElementById("cmsHoldRing");
   const clearHold = () => { clearTimeout(holdTimer); holdTimer = null; if (ring) ring.hidden = true; };
   document.addEventListener("pointerdown", (e) => {
-    if (!state.liveEditMode || (e.pointerType === "mouse" && e.button !== 0)) return;
-    if (e.target.closest("input, textarea, select, #cmsStudioModal, #liveEditDrawer, #cmsCtxBackdrop, #floatingEditDock, #cmsQuickMenu")) return;
+    if (!state.liveEditMode || !e.target.closest("[data-live-editable]") || e.target.closest(".live-edit-pencil") || (e.pointerType === "mouse" && e.button !== 0)) return;
+    if (e.target.closest("#cmsStudioModal, #liveEditDrawer, #cmsCtxBackdrop, #floatingEditDock, #cmsQuickMenu")) return;
     sx = e.clientX; sy = e.clientY;
     const target = e.target;
     if (ring) { ring.style.left = `${sx}px`; ring.style.top = `${sy}px`; ring.hidden = false; }
@@ -5838,21 +6394,53 @@ function initFullCmsEngine() {
   document.addEventListener("pointercancel", clearHold, { passive: true });
   document.addEventListener("contextmenu", (e) => {
     if (!state.liveEditMode) return;
-    if (e.target.closest("input, textarea, select, #cmsStudioModal, #liveEditDrawer, #cmsCtxBackdrop, #floatingEditDock, #cmsQuickMenu")) return;
+    if (e.target.closest("#cmsStudioModal, #liveEditDrawer, #cmsCtxBackdrop, #floatingEditDock, #cmsQuickMenu")) return;
+    if (!e.target.closest("[data-live-editable]")) return;
     e.preventDefault(); clearHold(); openCmsContextMenu(e.target, e.clientX, e.clientY);
   });
   document.addEventListener("click", (e) => {
     if (!state.liveEditMode || !state.clickTextEditEnabled) return;
     if (e.target.closest("#cmsStudioModal, #liveEditDrawer, #cmsCtxBackdrop, #floatingEditDock, #cmsQuickMenu, #btnHeaderCmsMenu, .live-edit-pencil")) return;
-    const txt = e.target.closest("[data-cms-text]");
-    if (txt) { e.preventDefault(); e.stopPropagation(); openDirectTextEditor(txt); }
+    if (!document.getElementById("cmsCtxBackdrop").hidden) { e.preventDefault(); e.stopPropagation(); return; }
+    const el = e.target.closest("[data-live-editable]");
+    const entry = el && liveTargets.get(el);
+    if (entry?.direct && !e.target.closest("input,textarea,select") && (!e.target.closest("button,a") || el === e.target.closest("button,a") || el.closest("button,a"))) {
+      e.preventDefault(); e.stopImmediatePropagation(); entry.edit();
+    }
   }, true);
+  document.addEventListener("keydown", e => {
+    if (!state.liveEditMode || !(e.key === "ContextMenu" || e.shiftKey && e.key === "F10")) return;
+    const el = e.target.closest("[data-live-editable]");
+    const entry = el && liveTargets.get(el);
+    if (!entry) return;
+    e.preventDefault(); entry.edit();
+  });
 }
 
 // Boot — משחזר בדיוק את המסך, הקטגוריה, הכרטיס, הגלילה, המתכון הפתוח והטיימר מהפעם הקודמת!
-(function boot() {
+(async function boot() {
+  let requested;
+  try { requested = JSON.parse(getCloudTab()); } catch {}
+  const cloudReady = navigator.onLine ? initFirebase() : Promise.resolve(false);
+  if (Array.isArray(requested) && requested.length === 2) {
+    const lock = document.getElementById("workspaceLoading");
+    lock.hidden = false;
+    const ready = await Promise.race([cloudReady, new Promise(r => setTimeout(() => r(false), 5000))]);
+    if (ready && authEligible && state.user?.uid === requested[1] && cloudProject === requested[0]) loadAccountWorkspace(requested[1]);
+    else showToast(langText("לא ניתן לאמת את הענן כרגע, נפתח הספר המקומי הנפרד.", "Cloud could not be verified. The separate local cookbook is open."));
+    lock.hidden = true;
+  }
+  state.cms = mergeCmsConfig(structuredClone(isAccountWorkspace() ? (publicCms || readRaw(cmsPublicCacheKey(), {})) : readRaw(KEYS.CMS + ":local", publicCms || state.cms)));
+  booted = true;
+  async function networkChanged() {
+    if (navigator.onLine && !state.auth) await initFirebase();
+    if (booted) renderAccountUI();
+  }
+  window.addEventListener("online", networkChanged);
+  window.addEventListener("offline", networkChanged);
   if ("scrollRestoration" in history) history.scrollRestoration = "manual";
   const sess = loadSessionState();
+  try { if (sessionStorage.getItem("mcc_workspace_entry_v2")) { Object.assign(sess, { view: "account", scrollY: 0, openRecipeModal: null, cookingMode: null }); sessionStorage.removeItem("mcc_workspace_entry_v2"); } } catch {}
 
   state.deckCat = sess.deckCat;
   state.activeDiscoverCat = sess.discoverCat;
@@ -5860,9 +6448,9 @@ function initFullCmsEngine() {
   state.pendingScrollY = sess.scrollY || 0;
   state.scrollRestoreGuardUntil = state.pendingScrollY > 0 ? Date.now() + 4500 : 0;
 
-  if (sess.topSwipeRecipe && sess.topSwipeRecipe.id && !state.savedRecipes[sess.topSwipeRecipe.id] && isRecipeAllowedByDietary(sess.topSwipeRecipe)) {
-    state.deck.unshift(sess.topSwipeRecipe);
-  }
+  const synchronizedTop = sess.topSwipeRecipe?.source === "starter" || String(sess.topSwipeRecipe?.id).startsWith("starter_")
+    ? getActiveStarterRecipes().find(r => r.id === sess.topSwipeRecipe.id) : sess.topSwipeRecipe;
+  if (synchronizedTop?.id && !state.savedRecipes[synchronizedTop.id] && isRecipeAllowedByDietary(synchronizedTop)) state.deck.unshift(structuredClone(synchronizedTop));
 
   bindEvents();
   populateSettingsUI();
@@ -5882,7 +6470,8 @@ function initFullCmsEngine() {
 
   renderFavoritesGrid();
   renderShoppingList();
-  initFirebase();
+  renderAccountUI();
+  updateCmsAdminVisibility();
 
   navViewStack = sess.view === "swipe" ? ["swipe"] : ["swipe", sess.view];
   initAppBackNavigation();
@@ -5891,8 +6480,11 @@ function initFullCmsEngine() {
   fetchGlobalRecipes({ query: sess.discoverQuery, category: state.activeDiscoverCat, area: sess.discoverArea });
   setTimeout(prefetchRandomRecipes, 1200);
 
-  if (sess.openRecipeModal?.recipe) {
-    openRecipeModal(sess.openRecipeModal.recipe, sess.openRecipeModal).then(() => {
+  const rememberedRecipe = sess.openRecipeModal?.recipe;
+  const openOnBoot = rememberedRecipe?.source === "starter" || String(rememberedRecipe?.id).startsWith("starter_")
+    ? state.savedRecipes[rememberedRecipe.id] || getActiveStarterRecipes().find(r => r.id === rememberedRecipe.id) : rememberedRecipe;
+  if (openOnBoot) {
+    openRecipeModal(openOnBoot, sess.openRecipeModal).then(() => {
       if (sess.cookingMode?.open && state.currentRecipe) {
         openCookingMode(state.currentRecipe, sess.cookingMode.stepIdx || 0, true);
       }
@@ -5905,9 +6497,7 @@ function initFullCmsEngine() {
     else if (remMs > -15 * 60 * 1000) triggerTimerFinished(sess.activeTimer.label);
     else saveSessionState({ activeTimer: null });
   }
-})();
-setTimeout(() => {
-  if (!state.isAdmin && state.cms?.legal?.showPopupToGuests !== false && localStorage.getItem(KEYS.LEGAL) !== "1") {
+  if (!state.isAdmin && state.cms?.legal?.showPopupToGuests !== false && readRaw(KEYS.LEGAL, null) !== 1 && !openOnBoot) {
     document.getElementById("legalModalOverlay").classList.remove("hidden");
   }
-}, 1800);
+})();

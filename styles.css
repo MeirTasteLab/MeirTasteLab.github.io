@@ -875,7 +875,7 @@ body.live-edit-mode select {
 }
 body.live-edit-mode [data-live-editable] {
   position: relative;
-  outline: 1.5px dashed rgba(251, 191, 36, 0.55);
+  outline: 2px dashed #fb923c;
   outline-offset: 2px;
 }
 body.live-edit-mode [data-live-editable]:hover,
@@ -883,13 +883,13 @@ body.live-edit-mode [data-live-editable].live-editing-active {
   outline: 2.5px solid var(--accent);
   box-shadow: 0 0 0 4px rgba(245, 158, 11, 0.2);
 }
-body.live-edit-mode.cms-text-edit-mode [data-cms-text] {
-  outline: 1.5px dashed rgba(251, 191, 36, 0.72);
+body.live-edit-mode.cms-text-edit-mode [data-live-editable] {
+  outline: 2px dashed #fb923c;
   outline-offset: 2px;
   border-radius: 6px;
   cursor: pointer !important;
 }
-body.live-edit-mode.cms-text-edit-mode [data-cms-text]:hover {
+body.live-edit-mode.cms-text-edit-mode [data-live-editable]:hover {
   background: rgba(245, 158, 11, 0.2);
 }
 
@@ -945,7 +945,7 @@ body.live-edit-mode .live-edit-pencil { display: inline-flex; }
   border-color: var(--accent) !important;
   color: #fde68a !important;
 }
-body:has(.modal-overlay:not(.hidden)) .floating-edit-dock,
+body:has(.modal-overlay:not(.hidden):not([hidden])) .floating-edit-dock,
 body:has(.live-edit-drawer:not([hidden])) .floating-edit-dock {
   opacity: 0;
   pointer-events: none;
@@ -1161,4 +1161,104 @@ body:has(.live-edit-drawer:not([hidden])) .floating-edit-dock {
     bottom: calc(12px + env(safe-area-inset-bottom)) !important;
     width: auto;
   }
+}
+
+/* Responsive access and keyboard navigation */
+:where(button, a, input, textarea, select, [tabindex]):focus-visible { outline: 2px solid #fcd34d; outline-offset: 2px; }
+.header-left { border: 0; background: none; color: inherit; font: inherit; text-align: start; }
+.header-left .brand-name-row { min-width: 0; max-width: 100%; }
+.header-left .brand-cut-pill { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.panel-box, .section-header > *, .form-row > *, .btn-row > * { min-width: 0; }
+.settings-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr)); }
+.form-row { grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); }
+#view-account { overflow-wrap: anywhere; }
+body.has-modal { overflow: hidden; }
+.modal-content { overscroll-behavior: contain; }
+.cooking-mode-box { overflow-y: auto; overscroll-behavior: contain; }
+.scroll-dock { bottom: calc(75px + env(safe-area-inset-bottom)); inset-inline-start: 8px; padding: 2px; }
+.scroll-dock.is-hidden { visibility: hidden; }
+.scroll-btn { width: 40px; height: 40px; }
+.tinder-card:focus-visible { outline: 2px solid #fcd34d; outline-offset: -4px; }
+.dietary-safety-note { border-inline-start: 3px solid #fbbf24; padding: 8px 10px; color: #fde68a; background: rgba(245,158,11,0.1); border-radius: 8px; font-size: .86rem; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+label:has(> .visually-hidden:focus-visible) { outline: 2px solid #fcd34d; outline-offset: 2px; }
+@media (max-width: 640px) {
+  .brand-stack { flex-shrink: 1; }
+  .main-container { padding-inline: 12px; }
+  .scroll-dock { bottom: calc(68px + env(safe-area-inset-bottom)); }
+  input.input-glass, select.input-glass, textarea.input-glass { font-size: 16px; }
+}
+@media (max-width: 360px) {
+  .header-logo { display: none; }
+}
+@media (max-height: 580px) {
+  .swipe-stage { min-height: 250px; }
+  #view-swipe.active { min-height: 370px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+}
+/* The swipe actions already occupy this part of the screen. Keep their full hit targets. */
+body.is-swipe-view .scroll-dock { visibility: hidden; pointer-events: none; }
+body { font-family: "Heebo", "Outfit", system-ui, -apple-system, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif; }
+
+/* Structured in-site editor */
+#cmsStudioBody { min-width: 0; min-height: 0; padding: clamp(10px, 3vw, 18px) !important; overscroll-behavior: contain; }
+#cmsStudioModal .modal-bubble { width: min(100%, 960px); }
+#cmsStudioModal .cms-studio-tabs { flex-wrap: wrap; gap: 5px; flex-shrink: 0; }
+#cmsStudioModal .cms-studio-footer { justify-content: space-between; padding: 10px 14px; flex-shrink: 0; }
+#cmsStudioModal .btn-row { flex-wrap: wrap; }
+#cmsStudioBody :is(input, select, textarea) { min-width: 0 !important; max-width: 100%; }
+#cmsStudioBody :is(button, select, input, textarea):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.cms-panel-intro, .cms-copy-rows, .cms-repeatable { display: grid; gap: 9px; margin: 0 0 10px; }
+.cms-row-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; overflow-wrap: anywhere; }
+.cms-editor-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 10px 14px; }
+.cms-editor-grid label, .cms-field-label, .cms-repeatable-line label { display: grid; gap: 3px; }
+.cms-editor-grid .check-item { display: flex; align-self: start; }
+.cms-field { display: grid; gap: 4px; min-width: 0; }
+.cms-upload-label { color: var(--text-muted); font-size: .78rem; }
+.cms-repeatable { margin-block-start: 10px; }
+.cms-repeatable-line { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: end; border-block-start: 1px solid var(--border); padding-block-start: 8px; }
+.cms-recipe-numbers { display: grid; grid-template-columns: minmax(65px, .7fr) minmax(65px, .8fr) minmax(100px, 2fr); gap: 6px; }
+.cms-copy-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr) auto; gap: 8px; align-items: center; }
+.cms-copy-row label { display: grid; font-size: .85rem; overflow-wrap: anywhere; }
+.cms-copy-row label span { color: var(--text-muted); }
+.cms-public-block { display: grid; justify-items: start; gap: 8px; margin-block: 10px; overflow-wrap: anywhere; }
+.cms-public-block p { white-space: pre-wrap; }
+.cms-public-block img { display: block; max-width: 100%; max-height: 320px; width: auto; object-fit: contain; border-radius: 10px; }
+@media (max-width: 570px) {
+  #cmsStudioModal { padding: 4px; }
+  .cms-copy-row, .cms-repeatable-line { grid-template-columns: minmax(0, 1fr); }
+  .cms-recipe-numbers { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cms-recipe-numbers > :last-child { grid-column: 1 / -1; }
+  #cmsStudioModal .cms-studio-tabs { padding: 7px; }
+  #cmsStudioModal .cms-studio-tabs button { font-size: .76rem; min-height: 28px; white-space: normal; }
+  #cmsStudioModal .cms-studio-footer { gap: 6px; padding: 8px; }
+  #cmsStudioModal .cms-studio-footer button { font-size: .82rem; padding: 6px 8px; }
+}
+#cmsStudioBody #cmsBackRecipeList { justify-self: start; min-height: 32px; }
+#cms-f-originalTitle { direction: ltr; }
+
+/* Orange editing markers stay visible independently of the public theme. */
+body.live-edit-mode [data-live-editable]:hover,
+body.live-edit-mode [data-live-editable].live-editing-active { outline-color: #fb923c; }
+body.live-edit-mode [data-live-editable="1"] .live-edit-pencil { background: #fb923c; }
+body.live-edit-mode #view-account [data-live-editable] input:focus-visible,
+body.live-edit-mode [data-live-editable]:focus-visible { outline: 2px solid #fdba74; }
+body.live-edit-mode .bottom-nav .live-edit-pencil { width: 20px; height: 20px; top: 1px; inset-inline-end: 2px; }
+body.live-edit-mode .header-left .live-edit-pencil { inset-inline-end: auto; inset-inline-start: 0; top: 0; }
+body.live-edit-mode #recipeModalContent > .live-edit-pencil { position: sticky; bottom: 15px; margin: 8px; }
+.live-edit-drawer-foot { flex-wrap: wrap; }
+.live-edit-drawer-head { border-top: 2px solid #fb923c; }
+body.live-edit-mode #view-swipe.active {
+  height: calc(100dvh - 245px - env(safe-area-inset-bottom));
+  min-height: 325px;
+}
+body.live-edit-mode .swipe-stage { min-height: 185px; }
+@media (max-width: 640px) {
+  .floating-edit-dock { width: min(96vw, 395px); flex-direction: column; gap: 4px; padding: 6px; }
+  .floating-edit-info > span:nth-child(2) { display: none; }
+  .floating-edit-dock .btn { font-size: .72rem; padding-inline: 6px; }
+  .live-edit-drawer { max-height: 65dvh; }
 }

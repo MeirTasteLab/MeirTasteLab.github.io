@@ -2,7 +2,7 @@
 <html lang="he" dir="rtl">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#090d16" />
   <meta name="author" content="מאיר חדד (Meir Hadad)" />
   <title>MEIR TASTE LAB — המטבח החכם</title>
@@ -11,10 +11,13 @@
   <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;600;800;900&family=Outfit:wght@700;900&display=swap" rel="stylesheet" />
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/png" href="./icon.png" />
-  <link rel="apple-touch-icon" href="./icon.png" />
+  <link rel="apple-touch-icon" href="./icon-192.png" />
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
+  <div id="workspaceLoading" class="modal-overlay" hidden role="status" aria-live="polite" tabindex="-1">
+    <div class="panel-box glass">בודק את הגישה לספר החשבון / Checking account access…</div>
+  </div>
   <div id="globalTopLoader" class="global-top-loader hidden"></div>
 
   <!-- Quick Admin CMS Popover Menu (נפתח מכפתור 🛠️ בכותרת — אפס גובה מבוזבז על עמוד ההחלקות) -->
@@ -28,11 +31,11 @@
     </div>
     <div class="cms-quick-actions">
       <button type="button" id="btnToggleLiveEdit" class="cms-ctx-btn is-primary">🪄 מצב עריכה חי בדף</button>
-      <button type="button" id="btnOpenCmsStudio" class="cms-ctx-btn">🎛️ סטודיו עריכת הכל</button>
+      <button type="button" id="btnOpenCmsStudio" class="cms-ctx-btn">🎛️ סטודיו עריכת האתר</button>
       <div class="cms-ctx-sep"></div>
       <button type="button" id="btnQuickCmsRecipes" class="cms-ctx-btn">🍽️ עריכת מתכונים וסרטונים</button>
-      <button type="button" id="btnQuickCmsDesign" class="cms-ctx-btn">🎨 צבעים, פריסה ו-CSS חי</button>
-      <button type="button" id="btnQuickCmsFirebase" class="cms-ctx-btn">🔥 Firebase וקוד חי</button>
+      <button type="button" id="btnQuickCmsDesign" class="cms-ctx-btn">🎨 צבעים ופריסה</button>
+      <button type="button" id="btnQuickCmsFirebase" class="cms-ctx-btn">ענן והרשאות</button>
     </div>
   </div>
 
@@ -56,13 +59,13 @@
 
   <!-- Top Header -->
   <header class="top-header glass">
-    <div id="btnHeaderHome" class="header-left" title="חזור לדף הבית">
+    <button type="button" id="btnHeaderHome" class="header-left" title="חזור לדף הבית">
       <img src="./icon.png" onerror="this.style.display='none'" alt="Logo" class="header-logo" />
       <div class="brand-stack">
         <div class="brand-name-row" dir="ltr"><span class="brand-cut-pill">MEIR TASTE LAB</span></div>
         <div id="syncBadge" class="sync-badge">🟠 מצב מקומי</div>
       </div>
-    </div>
+    </button>
     <div class="header-actions">
       <button type="button" id="btnHeaderCmsMenu" class="icon-btn cms-admin-btn hidden" title="ניהול ועריכת האתר (CMS)" aria-label="ניהול ועריכת האתר">🛠️</button>
       <button id="btnQuickRandom" class="icon-btn" title="מה לבשל היום? (הפתעה)">🎲</button>
@@ -140,8 +143,8 @@
 
       <form id="globalSearchForm" class="panel-box glass">
         <div class="form-row">
-          <input id="globalSearchInput" type="search" class="input-glass" placeholder="חפש מתכון או רכיב (למשל: סלמון, פסטה, עדשים, עוף, מרק, שוקולד)..." />
-          <select id="globalAreaSelect" class="input-glass">
+          <input id="globalSearchInput" aria-label="חיפוש מתכון או רכיב" type="search" class="input-glass" placeholder="חפש מתכון או רכיב (למשל: סלמון, פסטה, עדשים, עוף, מרק, שוקולד)..." />
+          <select id="globalAreaSelect" aria-label="מטבח" class="input-glass">
             <option value="">🌍 כל המטבחים בעולם</option>
             <option value="Italian">🇮🇹 איטלקי</option>
             <option value="Japanese">🇯🇵 יפני</option>
@@ -153,7 +156,7 @@
             <option value="Thai">🇹🇭 תאילנדי</option>
             <option value="Moroccan">🇲🇦 מרוקאי</option>
           </select>
-          <select id="globalSortSelect" class="input-glass">
+          <select id="globalSortSelect" aria-label="מיון תוצאות" class="input-glass">
             <option value="default">מיון: מומלץ</option>
             <option value="fast">זמן הכנה (מהיר קודם)</option>
             <option value="title">לפי שם (א-ת)</option>
@@ -174,7 +177,7 @@
         <button class="cat-tab" data-cat="Dessert">🍰 קינוחים ומאפים</button>
       </div>
 
-      <div id="discoverStatus" class="muted-text" style="margin-bottom:10px;"></div>
+      <div id="discoverStatus" role="status" aria-live="polite" class="muted-text" style="margin-bottom:10px;"></div>
       <div id="discoverGrid" class="recipe-grid"></div>
     </section>
 
@@ -189,16 +192,16 @@
 
       <div class="panel-box glass">
         <form id="aiChefForm" style="display:flex;flex-direction:column;gap:10px;">
-          <textarea id="aiChefInput" rows="3" class="input-glass" placeholder="למשל: יש לי פילה סלמון, בטטה ואורז, רוצה ארוחת ערב בריאה ועשירה בחלבון תוך 25 דקות במחבת אינדוקציה ל-2 אנשים..."></textarea>
+          <textarea id="aiChefInput" aria-label="בקשה לשף AI" rows="3" class="input-glass" placeholder="למשל: יש לי פילה סלמון, בטטה ואורז, רוצה ארוחת ערב בריאה ועשירה בחלבון תוך 25 דקות במחבת אינדוקציה ל-2 אנשים..."></textarea>
           <div class="form-row">
-            <select id="aiChefPeople" class="input-glass">
+            <select id="aiChefPeople" aria-label="כמות סועדים" class="input-glass">
               <option value="1">👤 למנה אישית (1)</option>
               <option value="2" selected>👥 ל-2 אנשים</option>
               <option value="4">👨‍👩‍👧‍👦 ל-4 אנשים</option>
               <option value="6">🎉 ל-6 אנשים</option>
               <option value="8">🍽️ לאירוח (8 אנשים)</option>
             </select>
-            <select id="aiChefDiet" class="input-glass">
+            <select id="aiChefDiet" aria-label="העדפה תזונתית" class="input-glass">
               <option value="">ללא הגבלה תזונתית</option>
               <option value="כשר">כשר</option>
               <option value="עשיר בחלבון ונקי">עשיר בחלבון ונקי</option>
@@ -218,7 +221,7 @@
           <button type="button" class="chip-btn" data-ai-prompt="קינוח שוקולד ביתי מרשים וקל להכנה בלי מיקסר">🍫 קינוח שוקולד קל</button>
         </div>
 
-        <div id="aiChefStatus" class="muted-text"></div>
+        <div id="aiChefStatus" role="status" aria-live="polite" class="muted-text"></div>
       </div>
 
       <div id="aiChefResults" class="recipe-grid"></div>
@@ -237,7 +240,7 @@
         <div class="btn-row">
           <label class="btn btn-primary" style="cursor:pointer;">
             📷 העלה תמונה של מנה / מתכון
-            <input id="uploadRecipeImgInput" type="file" accept="image/*" hidden />
+            <input id="uploadRecipeImgInput" type="file" accept="image/*" class="visually-hidden" />
           </label>
           <button type="button" id="btnClearUploadImg" class="btn btn-sm btn-danger hidden">✕ הסר תמונה</button>
         </div>
@@ -245,13 +248,13 @@
           <img id="uploadImgPreview" src="" alt="תצוגה מקדימה" style="width:100%;max-height:220px;object-fit:contain;border-radius:14px;border:1px solid var(--border-gold);background:#0f172a;" />
         </div>
 
-        <textarea id="uploadRecipeTextInput" rows="5" class="input-glass" placeholder="הדבק כאן טקסט של מתכון מוואטסאפ / אתר / הערות אישיות, או כתוב רק שם מנה וכמה רכיבים (ה-AI ישלים את הכמויות, ההכנות מראש, הזמנים והשלבים המדויקים)..."></textarea>
+        <textarea id="uploadRecipeTextInput" aria-label="טקסט המתכון" rows="5" class="input-glass" placeholder="הדבק כאן טקסט של מתכון מוואטסאפ / אתר / הערות אישיות, או כתוב רק שם מנה וכמה רכיבים (ה-AI ישלים את הכמויות, ההכנות מראש, הזמנים והשלבים המדויקים)..."></textarea>
 
         <div class="btn-row">
           <button type="button" id="btnAiStructureRecipe" class="btn btn-accent">✨ נתח, סדר והשלם עם AI</button>
           <button type="button" id="btnManualBlankRecipe" class="btn btn-glass">✍️ צור מתכון ריק ידנית</button>
         </div>
-        <div id="uploadAiStatus" class="muted-text"></div>
+        <div id="uploadAiStatus" role="status" aria-live="polite" class="muted-text"></div>
       </div>
 
       <!-- Editable Structured Form -->
@@ -260,11 +263,11 @@
         <h3 id="editorFormHeading">📝 עריכת מתכון מסודר</h3>
         <div class="form-row">
           <div>
-            <label class="muted-text">שם המתכון</label>
+            <label for="edTitle" class="muted-text">שם המתכון</label>
             <input id="edTitle" required class="input-glass" />
           </div>
           <div>
-            <label class="muted-text">קטגוריה</label>
+            <label for="edCategory" class="muted-text">קטגוריה</label>
             <select id="edCategory" class="input-glass">
               <option value="Seafood">🐟 דגים וסלמון</option>
               <option value="Chicken">🍗 עוף</option>
@@ -279,44 +282,49 @@
         </div>
 
         <div>
-          <label class="muted-text">תיאור קצר וברור</label>
+          <label for="edDesc" class="muted-text">תיאור קצר וברור</label>
           <textarea id="edDesc" rows="2" class="input-glass"></textarea>
         </div>
 
         <div class="form-row">
-          <div><label class="muted-text">מנות בסיס</label><input id="edServings" type="number" min="1" value="4" class="input-glass" /></div>
-          <div><label class="muted-text">זמן הכנה (דק׳)</label><input id="edPrepTime" type="number" min="0" value="15" class="input-glass" /></div>
-          <div><label class="muted-text">זמן בישול (דק׳)</label><input id="edCookTime" type="number" min="0" value="25" class="input-glass" /></div>
-          <div><label class="muted-text">קלוריות למנה (משוער)</label><input id="edCalories" type="number" min="0" value="400" class="input-glass" /></div>
+          <div><label for="edServings" class="muted-text">מנות בסיס</label><input id="edServings" type="number" min="1" value="4" class="input-glass" /></div>
+          <div><label for="edPrepTime" class="muted-text">זמן הכנה (דק׳)</label><input id="edPrepTime" type="number" min="0" value="15" class="input-glass" /></div>
+          <div><label for="edCookTime" class="muted-text">זמן בישול (דק׳)</label><input id="edCookTime" type="number" min="0" value="25" class="input-glass" /></div>
+          <div><label for="edCalories" class="muted-text">קלוריות למנה (משוער)</label><input id="edCalories" type="number" min="0" value="400" class="input-glass" /></div>
         </div>
 
         <div>
-          <label class="muted-text">קישור סרטון הדרכה ראשי (YouTube / TikTok / Instagram / Vimeo / Dailymotion / MP4)</label>
+          <label for="edImageUrl" class="muted-text">כתובת HTTPS של תמונת מתכון (או העלה תמונה מעל לעורך)</label>
+          <input id="edImageUrl" dir="ltr" class="input-glass" placeholder="https://" />
+        </div>
+
+        <div>
+          <label for="edVideoUrl" class="muted-text">קישור סרטון הדרכה ראשי (YouTube / TikTok / Instagram / Vimeo / Dailymotion / MP4)</label>
           <input id="edVideoUrl" dir="ltr" placeholder="https://..." class="input-glass" />
         </div>
 
         <div>
-          <label class="muted-text">הכנות מראש (שורה לכל פעולה: קיצוץ, השריה, חימום תנור...)</label>
+          <label for="edPrepAhead" class="muted-text">הכנות מראש (שורה לכל פעולה: קיצוץ, השריה, חימום תנור...)</label>
           <textarea id="edPrepAhead" rows="3" class="input-glass"></textarea>
         </div>
 
         <div>
-          <label class="muted-text">רכיבים (שורה לכל רכיב בפורמט: כמות | יחידה | שם הרכיב — למשל: 2 | כפות | שמן זית)</label>
+          <label for="edIngredients" class="muted-text">רכיבים (שורה לכל רכיב בפורמט: כמות | יחידה | שם הרכיב — למשל: 2 | כפות | שמן זית)</label>
           <textarea id="edIngredients" rows="6" class="input-glass"></textarea>
         </div>
 
         <div>
-          <label class="muted-text">שלבי הכנה מסודרים (שורה לכל שלב; להוספת סרטון לשלב ספציפי הוסף: | https://youtu.be/...)</label>
+          <label for="edSteps" class="muted-text">שלבי הכנה מסודרים (שורה לכל שלב; להוספת סרטון לשלב ספציפי הוסף: | https://youtu.be/...)</label>
           <textarea id="edSteps" rows="6" class="input-glass"></textarea>
         </div>
 
         <div>
-          <label class="muted-text">טיפים של שף והגשה</label>
+          <label for="edTips" class="muted-text">טיפים של שף והגשה</label>
           <textarea id="edTips" rows="2" class="input-glass"></textarea>
         </div>
 
         <div class="btn-row">
-          <button type="submit" class="btn btn-success">💾 שמור בספר המתכונים ובענן</button>
+          <button type="submit" class="btn btn-success">💾 שמור בספר המתכונים</button>
           <button type="button" id="btnCancelEdit" class="btn btn-glass">ביטול</button>
         </div>
       </form>
@@ -330,8 +338,8 @@
           <p class="muted-text">מרכז את כל הבחירות שלך (אהבתי, לא בשבילי, הכנתי, מוסתרים והמתכונים שלי) — מסונכרן לענן וזמין להורדה מלאה.</p>
         </div>
         <div class="choices-toolbar">
-          <input id="favSearchInput" type="search" class="input-glass" placeholder="חפש בבחירות, רכיבים או מתכונים..." />
-          <select id="favSortSelect" class="input-glass">
+          <input id="favSearchInput" aria-label="חיפוש בספר מתכונים" type="search" class="input-glass" placeholder="חפש בבחירות, רכיבים או מתכונים..." />
+          <select id="favSortSelect" aria-label="מיון בספר מתכונים" class="input-glass">
             <option value="updated">עודכן לאחרונה</option>
             <option value="rating">הדירוג שלי (גבוה קודם)</option>
             <option value="fast">זמן הכנה (מהיר קודם)</option>
@@ -379,7 +387,7 @@
 
       <form id="addShoppingForm" class="panel-box glass">
         <div class="btn-row">
-          <input id="manualShopInput" type="text" class="input-glass" style="flex:1;" placeholder="הוסף מצרך ידנית (למשל: 500 גרם פילה סלמון)..." required />
+          <input id="manualShopInput" aria-label="מצרך חדש" type="text" class="input-glass" style="flex:1;" placeholder="הוסף מצרך ידנית (למשל: 500 גרם פילה סלמון)..." required />
           <button type="submit" class="btn btn-primary">➕ הוסף</button>
         </div>
       </form>
@@ -396,10 +404,15 @@
       <div class="settings-grid">
         <div class="glass panel-box">
           <h3 id="accCloudHeading">☁️ חשבון Google וסנכרון ענן</h3>
-          <div id="accountUserBox" class="muted-text"></div>
+          <div id="accountUserBox" class="muted-text" role="status"></div>
+          <input id="cloudAccountUid" type="text" readonly dir="ltr" class="input-glass" aria-label="מזהה חשבון Firebase להעתקה" hidden />
+          <p class="muted-text">Firebase: <bdi id="activeCloudProject" dir="ltr"></bdi> · <bdi dir="ltr">Orange Edit r3</bdi></p>
+          <p class="muted-text" id="workspacePrivacyNote">הספר המקומי וספר החשבון נשמרים בנפרד. מפתחות API אינם עוברים לענן או לגיבוי.</p>
           <div class="btn-row">
             <button id="btnGoogleSignIn" class="btn btn-primary">🔐 התחבר עם Google</button>
-            <button id="btnGoogleSignOut" class="btn btn-danger hidden">🚪 התנתק ונקה מטמון</button>
+            <button id="btnGoogleSignOut" class="btn btn-danger hidden">🚪 התנתק מ-Google</button>
+            <button id="btnOpenAccountWorkspace" type="button" class="btn btn-primary hidden">פתחו את ספר החשבון</button>
+            <button id="btnUseLocalWorkspace" type="button" class="btn btn-glass hidden">חזרו לספר המקומי</button>
             <button id="btnForceSync" class="btn btn-glass hidden">🔄 סנכרן עכשיו</button>
           </div>
         </div>
@@ -407,7 +420,7 @@
        <div class="glass panel-box">
           <h3 id="accLangHeading">🌐 שפת האתר ותרגום מתכונים חכם</h3>
           <p id="accLangDesc" class="muted-text">מתרגם אוטומטית את כל הממשק, הרכיבים, יחידות המידה ושלבי ההכנה לשפה שבחרת (מסונכרן לענן).</p>
-          <select id="settingLang" class="input-glass">
+          <select id="settingLang" aria-label="שפת האתר" class="input-glass">
             <option value="he">🇮🇱 עברית (RTL)</option>
             <option value="en">🇺🇸 English (LTR)</option>
           </select>
@@ -425,11 +438,12 @@
               <button type="button" id="btnResetDietary" class="btn btn-xs btn-glass hidden">↩️ נקה סינון</button>
             </div>
           </div>
+          <p id="dietarySafetyNote" class="dietary-safety-note">הסינון אוטומטי ועלול להחמיץ רכיבים או עקבות. במקרה של אלרגיה יש לבדוק את התוויות, הרכיבים וזיהום צולב. הסינון אינו אישור כשרות.</p>
           <p id="accDietaryDesc" class="muted-text">סינון גלובלי שמסונכרן לענן וחל אוטומטית על ההחלקות, המאגר העולמי, "תפתיע אותי", שף AI, תחליפי רכיבים והבחירות שלי.</p>
 
           <div class="form-row">
             <div>
-              <label id="lblKosherMode" class="muted-text" style="display:block;margin-bottom:5px;">✡️ רמת כשרות</label>
+              <label id="lblKosherMode" for="settingKosherMode" class="muted-text" style="display:block;margin-bottom:5px;">✡️ רמת כשרות</label>
               <select id="settingKosherMode" class="input-glass">
                 <option value="none">ללא הגבלת כשרות</option>
                 <option value="kosher">✡️ כשר (ללא לא-כשר וללא ערבוב בשר וחלב)</option>
@@ -439,7 +453,7 @@
               </select>
             </div>
             <div>
-              <label id="lblCustomExclusions" class="muted-text" style="display:block;margin-bottom:5px;">🚫 רכיבים נוספים להחרגה (מופרדים בפסיק)</label>
+              <label id="lblCustomExclusions" for="settingCustomExclusions" class="muted-text" style="display:block;margin-bottom:5px;">🚫 רכיבים נוספים להחרגה (מופרדים בפסיק)</label>
               <input id="settingCustomExclusions" type="text" class="input-glass" placeholder="למשל: כוסברה, פטריות, בצל, חריף..." />
             </div>
           </div>
@@ -475,24 +489,25 @@
         </div>
 
         <div class="glass panel-box">
-          <h3>📦 גיבוי ושחזור מלא (כולל מפתחות והגדרות)</h3>
-          <p class="muted-text">מייצא את כל המתכונים, המועדפים, רשימת הקניות, ההגדרות ומפתחות ה-API.</p>
+          <h3>📦 גיבוי ושחזור של ספר המתכונים</h3>
+          <p class="muted-text">כולל מתכונים, מועדפים, רשימת קניות והעדפות. מפתחות API ועיצוב האתר לא נכללים.</p>
           <div class="btn-row">
+            <button id="btnRestoreLegacy" type="button" class="btn btn-glass hidden">שחזור מידע מגרסה קודמת</button>
             <button id="btnExportJson" class="btn btn-accent">⬇️ גיבוי מלא (JSON)</button>
             <button id="btnExportTxt" class="btn btn-glass">📄 ייצוא טקסט (TXT)</button>
             <label class="btn btn-primary" style="cursor:pointer;">
               ⬆️ ייבוא גיבוי
-              <input id="inputImportBackup" type="file" accept=".json,.txt" hidden />
+              <input id="inputImportBackup" type="file" accept=".json,.txt" class="visually-hidden" />
             </label>
           </div>
         </div>
 
         <div class="glass panel-box full-span">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
-            <h3 id="apiKeysHeading">🔑 מפתחות API והרחבות (מסונכרן אוטומטית בענן)</h3>
+            <h3 id="apiKeysHeading">🔑 מפתחות API והרחבות (במכשיר הזה בלבד)</h3>
             <span class="badge badge-green">⚡ TheMealDB + Dailymotion + PeerTube פעילים בחינם ללא מפתח</span>
           </div>
-          <p id="apiKeysSubtitle" class="muted-text">כל המפתחות שמורים ומבודדים בחשבון ה-Google הפרטי שלך. מומלץ במיוחד להזין מפתח <strong>Google Gemini</strong> חינמי — הוא פותח את כל יכולות ה-AI, התרגום, סריקת התמונות וחיפוש הסרטונים החי מכל הרשת.</p>
+          <p id="apiKeysSubtitle" class="muted-text">מפתחות API נשמרים בדפדפן בלבד ונשלחים לספק המתאים בעת שימוש. אין להזין אותם במכשיר משותף. מומלץ במיוחד להזין מפתח <strong>Google Gemini</strong> חינמי — הוא פותח את כל יכולות ה-AI, התרגום, סריקת התמונות וחיפוש הסרטונים החי מכל הרשת.</p>
 
           <div class="api-keys-grid">
             <!-- 1. Gemini (Recommended) -->
@@ -507,7 +522,7 @@
               </div>
               <p class="api-card-desc">שף AI, סריקת תמונות מתכונים, תרגום קולינרי מדויק וחיפוש סרטוני הדרכה חיים מ-TikTok, Instagram, Vimeo, YouTube ואתרי שפים.</p>
               <div class="api-input-wrap">
-                <input id="inpGeminiKey" type="password" dir="ltr" class="input-glass" placeholder="AIzaSy..." autocomplete="off" />
+                <input id="inpGeminiKey" aria-label="מפתח Gemini" type="password" dir="ltr" class="input-glass" placeholder="AIzaSy..." autocomplete="off" />
                 <button type="button" class="api-eye-btn" data-toggle-vis="inpGeminiKey" title="הצג/הסתר">👁️</button>
               </div>
             </div>
@@ -524,7 +539,7 @@
               </div>
               <p class="api-card-desc">מנוע גיבוי אולטרה-מהיר וחינמי לתחליפי רכיבים, הסברי שלבים ובניית מתכונים.</p>
               <div class="api-input-wrap">
-                <input id="inpGroqKey" type="password" dir="ltr" class="input-glass" placeholder="gsk_..." autocomplete="off" />
+                <input id="inpGroqKey" aria-label="מפתח Groq" type="password" dir="ltr" class="input-glass" placeholder="gsk_..." autocomplete="off" />
                 <button type="button" class="api-eye-btn" data-toggle-vis="inpGroqKey" title="הצג/הסתר">👁️</button>
               </div>
             </div>
@@ -541,7 +556,7 @@
               </div>
               <p class="api-card-desc">מרחיב את מאגר החיפוש העולמי בעוד מאות אלפי מתכונים, תזונה וסינון דיאטות.</p>
               <div class="api-input-wrap">
-                <input id="inpSpoonacularKey" type="password" dir="ltr" class="input-glass" placeholder="Spoonacular API key..." autocomplete="off" />
+                <input id="inpSpoonacularKey" aria-label="מפתח Spoonacular" type="password" dir="ltr" class="input-glass" placeholder="Spoonacular API key..." autocomplete="off" />
                 <button type="button" class="api-eye-btn" data-toggle-vis="inpSpoonacularKey" title="הצג/הסתר">👁️</button>
               </div>
             </div>
@@ -561,7 +576,7 @@
               </div>
               <p class="api-card-desc">עובד מכל חשבון Google: לחץ "1. הפעל API" (Enable), ואז "2. מפתחות API" ← Create Credentials ← API key והעתק לכאן.</p>
               <div class="api-input-wrap">
-                <input id="inpYoutubeKey" type="password" dir="ltr" class="input-glass" placeholder="AIzaSy..." autocomplete="off" />
+                <input id="inpYoutubeKey" aria-label="מפתח YouTube" type="password" dir="ltr" class="input-glass" placeholder="AIzaSy..." autocomplete="off" />
                 <button type="button" class="api-eye-btn" data-toggle-vis="inpYoutubeKey" title="הצג/הסתר">👁️</button>
               </div>
             </div>
@@ -578,21 +593,14 @@
               </div>
               <p class="api-card-desc">ערוץ גיבוי נוסף למודלים חינמיים במקרה של עומס בספקים האחרים.</p>
               <div class="api-input-wrap">
-                <input id="inpOpenRouterKey" type="password" dir="ltr" class="input-glass" placeholder="sk-or-..." autocomplete="off" />
+                <input id="inpOpenRouterKey" aria-label="מפתח OpenRouter" type="password" dir="ltr" class="input-glass" placeholder="sk-or-..." autocomplete="off" />
                 <button type="button" class="api-eye-btn" data-toggle-vis="inpOpenRouterKey" title="הצג/הסתר">👁️</button>
               </div>
             </div>
           </div>
 
-          <details class="advanced-details">
-            <summary>☁️ הגדרות מתקדמות — החלפת פרויקט Firebase (פרויקט meirtastelab כבר מוגדר ומוכן)</summary>
-            <div style="margin-top:10px;">
-              <textarea id="inpFirebaseCfg" rows="4" dir="ltr" class="input-glass" style="font-family:monospace;font-size:0.8rem;" placeholder='הדבק כאן JSON רק אם ברצונך להחליף פרויקט Firebase...'></textarea>
-            </div>
-          </details>
-
           <div class="btn-row">
-            <button id="btnSaveSettings" class="btn btn-primary">💾 שמור וסנכרן לענן</button>
+            <button id="btnSaveSettings" class="btn btn-primary">💾 שמור הגדרות</button>
             <button id="btnTestAiKeys" class="btn btn-glass">🧪 בדוק את כל המפתחות</button>
           </div>
           <div id="apiTestOut" class="muted-text" style="line-height:1.7;"></div>
@@ -603,21 +611,28 @@
             <h3>🛠️ עריכה וניהול מלא של האתר (ללא קוד)</h3>
             <span id="accountCmsStatusBadge" class="badge badge-green">מוכן</span>
           </div>
-          <p class="muted-text">שליטה מלאה בטקסטים, תמונות, מתכונים, סרטונים, כפתורי החלקה, צ׳יפים של שף AI, צבעים, פריסה, פוטר, חלון זכויות, CSS/HTML/JS חי ו-Firebase.</p>
+          <p class="muted-text">שליטה מלאה בטקסטים, תמונות, מתכונים, סרטונים, כפתורי החלקה, צ׳יפים של שף AI, צבעים, פריסה, פוטר, חלון זכויות, והגדרות עיצוב.</p>
           <div class="btn-row">
             <button type="button" id="btnAccountLiveEdit" class="btn btn-sm btn-primary">🪄 הפעל מצב עריכה חי בדף</button>
-            <button type="button" id="btnAccountCmsStudio" class="btn btn-sm btn-accent">🎛️ פתח סטודיו עריכת הכל</button>
+            <button type="button" id="btnAccountCmsStudio" class="btn btn-sm btn-accent">פתח את סטודיו העיצוב</button>
           </div>
         </div>
 
-        <!-- Admin Panel (ONLY for meirhadad74@gmail.com & meirhadad75@gmail.com) -->
         <div id="adminUsersPanel" class="glass panel-box full-span hidden">
-          <h3>👑 ניהול ואישור משתמשים (אדמין בלבד)</h3>
-          <form id="adminAddEmailForm" class="btn-row">
-            <input id="adminAddEmailInput" type="email" dir="ltr" class="input-glass" style="flex:1;" placeholder="אשר מראש כתובת Gmail..." required />
-            <button type="submit" class="btn btn-accent">✅ הוסף ואשר</button>
+          <h3>ניהול גישה לגיבוי בענן</h3>
+          <p class="muted-text">אישור או השעיה לפי מזהה החשבון. ניהול אינו נותן גישה לספרים האישיים.</p>
+          <form id="adminCloudAccessForm">
+            <label for="adminAccessUid">מזהה החשבון (UID)</label>
+            <div class="btn-row">
+              <input id="adminAccessUid" type="text" dir="ltr" class="input-glass" autocomplete="off" maxlength="128" pattern="[a-zA-Z0-9_\-]{1,128}" required />
+              <button type="submit" class="btn btn-glass">בדוק גישה</button>
+            </div>
+            <p id="adminAccessStatus" class="muted-text" role="status" aria-live="polite"></p>
+            <div class="btn-row">
+              <button type="button" data-access-status="approved" class="btn btn-success" disabled>אשר גישה</button>
+              <button type="button" data-access-status="suspended" class="btn btn-danger" disabled>השעה גישה</button>
+            </div>
           </form>
-          <div id="adminUsersList" style="display:flex;flex-direction:column;gap:8px;"></div>
         </div>
       </div>
 
@@ -653,21 +668,21 @@
       <div id="timerDisplay" class="timer-num">00:00</div>
     </div>
     <button id="timerAddMinBtn" class="btn btn-xs btn-glass">+1 דק׳</button>
-    <button id="timerStopBtn" class="btn btn-xs btn-danger">✕</button>
+    <button id="timerStopBtn" aria-label="עצור טיימר" class="btn btn-xs btn-danger">✕</button>
   </div>
 
   <!-- Recipe Full Detail Modal -->
-  <div id="recipeModalOverlay" class="modal-overlay hidden">
+  <div id="recipeModalOverlay" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-label="פרטי מתכון" tabindex="-1">
     <div class="modal-bubble glass">
-      <button id="btnCloseRecipeModal" class="modal-close-btn">✕</button>
+      <button id="btnCloseRecipeModal" aria-label="סגור מתכון" class="modal-close-btn">✕</button>
       <div id="recipeModalContent" class="modal-content"></div>
     </div>
   </div>
 
   <!-- Fullscreen Cooking Mode Modal -->
-  <div id="cookingModeOverlay" class="modal-overlay hidden">
+  <div id="cookingModeOverlay" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-label="מצב בישול" tabindex="-1">
     <div class="modal-bubble cooking-mode-box glass">
-      <button id="btnCloseCookingMode" class="modal-close-btn">✕</button>
+      <button id="btnCloseCookingMode" aria-label="סגור מצב בישול" class="modal-close-btn">✕</button>
       <div style="display:flex;justify-content:space-between;align-items:center;padding-left:42px;">
         <h3 id="cookModeTitle">👨‍🍳 מצב בישול</h3>
         <span id="cookModeCounter" class="badge badge-gold">שלב 1/1</span>
@@ -682,40 +697,43 @@
   </div>
 
   <!-- Legal Modal -->
-  <div id="legalModalOverlay" class="modal-overlay hidden">
+  <div id="legalModalOverlay" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-label="תנאי שימוש" tabindex="-1">
     <div class="modal-bubble glass" style="max-width:480px;padding:22px;gap:14px;">
-      <button id="btnCloseLegal" class="modal-close-btn hidden">✕</button>
+      <button id="btnCloseLegal" aria-label="סגור תנאי שימוש" class="modal-close-btn hidden">✕</button>
       <h3>⚖️ זכויות יוצרים ותנאי שימוש</h3>
       <div class="sub-card" style="border-right:4px solid var(--accent);">
         <p>כל הזכויות ב-<strong>MEIR TASTE LAB</strong>, בעיצוב ובקוד שמורות למאיר חדד. אין להעתיק או להפיץ ללא אישור מראש.</p>
-        <p class="muted-text" style="margin-top:6px;">המתכונים האישיים, המועדפים ומפתחות ה-API שלך פרטיים ומאובטחים בחשבון ה-Google שלך בלבד.</p>
+        <p class="muted-text" style="margin-top:6px;">הספר המקומי נשמר בדפדפן. ספר החשבון מסונכרן בנפרד. מפתחות API נשמרים במכשיר בלבד.</p>
       </div>
       <button id="btnAcceptLegal" class="btn btn-primary full-width">✅ הבנתי ומאשר</button>
     </div>
   </div>
 
   <!-- Full Site CMS Studio Modal -->
-  <div id="cmsStudioModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-label="סטודיו עריכת האתר המלא">
+  <div id="cmsStudioModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-label="סטודיו עריכת האתר">
     <div class="modal-bubble glass" style="max-width:960px;">
-      <button type="button" id="btnCloseCmsStudio" class="modal-close-btn">✕</button>
+      <button type="button" id="btnCloseCmsStudio" aria-label="סגור סטודיו" class="modal-close-btn">✕</button>
       <div class="cms-studio-header">
         <div>
-          <h3 style="font-size:1.12rem;font-weight:900;">🎛️ סטודיו עריכת האתר המלא — MEIR TASTE LAB</h3>
-          <div id="cmsStudioStatus" style="font-size:0.78rem;color:#34d399;margin-top:2px;">☁️ הכל מעודכן</div>
+          <h3 style="font-size:1.12rem;font-weight:900;">סטודיו עריכת האתר</h3>
+          <div id="cmsStudioStatus" role="status" aria-live="polite" style="font-size:0.78rem;color:#34d399;margin-top:2px;">☁️ הכל מעודכן</div>
         </div>
       </div>
       <div id="cmsStudioTabsBar" class="cms-studio-tabs">
-        <button type="button" class="cat-tab active" data-cms-tab="identity">🏷️ זהות, לוגו והודעה</button>
-        <button type="button" class="cat-tab" data-cms-tab="recipes">🍽️ מתכונים וסרטונים</button>
-        <button type="button" class="cat-tab" data-cms-tab="layout">🧭 תפריטים, קטגוריות ופריסה</button>
-        <button type="button" class="cat-tab" data-cms-tab="design">🎨 עיצוב, צבעים ו-CSS חי</button>
-        <button type="button" class="cat-tab" data-cms-tab="firebase">🔥 Firebase וקוד חי</button>
-        <button type="button" class="cat-tab" data-cms-tab="json">🧬 JSON מלא</button>
+        <button type="button" class="cat-tab active" data-cms-tab="identity">מיתוג והודעות</button>
+        <button type="button" class="cat-tab" data-cms-tab="recipes">מתכוני בסיס</button>
+        <button type="button" class="cat-tab" data-cms-tab="copy">טקסטים קיימים</button>
+        <button type="button" class="cat-tab" data-cms-tab="blocks">בלוקים וקישורים</button>
+        <button type="button" class="cat-tab" data-cms-tab="layout">ניווט ופריסה</button>
+        <button type="button" class="cat-tab" data-cms-tab="design">עיצוב וצבעים</button>
+        <button type="button" class="cat-tab" data-cms-tab="firebase">ענן והרשאות</button>
+        <button type="button" class="cat-tab" data-cms-tab="json">עותק טיוטה</button>
       </div>
       <div id="cmsStudioBody" class="modal-content" style="padding:16px 18px;"></div>
       <div class="cms-studio-footer">
         <button type="button" id="btnDiscardCmsStudio" class="btn btn-sm btn-danger">↩️ צא ללא שמירה</button>
         <div class="btn-row">
+          <button type="button" id="btnCmsBackupDraft" class="btn btn-sm btn-glass">הורד טיוטה</button>
           <button type="button" id="btnSaveCmsStudio" class="btn btn-sm btn-accent">💾 שמור ופרסם שינויים</button>
         </div>
       </div>
@@ -739,7 +757,7 @@
   <div id="floatingEditDock" class="floating-edit-dock" hidden>
     <div class="floating-edit-info">
       <span class="badge badge-gold">🪄 מצב עריכה חי</span>
-      <span style="font-size:0.75rem;color:#cbd5e1;">לחיצה על טקסט או לחיצה ארוכה / קליק ימני על כל אלמנט</span>
+      <span style="font-size:0.75rem;color:#cbd5e1;">לחצו על תוכן מסומן, על העיפרון, או לחצו לחיצה ארוכה / קליק ימני / Shift+F10</span>
     </div>
     <div class="btn-row" style="gap:6px;justify-content:center;">
       <button type="button" id="dockClickTextBtn" class="btn btn-xs btn-glass active-cms-btn">🎯 עריכה בלחיצה</button>
@@ -765,9 +783,8 @@
   </div>
 
   <input type="file" id="cmsLogoUploadInput" accept="image/*" hidden />
-  <input type="file" id="cmsRecipeImgUploadInput" accept="image/*" hidden />
 
-  <div id="toastContainer" class="toast-container"></div>
+  <div id="toastContainer" role="status" aria-live="polite" class="toast-container"></div>
   <script type="module" src="./app.js"></script>
 </body>
 </html>

@@ -1,0 +1,68 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function googleUser() {
+      return request.auth != null && request.auth.token.email_verified == true
+        && request.auth.token.email is string
+        && request.auth.token.firebase.sign_in_provider == 'google.com'
+        && !('tenant' in request.auth.token.firebase);
+    }
+    function owner(uid) {
+      return googleUser() && request.auth.uid == uid;
+    }
+    function administrator() {
+      let path = /databases/$(database)/documents/tasteLabAdminsV1/$(request.auth.uid);
+      return googleUser() && exists(path) && get(path).data.keys().hasOnly(['enabled'])
+        && get(path).data.enabled == true;
+    }
+    function legacyApproval(uid) {
+      let email = request.auth.token.email.lower();
+      let path = /databases/$(database)/documents/allowedUsers/$(email);
+      return exists(path) && get(path).data.status == 'approved'
+        && (!('uid' in get(path).data) || get(path).data.uid == uid);
+    }
+    function approved(uid) {
+      let path = /databases/$(database)/documents/tasteLabCloudAccessV1/$(uid);
+      return owner(uid) && (exists(path) ? get(path).data.status == 'approved'
+        : (administrator() || legacyApproval(uid)));
+    }
+    match /tasteLabAdminsV1/{uid} {
+      allow get: if owner(uid);
+    }
+    match /tasteLabCloudAccessV1/{uid} {
+      allow get: if owner(uid) || administrator();
+      allow create, update: if administrator()
+        && uid.matches('^[a-zA-Z0-9_-]{1,128}$')
+        && request.resource.data.keys().hasOnly(['status','updatedAt'])
+        && request.resource.data.status in ['approved','suspended']
+        && request.resource.data.updatedAt == request.time;
+    }
+    // Preserve approvals; do not list or write legacy Google email records from the browser.
+    match /allowedUsers/{email} {
+      allow get: if googleUser() && request.auth.token.email.lower() == email;
+    }
+    match /siteConfig/main {
+      allow get: if true;
+      allow create, update: if googleUser() && administrator() && approved(request.auth.uid)
+        && request.resource.data.keys().hasOnly([
+          'brandName','brandLogo','pageTitle','videoAdBlockMode','announcement','navTabs',
+          'visibility','swipeActions','aiQuickChips','authGate','layout','theme','legal',
+          'starterRecipes','contentBlocks','navOrder','filters','uiCopy','textOverrides'
+        ]) && request.resource.data.theme is map && !('customCss' in request.resource.data.theme);
+    }
+    // Do not add an admin exception here. Profiles and recipes are private to the owner.
+    match /users/{uid} {
+      allow get: if approved(uid);
+      allow create, update: if approved(uid) && request.resource.data.diff(resource == null ? {} : resource.data).affectedKeys()
+        .hasOnly(['settings','shoppingList','seenIds','updatedAt'])
+        && request.resource.data.settings is map
+        && request.resource.data.settings.diff(resource != null && 'settings' in resource.data && resource.data.settings is map ? resource.data.settings : {}).affectedKeys().hasOnly([
+          'lang','aiTranslate','adFreeVideo','kosherMode','noFishDairy','allergies',
+          'customExclusions','filterSaved','updatedAt'
+        ]);
+      match /recipes/{recipe} {
+        allow get, list, create, update, delete: if approved(uid);
+      }
+    }
+  }
+}
