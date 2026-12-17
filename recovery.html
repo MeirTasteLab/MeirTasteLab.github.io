@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MEIR TASTE LAB | שחזור מקומי</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#090d16;color:#f8fafc;font:1.03rem/1.65 system-ui,sans-serif}main{max-width:660px;margin:8vh auto;padding:25px}section{background:#111827;border:1px solid #38445b;border-radius:18px;padding:clamp(17px,4vw,27px)}h1{margin:0 0 6px;font-size:clamp(1.7rem,5vw,2.3rem);line-height:1.25}.brand{color:#fbbf24;font-size:.85rem;font-weight:800;margin:0 0 12px}.hint{color:#cbd5e1}button,a{font:inherit}button{display:inline-block;color:#111827;background:#fbbf24;border:0;border-radius:10px;padding:8px 14px;font-weight:750;cursor:pointer}a{color:#fde68a}:focus-visible{outline:2px solid #fff;outline-offset:4px}#summary{color:#fdba74}nav{display:flex;gap:15px;flex-wrap:wrap;align-items:center}
+</style>
+</head>
+<body><main><section>
+<p class="brand" dir="ltr">MEIR TASTE LAB · r7</p>
+<h1>שחזור מהדפדפן</h1>
+<p>הדף הזה נפתח בלי לטעון את האפליקציה, בלי להתחבר לחשבון ובלי לשנות או למחוק נתונים.</p>
+<p id="summary" role="status">בודק אם נשמר מידע מקומי בדפדפן הזה…</p>
+<nav><button id="download" type="button" hidden>הורדת עותק מקומי</button><a href="./">חזרה לאתר</a></nav>
+<p class="hint">העותק כולל רק את המתכונים, רשימת הקניות והיסטוריית ההחלקות מהספר המקומי בדפדפן הזה. הוא לא כולל את ספר החשבון, מפתחות API או הגדרות, ואינו קובץ לייבוא ישיר. שמרו אותו במקום פרטי.</p>
+<noscript><p>כדי לבדוק את האחסון ולהוריד עותק, צריך לאפשר JavaScript עבור האתר.</p></noscript>
+</section></main>
+<script>
+(() => {
+  const summary = document.getElementById('summary');
+  const download = document.getElementById('download');
+  const stores = ['mcc_saved_recipes_v1', 'mcc_shopping_v1', 'mcc_swipe_mem_v1'];
+  const labels = ['מתכונים', 'רשימת קניות', 'היסטוריית החלקות'];
+  const prefix = 'tastelab:v2:local:';
+  function snapshot() {
+    const result = {};
+    for (const key of stores) {
+      const current = localStorage.getItem(prefix + key);
+      const legacy = localStorage.getItem(key);
+      if (current !== null) result[prefix + key] = current;
+      if (legacy !== null) result[key] = legacy;
+    }
+    return result;
+  }
+  function status(data) {
+    const found = stores.flatMap((key, i) => Object.hasOwn(data, key) || Object.hasOwn(data, prefix + key) ? [labels[i]] : []);
+    summary.textContent = found.length ? `נמצאו נתונים מקומיים: ${found.join(', ')}.` : 'לא נמצאו נתוני ספר מקומי בדפדפן הזה. זה לא אומר דבר על הספר בחשבון בענן.';
+    download.hidden = !found.length;
+  }
+  try { status(snapshot()); }
+  catch { summary.textContent = 'הדפדפן לא נתן גישה לאחסון המקומי.'; }
+  download.addEventListener('click', () => {
+    try {
+      const rawLocalValues = snapshot();
+      if (!Object.keys(rawLocalValues).length) { status(rawLocalValues); return; }
+      const blob = new Blob([JSON.stringify({ app: 'MEIR TASTE LAB', format: 'local-recovery-r7', rawLocalValues }, null, 2)], { type: 'application/json;charset=utf-8' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `TasteLab-local-recovery-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+    } catch { summary.textContent = 'לא ניתן לקרוא את העותק המקומי מהדפדפן.'; }
+  });
+})();
+</script></body></html>

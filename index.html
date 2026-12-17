@@ -3,18 +3,20 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="tastelab-release" content="r7" />
   <meta name="theme-color" content="#090d16" />
   <meta name="author" content="מאיר חדד (Meir Hadad)" />
   <title>MEIR TASTE LAB — המטבח החכם</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;600;800;900&family=Outfit:wght@700;900&display=swap" rel="stylesheet" />
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/png" href="./icon.png" />
   <link rel="apple-touch-icon" href="./icon-192.png" />
-  <link rel="stylesheet" href="./styles.css" />
+  <link rel="stylesheet" href="./styles-r7.css" />
 </head>
 <body>
+  <aside id="bootFallback" class="boot-fallback" hidden role="status">
+    <p>האתר עדיין לא הגיב. אפשר לפתוח את דף השחזור בלי למחוק דבר.</p>
+    <a href="./recovery.html">פתיחת דף השחזור</a>
+  </aside>
   <div id="workspaceLoading" class="modal-overlay" hidden role="status" aria-live="polite" tabindex="-1">
     <div class="panel-box glass"><p>בודק את הגישה לספר החשבון / Checking account access…</p><button id="btnSkipWorkspaceCheck" type="button" class="btn btn-glass">פתחו את הספר המקומי / Use local cookbook</button></div>
   </div>
@@ -407,7 +409,9 @@
           <div id="accountUserBox" class="muted-text" role="status"></div>
           <p id="personalCloudStatus" class="muted-text" role="status" hidden></p>
           <input id="cloudAccountUid" type="text" readonly dir="ltr" class="input-glass" aria-label="מזהה חשבון Firebase להעתקה" hidden />
-          <p class="muted-text">Firebase: <bdi id="activeCloudProject" dir="ltr"></bdi> · <bdi dir="ltr">Orange Edit r6 · Smooth Cookbook</bdi></p>
+          <p><a class="btn btn-glass btn-xs" href="./recovery.html">בדיקת אחסון מקומי ושחזור</a></p>
+          <p id="localRecoveryNotice" class="storage-warning" hidden role="status">חלק מהנתונים המקומיים אינם בפורמט שהאתר יכול להציג. המקור לא שונה. <a href="./recovery.html">הורידו עותק מדף השחזור לפני כל שינוי.</a></p>
+          <p class="muted-text">Firebase: <bdi id="activeCloudProject" dir="ltr"></bdi> · <bdi dir="ltr">Orange Edit r7 · Responsive Startup</bdi></p>
           <p class="muted-text" id="workspacePrivacyNote">הספר המקומי וספר החשבון נשמרים בנפרד. מפתחות API אינם עוברים לענן או לגיבוי.</p>
           <div class="btn-row">
             <button id="btnGoogleSignIn" class="btn btn-primary">🔐 התחבר עם Google</button>
@@ -795,6 +799,18 @@
   <input type="file" id="cmsLogoUploadInput" accept="image/*" hidden />
 
   <div id="toastContainer" role="status" aria-live="polite" class="toast-container"></div>
-  <script type="module" src="./app.js"></script>
+  <script>
+    (() => {
+      const showFallback = () => {
+        if (!document.documentElement.dataset.tastelabReady) document.getElementById('bootFallback').hidden = false;
+      };
+      window.addEventListener('error', e => { if (e.target?.id === 'tasteLabScript') showFallback(); }, true);
+      setTimeout(showFallback, 8500);
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).catch(() => {});
+      }
+    })();
+  </script>
+  <script type="module" src="./app-r7.js" id="tasteLabScript"></script>
 </body>
 </html>
