@@ -3,14 +3,14 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="tastelab-release" content="r9" />
+  <meta name="tastelab-release" content="r11" />
   <meta name="theme-color" content="#090d16" />
   <meta name="author" content="מאיר חדד (Meir Hadad)" />
   <title>MEIR TASTE LAB — המטבח החכם</title>
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/png" href="./icon.png" />
   <link rel="apple-touch-icon" href="./icon-192.png" />
-  <link rel="stylesheet" href="./styles-r9.css" />
+  <link rel="stylesheet" href="./styles-r11.css" />
 </head>
 <body>
   <aside id="bootFallback" class="boot-fallback" hidden role="status">
@@ -66,7 +66,7 @@
       <div class="brand-stack">
         <div class="brand-name-row" dir="ltr"><span class="brand-cut-pill">MEIR TASTE LAB</span></div>
       </div>
-    </button><button type="button" id="syncBadge" class="sync-badge" aria-live="polite">🟠 מצב מקומי</button></div>
+    </button><button type="button" id="syncBadge" class="sync-badge" aria-live="polite" aria-controls="cloudStatusPopover" aria-expanded="false">🟠 מצב מקומי</button></div>
     <div class="header-actions">
       <button type="button" id="btnHeaderCmsMenu" class="icon-btn cms-admin-btn hidden" title="ניהול ועריכת האתר (CMS)" aria-label="ניהול ועריכת האתר">🛠️</button>
       <button id="btnQuickRandom" class="icon-btn" title="מה לבשל היום? (הפתעה)">🎲</button>
@@ -80,6 +80,19 @@
       </button>
     </div>
   </header>
+  <aside id="cloudStatusPopover" class="cloud-status-popover glass" hidden aria-label="מצב סנכרון">
+          <div id="accountUserBox" class="muted-text" hidden></div>
+          <p id="personalCloudStatus" class="muted-text" role="status" hidden></p>
+          <small id="lastVerifiedCloud" class="muted-text" hidden></small>
+          <span id="cloudAccountUid" hidden></span><bdi id="activeCloudProject" hidden></bdi><span id="workspacePrivacyNote" hidden></span>
+          <div class="btn-row compact-cloud-actions">
+            <button id="btnGoogleSignIn" class="btn btn-sm btn-accent">התחבר עם Google</button>
+            <button id="btnGoogleSignOut" class="btn btn-xs btn-glass hidden">התנתק מ־Google</button>
+            <button id="btnRecheckPersonalCloud" type="button" class="btn btn-xs btn-glass" hidden>נסה שוב</button>
+            <button id="btnDownloadPersonalDrafts" type="button" class="btn btn-xs btn-glass" hidden>עותק טיוטות ממתינות</button>
+          </div>
+          <div hidden><button id="btnOpenAccountWorkspace" type="button" tabindex="-1"></button><button id="btnUseLocalWorkspace" type="button" tabindex="-1"></button><button id="btnForceSync" type="button" tabindex="-1"></button><button id="btnDiscardPersonalDrafts" type="button" tabindex="-1"></button></div>
+  </aside>
 
   <main class="main-container">
     <section id="visualRecipeDemo" class="visual-recipe-demo panel-box glass" hidden lang="he" dir="rtl">
@@ -417,33 +430,11 @@
     <!-- TAB 6: ACCOUNT, CLOUD, API KEYS, BACKUP & ADMIN -->
     <section id="view-account" class="view">
       <div class="section-header">
-        <h2>⚙️ חשבון, ענן, מפתחות API וניהול</h2>
+        <h2>⚙️ הגדרות</h2>
+        <p class="muted-text">TasteLab r11</p>
       </div>
 
       <div class="settings-grid">
-        <div class="glass panel-box">
-          <h3 id="accCloudHeading">☁️ חשבון Google וסנכרון ענן</h3>
-          <div id="accountUserBox" class="muted-text" role="status"></div>
-          <p id="personalCloudStatus" class="muted-text" role="status" hidden></p>
-          <p id="lastVerifiedCloud" class="muted-text" hidden></p>
-          <input id="cloudAccountUid" type="text" readonly dir="ltr" class="input-glass" aria-label="מזהה חשבון Firebase להעתקה" hidden />
-          <p><a class="btn btn-glass btn-xs" href="./recovery.html">בדיקת אחסון מקומי ושחזור</a></p>
-          <p id="localRecoveryNotice" class="storage-warning" hidden role="status">חלק מהנתונים המקומיים אינם בפורמט שהאתר יכול להציג. המקור לא שונה. <a href="./recovery.html">הורידו עותק מדף השחזור לפני כל שינוי.</a></p>
-          <p class="muted-text">Firebase: <bdi id="activeCloudProject" dir="ltr"></bdi> · <bdi dir="ltr">Orange Edit r9 · Editor · Fast Recipes · Google Sync</bdi></p>
-          <p class="muted-text" id="workspacePrivacyNote">הספר המקומי וספר החשבון נשמרים בנפרד. מפתחות API אינם עוברים לענן או לגיבוי.</p>
-          <div class="btn-row">
-            <button id="btnGoogleSignIn" class="btn btn-primary">🔐 התחבר עם Google</button>
-            <button id="btnGoogleSignOut" class="btn btn-danger hidden">🚪 התנתק מ-Google</button>
-            <button id="btnOpenAccountWorkspace" type="button" class="btn btn-primary hidden">פתחו את ספר החשבון</button>
-            <button id="btnUseLocalWorkspace" type="button" class="btn btn-glass hidden">חזרו לספר המקומי</button>
-            <button id="btnForceSync" class="btn btn-glass hidden">🔄 סנכרן שינויים ממתינים</button>
-            <button id="btnRecheckPersonalCloud" type="button" class="btn btn-glass" hidden>בדקו שוב את הענן</button>
-            <button id="btnDownloadPreviousAccount" type="button" class="btn btn-glass" hidden>הורדת עותק חשבון קודם מהמכשיר</button>
-            <button id="btnDownloadPersonalDrafts" type="button" class="btn btn-glass" hidden>הורדת שינויים ממתינים</button>
-            <button id="btnDiscardPersonalDrafts" type="button" class="btn btn-glass" hidden>הסרת טיוטות ממתינות מהמכשיר</button>
-          </div>
-        </div>
-
        <div class="glass panel-box">
           <h3 id="accLangHeading">🌐 שפת האתר ותרגום מתכונים חכם</h3>
           <p id="accLangDesc" class="muted-text">מתרגם אוטומטית את כל הממשק, הרכיבים, יחידות המידה ושלבי ההכנה לשפה שבחרת (מסונכרן לענן).</p>
@@ -517,8 +508,11 @@
 
         <div class="glass panel-box">
           <h3>📦 גיבוי ושחזור של ספר המתכונים</h3>
+          <p id="localRecoveryNotice" class="storage-warning" hidden role="status">נתוני המקור המקומיים לא שונו. אפשר לבדוק אותם בדף השחזור.</p>
+          <p><a class="btn btn-glass btn-xs" href="./recovery.html">בדיקת אחסון מקומי ושחזור</a></p>
           <p class="muted-text">כולל מתכונים, מועדפים, רשימת קניות והעדפות. מפתחות API ועיצוב האתר לא נכללים.</p>
           <div class="btn-row">
+            <button id="btnDownloadPreviousAccount" type="button" class="btn btn-xs btn-glass" hidden>עותק חשבון קודם מהמכשיר</button>
             <button id="btnRestoreLegacy" type="button" class="btn btn-glass hidden">שחזור מידע מגרסה קודמת</button>
             <button id="btnExportJson" class="btn btn-accent">⬇️ גיבוי מלא (JSON)</button>
             <button id="btnExportTxt" class="btn btn-glass">📄 ייצוא טקסט (TXT)</button>
@@ -824,6 +818,6 @@
       }
     })();
   </script>
-  <script type="module" src="./app-r9.js" id="tasteLabScript"></script>
+  <script type="module" src="./app-r11.js" id="tasteLabScript"></script>
 </body>
 </html>
