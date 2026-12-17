@@ -12,15 +12,19 @@ const personalKeys = new Set();
 function readRaw(key, fallback) {
   try { return JSON.parse(localStorage.getItem(key) || "null") ?? fallback; } catch { return fallback; }
 }
-function scopedKey(key) { return personalKeys.has(key) ? `tastelab:v2:${workspace === "local" ? "local" : `${cloudProject}:${workspace}`}:${key}` : key; }
+function scopedKey(key) {
+  if (!personalKeys.has(key)) return key;
+  const next = workspace !== "local" && [KEYS.SAVED, KEYS.SETTINGS, KEYS.SHOPPING, KEYS.SWIPE_MEM].includes(key);
+  return `tastelab:${next ? "v5" : "v2"}:${workspace === "local" ? "local" : `${cloudProject}:${workspace}`}:${key}`;
+}
 function setCloudTab(value) { try { sessionStorage.setItem(CLOUD_TAB, value); } catch {} }
 function enterAccountViewOnReload() { try { sessionStorage.setItem("mcc_workspace_entry_v2", "1"); } catch {} }
 function getCloudTab() { try { return sessionStorage.getItem(CLOUD_TAB) || ""; } catch { return ""; } }
 const isAccountWorkspace = () => workspace !== "local";
-const canSync = () => isAccountWorkspace() && state.user?.uid === workspace && state.isApproved && state.db;
+const canSync = () => isAccountWorkspace() && state.user?.uid === workspace && state.auth?.currentUser?.uid === workspace && state.isApproved && state.db;
 const langText = (he, en) => state.settings.lang === "en" ? en : he;
 
-async function fetchWithTimeout(url, options = {}, timeoutMs = 7500) {
+async function fetchWithTimeout(url, options = {}, timeoutMs = 7500, read = null) {
   const ctrl = new AbortController();
   const externalSignal = options.signal;
   const onExternalAbort = () => ctrl.abort();
@@ -30,7 +34,8 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 7500) {
   }
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
-    return await fetch(url, { ...options, signal: ctrl.signal });
+    const response = await fetch(url, { ...options, signal: ctrl.signal });
+    return read ? await read(response) : response;
   } finally {
     clearTimeout(timer);
     if (externalSignal) externalSignal.removeEventListener("abort", onExternalAbort);
@@ -145,7 +150,7 @@ const DEFAULT_CMS_CONFIG = {
 
 const IS_SAFE_MODE = new URLSearchParams(location.search).get("safemode") === "1";
 let publicCms = null;
-let confirmedCmsStamp;
+let confirmedCmsStamp, cmsReadError = "", cmsReadTimer, roleReadState = "checking";
 let cmsSaving = false;
 const cmsTextDefaults = new WeakMap();
 
@@ -467,9 +472,9 @@ const I18N = {
     saveRecipeBtn: "💾 שמור בספר המתכונים ובענן",
     cancelBtn: "ביטול",
     favH2: "📖 הבחירות והספר שלי",
-    favSub: "מרכז את כל הבחירות שלך (אהבתי, לא בשבילי, הכנתי, מוסתרים והמתכונים שלי) — מסונכרן לענן וזמין להורדה מלאה.",
+    favSub: "מציג את הבחירות בספר הפתוח. אפשר להוריד גיבוי בכל עת.",
     favSearchPh: "חפש בבחירות, רכיבים או מתכונים...",
-    favSyncBtn: "☁️ סנכרן לענן",
+    favSyncBtn: "☁️ סנכרון שינויים ממתינים",
     favExportTxtBtn: "📄 הורד הכל (TXT מלא)",
     favExportJsonBtn: "⬇️ גיבוי (JSON)",
     downloadSingleTxtBtn: "📄 הורד מתכון (TXT)",
@@ -563,9 +568,9 @@ const I18N = {
     saveRecipeBtn: "💾 Save to Cookbook & Cloud",
     cancelBtn: "Cancel",
     favH2: "📖 My Choices & Cookbook",
-    favSub: "All your choices in one place (Liked, Nope, Cooked, Hidden & My Recipes) — cloud synced & ready for full download.",
+    favSub: "Choices and recipes in the open cookbook. You can download a backup at any time.",
     favSearchPh: "Search choices, ingredients, or recipes...",
-    favSyncBtn: "☁️ Sync to Cloud",
+    favSyncBtn: "☁️ Sync pending changes",
     favExportTxtBtn: "📄 Download All (Full TXT)",
     favExportJsonBtn: "⬇️ Backup (JSON)",
     downloadSingleTxtBtn: "📄 Download Recipe (TXT)",
@@ -869,6 +874,8 @@ function applyLanguage() {
   if (impLbl && impLbl.firstChild) impLbl.firstChild.textContent = t("importBackupBtn") + " ";
   setText("#btnSaveSettings", t("saveSettingsBtn"));
   setText("#btnTestAiKeys", t("testAiBtn"));
+  setText('#apiTestProvider option[value=""]', langText("בחרו ספק לבדיקה", "Choose a provider"));
+  document.getElementById("apiTestProvider")?.setAttribute("aria-label", langText("ספק לבדיקה", "Provider to test"));
   setText("#adminUsersPanel h3", t("adminH3"));
   setPh("#adminAddEmailInput", t("adminPh"));
   setText('#adminAddEmailForm button[type="submit"]', t("adminAddBtn"));
@@ -1394,8 +1401,8 @@ async function translateTextSmart(text, targetLang = state.settings.lang) {
   if (transCache[cacheKey]) return transCache[cacheKey];
 
   try {
-    const res = await fetchWithTimeout(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${encodeURIComponent(targetLang)}&dt=t&q=${encodeURIComponent(s.slice(0, 1800))}`, {}, 5500);
-    const data = await res.json();
+    const res = await fetchWithTimeout(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${encodeURIComponent(targetLang)}&dt=t&q=${encodeURIComponent(s.slice(0, 1800))}`, {}, 5500, async r => r.ok ? r.json() : null);
+    const data = res;
     let out = Array.isArray(data?.[0]) ? data[0].map(x => x?.[0] || "").join("").trim() : "";
     if (out) {
       if (targetLang === "he") out = fixCommonCulinaryHebrew(out);
@@ -1650,7 +1657,6 @@ async function fetchGlobalRecipes({ query = "", category = "all", area = "" } = 
     if (grid) grid.innerHTML = renderStageLoaderHtml(title, sub);
   };
 
-  setBusy(true);
   setStage(isHe ? "🔍 שולף מתכונים בזמן אמת..." : "🔍 Fetching recipes in real time...", isHe ? "התוכן יוצג רק לאחר סינון ותרגום מלאים ומדויקים" : "Recipes will appear once fully filtered and translated");
 
   try {
@@ -1762,8 +1768,8 @@ async function fetchGlobalRecipes({ query = "", category = "all", area = "" } = 
         ? `${t("showingCount", results.length)} • 🛡️ ${lang === "en" ? "Dietary filter active" : "מסונן לפי כשרות/אלרגיות"}`
         : t("showingCount", results.length);
     }
-  } finally {
-    if (reqSeq === state.discoverReqSeq) setBusy(false);
+  } catch {
+    if (reqSeq === state.discoverReqSeq) setStage(langText("לא הצלחנו לטעון את המאגר", "Catalog could not load"), langText("אפשר לנסות שוב או להמשיך לספר המתכונים.", "Try again or switch to your cookbook."));
   }
 }
 
@@ -1894,66 +1900,68 @@ async function ensureFullRecipeLoaded(recipe, { forceAi = false, onProgress = nu
 // =========================================================================
 // 🤖 מנוע AI מאוחד (Gemini + Groq + OpenRouter + חינמי)
 // =========================================================================
+const GEMINI_MODEL = "gemini-3.5-flash-lite";
+const GROQ_MODEL = "openai/gpt-oss-120b";
+const OPENROUTER_MODEL = "openrouter/free";
+const aiTargets = {
+  gemini: { name: "Gemini", model: GEMINI_MODEL, url: `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent` },
+  groq: { name: "Groq", model: GROQ_MODEL, url: "https://api.groq.com/openai/v1/chat/completions" },
+  openrouter: { name: "OpenRouter", model: OPENROUTER_MODEL, url: "https://openrouter.ai/api/v1/chat/completions" },
+  free: { name: "Pollinations", model: "openai", url: "https://text.pollinations.ai/" }
+};
+async function callAiProvider(name, key, systemPrompt, userPrompt, { imageBase64, withSearch = false } = {}) {
+  const target = aiTargets[name];
+  if (!target) throw Error("Unknown provider");
+  const headers = { "Content-Type": "application/json" };
+  let body;
+  if (name === "gemini") {
+    headers["x-goog-api-key"] = key;
+    const parts = [{ text: `${systemPrompt}\n\n${userPrompt}` }];
+    if (imageBase64) {
+      const match = /^data:(image\/[a-z0-9.+-]+);base64,(.+)$/i.exec(imageBase64);
+      parts.push({ inline_data: { mime_type: match?.[1] || "image/jpeg", data: match?.[2] || imageBase64 } });
+    }
+    body = { contents: [{ parts }], generationConfig: { temperature: 0.3 } };
+    if (withSearch) body.tools = [{ google_search: {} }];
+  } else {
+    if (key) headers.Authorization = `Bearer ${key}`;
+    body = { model: target.model, messages: [{ role: "system", content: systemPrompt }, { role: "user", content: userPrompt }] };
+    if (name === "free") body.private = true;
+    else body.temperature = 0.3;
+  }
+  try {
+    return await fetchWithTimeout(target.url, { method: "POST", headers, body: JSON.stringify(body) }, 12000, async res => {
+      if (!res.ok) throw Error(`HTTP ${res.status}`);
+      const payload = name === "free" ? null : await res.json();
+      const text = name === "gemini" ? payload?.candidates?.[0]?.content?.parts?.filter(p => !p.thought).map(p => p.text || "").join("").trim()
+        : name === "free" ? (await res.text()).trim() : payload?.choices?.[0]?.message?.content?.trim();
+      if (!text) throw Error("empty response");
+      const engine = name === "gemini" ? `${target.name} ${target.model}${withSearch ? " + Google Search" : ""}` : `${target.name} (${name === "openrouter" && typeof payload?.model === "string" ? payload.model : target.model})`;
+      return { text, engine };
+    });
+  } catch (e) {
+    const reason = e.name === "AbortError" ? langText("השרת לא ענה בזמן", "request timed out") : /^HTTP \d{3}$/.test(e.message) ? e.message : langText("לא התקבלה תשובה תקינה", "no valid reply");
+    throw Error(`${target.name}: ${reason}`);
+  }
+}
 async function runAI(systemPrompt, userPrompt, { imageBase64 = null, useWebSearch = false } = {}) {
   const s = state.settings;
-  const callGemini = async () => {
-    for (const model of ["gemini-2.5-flash", "gemini-2.0-flash"]) {
-      const modes = (useWebSearch && !imageBase64) ? [true, false] : [false];
-      for (const withSearch of modes) {
-        const parts = [{ text: `${systemPrompt}\n\n${userPrompt}` }];
-        if (imageBase64) {
-          const b64 = imageBase64.includes(",") ? imageBase64.split(",")[1] : imageBase64;
-          parts.push({ inline_data: { mime_type: "image/jpeg", data: b64 } });
-        }
-        const body = { contents: [{ parts }], generationConfig: { temperature: 0.3 } };
-        if (withSearch) body.tools = [{ google_search: {} }];
-        const res = await fetchWithTimeout(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(s.geminiKey)}`, {
-          method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body)
-        }, 14000);
-        const json = await res.json().catch(() => ({}));
-        if (res.ok) {
-          const txt = json?.candidates?.[0]?.content?.parts?.map(p => p.text || "").join("").trim();
-          if (txt) return { text: txt, engine: `Gemini ${model}${withSearch ? " + חיפוש חי" : ""}` };
-        }
-      }
+  if (imageBase64 && !s.geminiKey) throw Error(langText("לסריקת תמונה נדרש מפתח Gemini במסך החשבון.", "Image scanning needs a Gemini key in Account."));
+  const keys = { gemini: s.geminiKey, groq: s.groqKey, openrouter: s.openrouterKey, free: "" };
+  const providers = imageBase64 ? ["gemini"] : ["gemini", "groq", "openrouter"].filter(n => keys[n]).concat("free");
+  let lastErr;
+  for (const provider of providers) {
+    const modes = provider === "gemini" && useWebSearch && !imageBase64 ? [true, false] : [false];
+    for (const withSearch of modes) {
+      try {
+        const result = await callAiProvider(provider, keys[provider], systemPrompt, userPrompt, { imageBase64, withSearch });
+        if (provider !== providers[0]) result.engine = `${result.engine} · ${langText("ספק חלופי", "fallback provider")}`;
+        if (useWebSearch && !withSearch) result.engine = `${result.engine} · ${langText("ללא חיפוש חי", "without live search")}`;
+        return result;
+      } catch (e) { lastErr = e; }
     }
-    throw new Error("Gemini API error");
-  };
-  const callCompat = async (url, key, model) => {
-    const res = await fetchWithTimeout(url, {
-      method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
-      body: JSON.stringify({ model, temperature: 0.3, messages: [{ role: "system", content: systemPrompt }, { role: "user", content: userPrompt }] })
-    }, 12000);
-    const j = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(j?.error?.message || `HTTP ${res.status}`);
-    return j?.choices?.[0]?.message?.content?.trim();
-  };
-  const callFree = async () => {
-    const res = await fetchWithTimeout("https://text.pollinations.ai/", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ model: "openai", private: true, messages: [{ role: "system", content: systemPrompt }, { role: "user", content: userPrompt }] })
-    }, 11000);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    return { text: (await res.text()).trim(), engine: "AI חינמי" };
-  };
-
-  if (imageBase64) {
-    if (!s.geminiKey) throw new Error("לסריקת תמונה נדרש מפתח Google Gemini חינמי במסך 'חשבון'.");
-    return await callGemini();
   }
-  const chain = [
-    s.geminiKey ? callGemini : null,
-    s.groqKey ? async () => ({ text: await callCompat("https://api.groq.com/openai/v1/chat/completions", s.groqKey, "llama-3.3-70b-versatile"), engine: "Groq" }) : null,
-    s.openrouterKey ? async () => ({ text: await callCompat("https://openrouter.ai/api/v1/chat/completions", s.openrouterKey, "openrouter/free"), engine: "OpenRouter" }) : null,
-    callFree
-  ].filter(Boolean);
-
-  let lastErr = "AI Error";
-  for (const fn of chain) {
-    try { return await fn(); } catch (e) { lastErr = e.message; }
-  }
-  throw new Error(lastErr);
+  throw lastErr || Error("AI unavailable");
 }
 
 function extractJson(raw) {
@@ -2068,6 +2076,7 @@ async function handleAiStructureUpload() {
 }
 
 function populateEditorForm(rec) {
+  editorWriteBase = { id: rec?.id, base: remoteRecipes.get(rec?.id) ?? null };
   const form = document.getElementById("recipeEditorForm");
   form.classList.remove("hidden");
   document.getElementById("edRecipeId").value = rec.id || `mine_${Date.now()}`;
@@ -2417,7 +2426,7 @@ function scoreRecipeForUser(r, profile) {
 function saveSwipeMemory() {
   const arr = Array.from(state.seenIds).slice(-1200);
   saveLocal(KEYS.SWIPE_MEM, arr);
-  saveUserProfileToCloud();
+  saveUserProfileToCloud(["seenIds"]);
 }
 
 async function refillSwipeDeck() {
@@ -2800,11 +2809,7 @@ async function undoLastSwipe() {
   if (last.prevSaved) {
     await saveRecipeToLibrary(last.prevSaved);
   } else {
-    delete state.savedRecipes[last.recipe.id];
-    saveLocal(KEYS.SAVED, state.savedRecipes);
-    if (canSync()) {
-      deleteDoc(doc(state.db, "users", state.user.uid, "recipes", last.recipe.id)).catch(() => {});
-    }
+    if (!removeRecipeFromLibrary(last.recipe.id)) { state.swipeHistory.push(last); return; }
   }
   state.seenIds.delete(last.recipe.id);
   state.deck.unshift(last.recipe);
@@ -2836,8 +2841,9 @@ async function openRecipeModal(rawRecipe, restoreOpts = null) {
   };
   setModalLoader(isHe ? "⏳ מכין ומתרגם את המתכון במלואו..." : "⏳ Loading & translating full recipe...", isHe ? "המתכון יוצג רק כשהתרגום והרכיבים מוכנים ב-100%" : "Recipe will display once completely translated");
 
+  modalWriteBase = { id: rawRecipe.id, base: remoteRecipes.get(rawRecipe.id) ?? null };
   const saved = state.savedRecipes[rawRecipe.id];
-  const base = saved ? { ...saved } : rawRecipe;
+  const base = structuredClone(saved || rawRecipe);
   const full = await ensureFullRecipeLoaded(base, {
     onProgress: (msg) => setModalLoader(msg, isHe ? "תרגום מדויק לשפת האתר — אנא המתן רגע..." : "Accurately translating...")
   }).catch(() => base);
@@ -3088,17 +3094,17 @@ function renderRecipeModalContent() {
     const prev = state.savedRecipes[r.id];
     const currentTag = normalizeChoiceTag(prev?.favTag);
     const nextTag = currentTag === tag ? "saved" : tag;
-    await saveRecipeToLibrary({
+    if (!await saveRecipeToLibrary({
       ...r,
       isFavorite: Boolean(prev?.isFavorite || r.isFavorite),
       isMine: Boolean(prev?.isMine || r.isMine),
       userRating: prev?.userRating || r.userRating || null,
       favTag: nextTag
-    });
+    })) return;
     if (state.deck[0]?.id === r.id) { state.deck.shift(); state.seenIds.add(r.id); saveSwipeMemory(); renderSwipeDeck(); refillSwipeDeck(); }
     renderRecipeModalContent();
     const labelMeta = getChoiceBadgeMeta(nextTag, isHe);
-    showToast(nextTag === "saved" ? (isHe ? "הסטטוס הוסר" : "Status cleared") : `${labelMeta.label} — ${isHe ? "נשמר וסונכרן לענן" : "Saved & synced"}`);
+    showToast(nextTag === "saved" ? (isHe ? "הסטטוס הוסר" : "Status cleared") : `${labelMeta.label} · ${isHe ? "עודכן בספר" : "Updated in cookbook"}`);
   };
   content.querySelectorAll("[data-rec-rate]").forEach(btn => {
     btn.onclick = async () => {
@@ -3569,6 +3575,10 @@ function getChoiceBadgeMeta(tag, isHe) {
   return map[clean] || { cls: "badge", label: isHe ? "📚 שמור" : "📚 Saved" };
 }
 
+const favoriteTranslations = new Map();
+function favoriteTranslationKey(recipe, lang) {
+  return JSON.stringify([recipe.id, lang, recipe.title, recipe.description]);
+}
 function renderFavoritesGrid() {
   const isHe = state.settings.lang !== "en";
   const all = Object.values(state.savedRecipes);
@@ -3646,6 +3656,7 @@ function renderFavoritesGrid() {
   }
 
   grid.innerHTML = filtered.length ? filtered.map(r => {
+    const presentation = favoriteTranslations.get(favoriteTranslationKey(r, state.settings.lang)) || r;
     const tag = normalizeChoiceTag(r.favTag);
     const statusBadge = getChoiceBadgeMeta(tag, isHe);
     const totalMins = (Number(r.prepTime) || 0) + (Number(r.cookTime) || 0);
@@ -3653,7 +3664,7 @@ function renderFavoritesGrid() {
     return `
     <article class="recipe-card">
       <div class="recipe-img-wrap" data-open-rec="${esc(r.id)}">
-        <img src="${esc(r.image || './icon.png')}" alt="${esc(r.title)}" loading="lazy" />
+        <img src="${esc(r.image || './icon.png')}" alt="${esc(presentation.title)}" loading="lazy" />
         <div class="recipe-badges-top">
           <div style="display:flex;gap:4px;flex-wrap:wrap;">
             ${r.isFavorite ? `<span class="badge badge-gold">⭐ ${isHe ? "מועדף" : "Fav"}</span>` : ""}
@@ -3664,9 +3675,9 @@ function renderFavoritesGrid() {
         </div>
       </div>
       <div class="recipe-body">
-        <h3 class="recipe-title" data-open-rec="${esc(r.id)}">${esc(r.title)}</h3>
+        <h3 class="recipe-title" data-open-rec="${esc(r.id)}">${esc(presentation.title)}</h3>
         ${getEnglishSubtitle(r) ? `<div class="recipe-en-sub" dir="ltr">${esc(getEnglishSubtitle(r))}</div>` : ""}
-        ${r.description ? `<p class="recipe-desc">${esc(r.description)}</p>` : ""}
+        ${r.description ? `<p class="recipe-desc">${esc(presentation.description)}</p>` : ""}
         <div class="recipe-meta-row">
           ${totalMins ? `<span>⏱️ ${totalMins} ${t("mins")}</span>` : ""}
           <span>🍽️ ${Number(r.servings) || 4} ${t("servingsLbl")}</span>
@@ -3698,37 +3709,39 @@ function renderFavoritesGrid() {
     sel.onchange = async () => {
       const rec = state.savedRecipes[sel.dataset.moveTag];
       if (!rec) return;
-      rec.favTag = sel.value;
-      await saveRecipeToLibrary(rec);
-      renderFavoritesGrid();
-      showToast(isHe ? "✅ הבחירה עודכנה וסונכרנה לענן" : "✅ Choice updated & synced");
+      if (!await saveRecipeToLibrary({ ...rec, favTag: sel.value })) { renderFavoritesGrid(); return; }
+      showToast(isHe ? "✅ הבחירה עודכנה בספר" : "✅ Choice updated in cookbook");
     };
   });
   grid.querySelectorAll("[data-del-rec]").forEach(btn => {
     btn.onclick = async () => {
       const id = btn.dataset.delRec;
-      const backup = { ...state.savedRecipes[id] };
-      delete state.savedRecipes[id];
-      saveLocal(KEYS.SAVED, state.savedRecipes);
-      if (canSync()) deleteDoc(doc(state.db, "users", state.user.uid, "recipes", id)).catch(() => {});
-      renderFavoritesGrid();
-      showToast(`${isHe ? "נמחק" : "Deleted"}: ${backup.title}`, () => saveRecipeToLibrary(backup));
+      const backup = state.savedRecipes[id];
+      if (!backup || !confirm(langText(`למחוק את ${backup.title} מהספר הזה?`, `Delete ${backup.title} from this cookbook?`))) return;
+      if (!removeRecipeFromLibrary(id)) return;
+      showToast(isAccountWorkspace() ? langText("המחיקה ממתינה לאישור הענן.", "Deletion is pending cloud confirmation.")
+        : `${isHe ? "נמחק" : "Deleted"}: ${backup.title}`, isAccountWorkspace() ? null : () => saveRecipeToLibrary(backup));
     };
   });
 
-  // תרגום אוטומטי ברקע לכרטיסים שמורים שמופיעים בשפה אחרת מהשפה הנבחרת
+  // Translation is a display-only enhancement. An unavailable provider cannot
+  // keep rebuilding the grid or change the recipe subsequently saved to Firestore.
   const targetLang = state.settings.lang;
-  const untranslatedFavs = filtered.filter(r => needsTranslationTo(r.title, targetLang) || needsTranslationTo(r.description, targetLang));
-  if (untranslatedFavs.length && !renderFavoritesGrid._translating) {
-    renderFavoritesGrid._translating = true;
-    Promise.all(untranslatedFavs.slice(0, 12).map(async (r) => {
-      if (!r._origCard) r._origCard = { title: r.title, description: r.description, area: r.area };
-      if (needsTranslationTo(r.title, targetLang)) r.title = await translateTextSmart(r.title, targetLang);
-      if (needsTranslationTo(r.description, targetLang)) r.description = await translateTextSmart(r.description, targetLang);
-    })).then(() => {
-      renderFavoritesGrid._translating = false;
-      if (state.activeView === "favorites") renderFavoritesGrid();
-    });
+  if (state.activeView === "favorites" && !renderFavoritesGrid._translating) {
+    const candidates = filtered.filter(r => needsTranslationTo(r.title, targetLang) || needsTranslationTo(r.description, targetLang))
+      .filter(r => !favoriteTranslations.has(favoriteTranslationKey(r, targetLang))).slice(0, 12);
+    if (candidates.length) {
+      renderFavoritesGrid._translating = true;
+      Promise.all(candidates.map(async r => {
+        const key = favoriteTranslationKey(r, targetLang);
+        const [title, description] = await Promise.all([translateTextSmart(r.title, targetLang), translateTextSmart(r.description, targetLang)]);
+        favoriteTranslations.set(key, { title: title || r.title, description: description || r.description });
+        return title !== r.title || description !== r.description;
+      })).then(results => {
+        renderFavoritesGrid._translating = false;
+        if (results.some(Boolean) && state.activeView === "favorites" && state.settings.lang === targetLang) renderFavoritesGrid();
+      }).catch(() => { renderFavoritesGrid._translating = false; });
+    }
   }
   tryApplyPendingScroll();
 }
@@ -3775,49 +3788,274 @@ function getFbCfg() {
   return null;
 }
 
-async function saveRecipeToLibrary(recipe, { confirmCloud = false } = {}) {
-  const clean = JSON.parse(JSON.stringify({ ...recipe, updatedAt: new Date().toISOString() }));
-  const next = { ...state.savedRecipes, [clean.id]: clean };
-  if (!saveLocal(KEYS.SAVED, next)) return false;
-  state.savedRecipes[clean.id] = clean;
-  renderFavoritesGrid();
-  if (canSync()) {
-    const up = setDoc(doc(state.db, "users", state.user.uid, "recipes", clean.id), clean, { merge: true }).then(() => true, () => {
-      if (!confirmCloud) showToast(langText("המתכון נשמר במכשיר. הסנכרון נכשל.", "Recipe saved on this device. Cloud sync failed."));
-      return false;
-    });
-    if (confirmCloud) return await up;
-  } else if (confirmCloud) return false;
+// Both the profile and recipe collection must be acknowledged by the server before
+// this workspace accepts edits. Cache snapshots never establish a write base.
+let cloudAccessState = "checking", cloudAccessError = "", cloudDataError = "";
+let stopPersonalReads = () => {}, refreshAccess = () => {};
+let accessTimer, personalTimer, personalEpoch = 0, profileReady = false, recipesReady = false, profileOnline = false, recipesOnline = false;
+let remoteProfile = null, remoteRecipes = new Map(), personalPending = new Map();
+let cloudIssue = "", lastCloudSave = "", cloudSaveBusy = false, cloudSaveStartedAt = 0, modalWriteBase = null, editorWriteBase = null;
+let shownProfile = null;
+const preferenceNames = ["lang", "aiTranslate", "adFreeVideo", "kosherMode", "noFishDairy", "allergies", "customExclusions", "filterSaved"];
+const deviceSettingsFields = ["geminiKey", "groqKey", "openrouterKey", "spoonacularKey", "youtubeKey", "firebaseConfig"];
+const profileFields = [...preferenceNames.map(k => `settings.${k}`), "shoppingList", "seenIds"];
+const personalPrefix = () => `tastelab:v5:${cloudProject}:${workspace}:pending:`;
+const personalDoc = (db, uid, id) => id === "profile" ? doc(db, "users", uid) : doc(db, "users", uid, "recipes", id.slice(7));
+const validRecipeId = id => typeof id === "string" && id.length > 0 && id.length <= 500 && !id.includes("/") && id !== "." && id !== ".." && !Object.hasOwn(Object.prototype, id);
+function equalData(a, b) {
+  if (Object.is(a, b)) return true;
+  if (!a || !b || typeof a !== "object" || typeof b !== "object" || Array.isArray(a) !== Array.isArray(b)) return false;
+  if (typeof a.isEqual === "function") return a.isEqual(b);
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every(k => Object.hasOwn(b, k) && equalData(a[k], b[k]));
+}
+function cloudPreferences(settings) {
+  return Object.fromEntries([...preferenceNames, "updatedAt"].map(k => [k, settings[k]]).filter(([, v]) => v !== undefined));
+}
+function wrappedProfile(data, field) {
+  const v = field.startsWith("settings.") ? data?.settings?.[field.slice(9)] : data?.[field];
+  return v === undefined ? {} : { v };
+}
+function cloudCanWrite() { return Boolean(canSync() && state.cloudLoaded && profileOnline && recipesOnline && navigator.onLine && !cloudDataError); }
+function snapshotCurrent(project, uid, epoch) {
+  return isAccountWorkspace() && cloudProject === project && workspace === uid && state.user?.uid === uid && state.auth?.currentUser?.uid === uid && personalEpoch === epoch;
+}
+function legacyAccountBackup() {
+  const scope = `tastelab:v2:${cloudProject}:${workspace}:`;
+  const settings = readRaw(scope + KEYS.SETTINGS, null);
+  return { savedRecipes: readRaw(scope + KEYS.SAVED, {}), shoppingList: readRaw(scope + KEYS.SHOPPING, null), seenIds: readRaw(scope + KEYS.SWIPE_MEM, []), settings: settings && cloudPreferences(settings) };
+}
+function loadPending() {
+  const next = new Map(), prefix = personalPrefix();
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (!key?.startsWith(prefix)) continue;
+      const op = readRaw(key, null);
+      if (!op || op.token !== key.slice(prefix.length)) continue;
+      if (op.id === "profile" && Array.isArray(op.fields) || op.id?.startsWith("recipe:") && validRecipeId(op.id.slice(7))) next.set(op.token, op);
+    }
+  } catch {}
+  personalPending = next;
+}
+function updatePersonalView() {
+  if (!isAccountWorkspace()) return;
+  if (recipesReady) {
+    const view = Object.fromEntries([...remoteRecipes].map(([id, r]) => [id, displayAccountRecipe(id, r)]).filter(([, r]) => r));
+    for (const op of personalPending.values()) if (op.id.startsWith("recipe:")) {
+      const id = op.id.slice(7);
+      if (op.after) { const draft = displayAccountRecipe(id, op.after); if (draft) view[id] = draft; }
+      else delete view[id];
+    }
+    state.savedRecipes = view;
+  }
+  if (profileReady) {
+    const prev = cloudPreferences(state.settings);
+    const next = { settings: { ...accountDefaults, ...remoteProfile?.settings }, shoppingList: remoteProfile?.shoppingList, seenIds: remoteProfile?.seenIds };
+    for (const op of personalPending.values()) if (op.id === "profile") {
+      for (const f of op.fields) {
+        if (f.key.startsWith("settings.")) next.settings[f.key.slice(9)] = f.after;
+        else next[f.key] = f.after;
+      }
+    }
+    for (const k of preferenceNames) {
+      if (typeof next.settings[k] !== typeof accountDefaults[k] || Array.isArray(next.settings[k]) !== Array.isArray(accountDefaults[k]) || next.settings[k] === null) next.settings[k] = accountDefaults[k];
+      state.settings[k] = structuredClone(next.settings[k]);
+    }
+    state.shoppingList = Array.isArray(next.shoppingList) ? structuredClone(next.shoppingList.filter(x => x && typeof x.text === "string")) : [];
+    state.seenIds = new Set(Array.isArray(next.seenIds) ? next.seenIds.filter(x => typeof x === "string") : []);
+    shownProfile = { settings: cloudPreferences(state.settings), shoppingList: structuredClone(state.shoppingList), seenIds: [...state.seenIds] };
+    if (booted && !preferenceNames.every(k => equalData(prev[k], state.settings[k]))) {
+      populateSettingsUI();
+      if (prev.lang !== state.settings.lang) applyLanguage();
+      renderActiveDietaryBanner();
+      const changedFilter = ["lang", "kosherMode", "noFishDairy", "allergies", "customExclusions"].some(k => !equalData(prev[k], state.settings[k]));
+      if (changedFilter) refreshCustomExclusionsEn().then(() => {
+        state.deckReqSeq++; state.isLoadingDeck = false; state.deck = []; state.randomQueue = [];
+        if (state.activeView === "swipe") renderSwipeDeck();
+        if (state.activeView === "discover") fetchGlobalRecipes({ query: document.getElementById("globalSearchInput")?.value || "", category: state.activeDiscoverCat, area: document.getElementById("globalAreaSelect")?.value || "" });
+        else { state.discoverAbortCtrl?.abort(); state.discoverAbortCtrl = null; state.discoverReqSeq++; }
+        if (state.activeView === "favorites") renderFavoritesGrid();
+      }).catch(() => {});
+    }
+  }
+  if (booted) { renderAccountUI(); renderFavoritesGrid(); renderShoppingList(); }
+}
+const accountDefaults = { lang: "he", aiTranslate: true, adFreeVideo: true, kosherMode: "none", noFishDairy: false, allergies: [], customExclusions: "", filterSaved: true };
+function displayAccountRecipe(id, r) {
+  if (!r || typeof r.title !== "string") return null;
+  const rec = structuredClone(r);
+  rec.id = id;
+  for (const k of ["ingredients", "steps", "prepAhead"]) if (!Array.isArray(rec[k])) rec[k] = [];
+  rec.ingredients = rec.ingredients.filter(x => x && typeof x.name === "string");
+  rec.description = typeof rec.description === "string" ? rec.description : "";
+  rec.image = typeof rec.image === "string" ? rec.image : "";
+  return rec;
+}
+function keepPending(op) {
+  if (!state.cloudLoaded || !canSync()) {
+    showToast(langText("הענן טרם נטען. לא נשמר שינוי בספר החשבון.", "Cloud data has not loaded. No account change was saved."));
+    return false;
+  }
+  loadPending();
+  if ([...personalPending.values()].some(p => p.id === op.id && (op.id !== "profile" || p.fields.some(f => op.fields.some(g => g.key === f.key))))) {
+    showToast(langText("כבר יש שינוי ממתין לפריט הזה. בדקו את מצב הסנכרון בחשבון.", "There is already a pending change for this item. Check sync status in Account."));
+    return false;
+  }
+  op.token = crypto.randomUUID();
+  try { localStorage.setItem(personalPrefix() + op.token, JSON.stringify(op)); }
+  catch { showToast(langText("אין מקום לשמור את השינוי במכשיר. השינוי לא נשלח.", "There is no room to save this change on the device. It was not sent.")); return false; }
+  personalPending.set(op.token, op);
+  renderAccountUI();
   return true;
 }
-
+async function saveRecipeToLibrary(recipe, { addOnly = false } = {}) {
+  if (!validRecipeId(recipe?.id)) return false;
+  const clean = JSON.parse(JSON.stringify({ ...recipe, updatedAt: new Date().toISOString() }));
+  if (isAccountWorkspace()) {
+    const id = `recipe:${clean.id}`;
+    const modalOpen = !document.getElementById("recipeModalOverlay")?.classList.contains("hidden");
+    const editorOpen = !document.getElementById("recipeEditorForm")?.classList.contains("hidden");
+    const currentBase = remoteRecipes.get(clean.id) ?? null;
+    const base = editorOpen && editorWriteBase?.id === clean.id ? editorWriteBase.base
+      : modalOpen && modalWriteBase?.id === clean.id ? modalWriteBase.base : currentBase;
+    if ((addOnly && currentBase) || !keepPending({ id, before: addOnly ? null : base, after: clean })) return false;
+    updatePersonalView();
+    void flushPersonalChanges();
+    return true;
+  }
+  const next = { ...state.savedRecipes, [clean.id]: clean };
+  if (!saveLocal(KEYS.SAVED, next)) return false;
+  state.savedRecipes = next;
+  renderFavoritesGrid();
+  return true;
+}
+function removeRecipeFromLibrary(id) {
+  if (!validRecipeId(id)) return false;
+  if (isAccountWorkspace()) {
+    const before = remoteRecipes.get(id);
+    if (!before || !keepPending({ id: `recipe:${id}`, before, after: null })) return false;
+    updatePersonalView();
+    void flushPersonalChanges();
+    return true;
+  }
+  const next = { ...state.savedRecipes };
+  delete next[id];
+  if (!saveLocal(KEYS.SAVED, next)) return false;
+  state.savedRecipes = next;
+  renderFavoritesGrid();
+  return true;
+}
 function saveShoppingAndSync() {
   saveLocal(KEYS.SHOPPING, state.shoppingList);
   renderShoppingList();
-  saveUserProfileToCloud();
+  saveUserProfileToCloud(["shoppingList"]);
 }
-
-function cloudPreferences(settings) {
-  const { lang, aiTranslate, adFreeVideo, kosherMode, noFishDairy, allergies, customExclusions, filterSaved, updatedAt } = settings;
-  return { lang, aiTranslate, adFreeVideo, kosherMode, noFishDairy, allergies, customExclusions, filterSaved, updatedAt };
-}
-
-async function saveUserProfileToCloud(strict = false) {
-  if (!canSync()) return false;
-  const updatedAt = new Date().toISOString();
-  saveLocal(KEYS.PROFILE_TIME, updatedAt);
-  if (!state.cloudLoaded || !navigator.onLine) return false;
-  try {
-    await setDoc(doc(state.db, "users", workspace), {
-      settings: cloudPreferences(state.settings),
-      shoppingList: state.shoppingList,
-      seenIds: Array.from(state.seenIds).slice(-1200),
-      updatedAt
-    }, { merge: true });
-    return true;
-  } catch (err) {
-    if (strict) throw err;
+function saveUserProfileToCloud(keys) {
+  if (!isAccountWorkspace()) return true;
+  if (!shownProfile || !state.cloudLoaded) {
+    showToast(langText("הענן טרם נטען. ערכו שוב לאחר טעינת ספר החשבון.", "Cloud data has not loaded. Edit again after the account cookbook loads."));
     return false;
+  }
+  const next = { settings: state.settings, shoppingList: state.shoppingList, seenIds: [...state.seenIds].slice(-1200) };
+  const fields = keys.filter(k => profileFields.includes(k)).flatMap(key => {
+    const after = wrappedProfile(next, key).v;
+    return equalData(wrappedProfile(shownProfile, key).v, after) ? [] : [{key, before: wrappedProfile(remoteProfile, key), after}];
+  });
+  if (fields.length) {
+    const staged = keepPending({ id: "profile", fields });
+    updatePersonalView();
+    if (staged) void flushPersonalChanges();
+    return staged;
+  }
+  return true;
+}
+async function flushPersonalChanges({ retry = false } = {}) {
+  if (!cloudCanWrite() || cloudSaveBusy || (cloudIssue && !retry)) return;
+  loadPending();
+  if (!personalPending.size) { renderAccountUI(); return; }
+  const project = cloudProject, uid = workspace, epoch = personalEpoch, db = state.db;
+  const current = () => snapshotCurrent(project, uid, epoch) && canSync();
+  const prefix = personalPrefix();
+  cloudSaveBusy = true;
+  cloudSaveStartedAt = Date.now();
+  const statusTimer = setTimeout(() => { if (current() && cloudSaveBusy) renderAccountUI(); }, 8000);
+  cloudIssue = "";
+  renderAccountUI();
+  const attempted = new Set();
+  try {
+    let failure = "";
+    for (const op of personalPending.values()) {
+      if (!current() || !cloudCanWrite()) break;
+      const ref = personalDoc(db, uid, op.id);
+      attempted.add(op.token);
+      try {
+        let observed;
+        await runTransaction(db, async tx => {
+          if (!current() || !cloudCanWrite() || !readRaw(prefix + op.token, null)) throw Error("unavailable");
+          const snap = await tx.get(ref);
+          if (!current() || !cloudCanWrite() || !readRaw(prefix + op.token, null)) throw Error("unavailable");
+          const now = snap.exists() ? snap.data() : null;
+          if (op.id === "profile") {
+            const patch = { updatedAt: new Date().toISOString() };
+            let changed = false;
+            for (const {key, before, after} of op.fields) {
+              if (!profileFields.includes(key)) throw Error("conflict");
+              const actual = wrappedProfile(now, key);
+              if (equalData(actual, { v: after })) continue;
+              if (!equalData(actual, before)) throw Error("conflict");
+              if (key.startsWith("settings.")) (patch.settings ??= {})[key.slice(9)] = after;
+              else patch[key] = after;
+              changed = true;
+            }
+            if (changed && (!now?.settings || typeof now.settings !== "object" || Array.isArray(now.settings))) patch.settings ??= {};
+            observed = changed ? { ...now, ...patch, settings: { ...now?.settings, ...patch.settings } } : now;
+            if (changed) tx.set(ref, patch, { merge: true });
+          } else {
+            const already = op.after === null ? now === null : Boolean(now && Object.keys(op.after).every(k => equalData(now[k], op.after[k])));
+            if (!already && !equalData(now, op.before)) throw Error("conflict");
+            observed = already ? now : op.after === null ? null : { ...now, ...op.after };
+            if (!already && op.after === null) tx.delete(ref);
+            else if (!already) tx.set(ref, observed);
+          }
+        }, { maxAttempts: 3 });
+        localStorage.removeItem(prefix + op.token);
+        if (!current()) return;
+        lastCloudSave = new Date().toISOString();
+        if (op.id === "profile") {
+          // Optimistically advance only this write's fields, never another tab's newer unrelated fields.
+          if (observed && op.fields.every(f => equalData(wrappedProfile(remoteProfile, f.key), f.before) || equalData(wrappedProfile(remoteProfile, f.key), { v: f.after }))) {
+            const next = { ...(remoteProfile || observed), settings: { ...observed.settings, ...remoteProfile?.settings } };
+            for (const {key, after} of op.fields) {
+              if (key.startsWith("settings.")) next.settings[key.slice(9)] = after;
+              else next[key] = after;
+            }
+            remoteProfile = next;
+          }
+        } else {
+          const id = op.id.slice(7), existing = remoteRecipes.get(id) ?? null;
+          if (equalData(existing, op.before) || equalData(existing, observed)) {
+            if (observed) remoteRecipes.set(id, observed);
+            else remoteRecipes.delete(id);
+          }
+          if (modalWriteBase?.id === id && equalData(modalWriteBase.base, op.before)) modalWriteBase.base = observed;
+          if (editorWriteBase?.id === id && equalData(editorWriteBase.base, op.before)) editorWriteBase.base = observed;
+        }
+      } catch (err) {
+        if (!current()) return;
+        failure = err.message === "conflict" ? "conflict" : (failure || (err.code === "permission-denied" ? "write-denied" : "retry"));
+        if (failure !== "conflict") break;
+      }
+    }
+    if (current()) cloudIssue = failure;
+  } finally {
+    clearTimeout(statusTimer);
+    if (current()) {
+      cloudSaveBusy = false;
+      loadPending();
+      updatePersonalView();
+      if (!cloudIssue && [...personalPending.keys()].some(id => !attempted.has(id)) && cloudCanWrite()) queueMicrotask(() => { void flushPersonalChanges(); });
+    }
   }
 }
 
@@ -3842,136 +4080,158 @@ function initFirebase() {
     getRedirectResult(state.auth).catch(() => {});
     return new Promise(resolve => {
       let seq = 0;
-      onAuthStateChanged(state.auth, async u => {
+      const inspect = u => {
         const request = ++seq;
-        authEligible = false;
-        state.isApproved = false;
-        state.isAdmin = false;
-        state.cloudLoaded = false;
-        for (const key of ["unsubUser", "unsubRecipes", "unsubAccess"]) { state[key]?.(); state[key] = null; }
-        if (isAccountWorkspace() && u?.uid !== workspace) {
-          leaveCloudWorkspace(); resolve(false); return;
-        }
+        clearTimeout(accessTimer);
+        state.unsubAccess?.(); state.unsubAccess = null;
+        if (isAccountWorkspace() && u?.uid !== workspace) { leaveCloudWorkspace(); resolve(false); return; }
         state.user = u;
+        authEligible = false;
+        state.isAdmin = false;
+        state.isApproved = false;
+        roleReadState = "checking";
+        stopPersonalReads();
+        cloudAccessError = "";
+        cloudAccessState = u ? "checking" : "signed-out";
+        if (booted) { renderAccountUI(); updateCmsAdminVisibility(); }
         if (!u?.emailVerified || !u.email || !UID_PATTERN.test(u.uid)) {
-          if (booted) { renderAccountUI(); updateCmsAdminVisibility(); }
+          if (u) cloudAccessState = "unverified";
+          if (booted) renderAccountUI();
           resolve(false); return;
         }
-        const refs = [doc(state.db, ADMIN_ROLES, u.uid), doc(state.db, CLOUD_ACCESS, u.uid),
-          doc(state.db, "allowedUsers", u.email.toLowerCase())];
-        const values = new Map();
-        function update() {
-          if (request !== seq || values.size !== refs.length) return;
-          const role = values.get(0), access = values.get(1), legacy = values.get(2);
-          const admin = Boolean(role?.enabled === true && Object.keys(role).length === 1);
-          const eligible = access ? access.status === "approved" : admin || (legacy?.status === "approved" && (!Object.hasOwn(legacy, "uid") || legacy.uid === u.uid));
-          const started = state.isApproved;
-          authEligible = Boolean(eligible);
-          state.isAdmin = admin;
+        const refs = [doc(state.db, CLOUD_ACCESS, u.uid), doc(state.db, ADMIN_ROLES, u.uid), doc(state.db, "allowedUsers", u.email.toLowerCase())];
+        const checked = new Map();
+        const update = () => {
+          if (request !== seq) return;
+          const [access, role, legacy] = [0, 1, 2].map(i => checked.get(i));
+          const admin = Boolean(role?.data?.enabled === true && Object.keys(role.data).length === 1);
+          roleReadState = admin ? "admin" : role?.err ? "denied" : role ? "missing" : "checking";
+          const inherited = legacy?.data?.status === "approved" && (!Object.hasOwn(legacy.data, "uid") || legacy.data.uid === u.uid);
+          let status = "checking", reason = "";
+          if (access?.err) { status = "check-failed"; reason = access.err; }
+          else if (access?.data) status = access.data.status === "approved" ? "approved" : access.data.status === "suspended" ? "suspended" : "no-approval";
+          else if (access && (admin || inherited)) status = "approved";
+          else if (access && role && legacy) {
+            reason = role.err || legacy.err || "";
+            status = reason ? "check-failed" : "no-approval";
+          }
+          if (status !== "checking") clearTimeout(accessTimer);
+          cloudAccessState = status;
+          cloudAccessError = reason;
+          authEligible = status === "approved";
+          state.isAdmin = admin && authEligible;
+          const wasActive = state.isApproved;
           state.isApproved = isAccountWorkspace() && authEligible;
-          if (isAccountWorkspace() && !authEligible) { leaveCloudWorkspace(); resolve(false); return; }
-          if (state.isApproved && !started) startCloudListeners(u.uid);
+          if (wasActive && !state.isApproved) stopPersonalReads();
+          if (isAccountWorkspace() && ["suspended", "no-approval"].includes(status)) { leaveCloudWorkspace(); resolve(false); return; }
+          if (state.isApproved && !wasActive) startCloudListeners(u.uid);
           if (booted) { renderAccountUI(); updateCmsAdminVisibility(); }
-          resolve(authEligible);
-        }
+          if (status !== "checking") resolve(authEligible);
+        };
+        accessTimer = setTimeout(() => {
+          if (request === seq && cloudAccessState === "checking") {
+            cloudAccessState = "check-failed"; cloudAccessError = "timeout";
+            if (booted) renderAccountUI();
+            resolve(false);
+          }
+        }, 6500);
         const unsubs = refs.map((ref, i) => onSnapshot(ref, { includeMetadataChanges: true }, snap => {
-          if (snap.metadata.fromCache || snap.metadata.hasPendingWrites) return;
-          values.set(i, snap.exists() ? snap.data() : null); update();
-        }, () => { values.set(i, i === 1 ? { status: "unknown" } : null); update(); }));
+          if (request !== seq || snap.metadata.fromCache || snap.metadata.hasPendingWrites) return;
+          checked.set(i, { data: snap.exists() ? snap.data() : null }); update();
+        }, err => { checked.set(i, { err: err?.code || "unavailable" }); update(); }));
         state.unsubAccess = () => unsubs.forEach(unsub => unsub());
-      }, () => resolve(false));
+      };
+      refreshAccess = () => inspect(state.auth.currentUser);
+      onAuthStateChanged(state.auth, inspect, () => {
+        cloudAccessState = "check-failed"; cloudAccessError = "auth";
+        if (booted) renderAccountUI();
+        resolve(false);
+      });
     });
-  })().catch(() => { firebaseReady = null; return false; });
+  })().catch(() => {
+    cloudAccessState = "check-failed"; cloudAccessError = "unavailable";
+    firebaseReady = null;
+    if (booted) renderAccountUI();
+    return false;
+  });
   return firebaseReady;
 }
 
 function leaveCloudWorkspace() {
-  setCloudTab(""); enterAccountViewOnReload();
+  setCloudTab(JSON.stringify(null));
+  enterAccountViewOnReload();
   document.body.hidden = true;
   location.reload();
 }
 
 function loadAccountWorkspace(uid) {
   workspace = uid;
-  state.settings = loadSettings();
-  state.savedRecipes = loadLocal(KEYS.SAVED, {});
-  state.shoppingList = loadLocal(KEYS.SHOPPING, []);
-  state.seenIds = new Set(loadLocal(KEYS.SWIPE_MEM, []));
+  const old = readRaw(`tastelab:v2:${cloudProject}:${workspace}:${KEYS.SETTINGS}`, {});
+  const device = loadLocal(KEYS.SETTINGS, old);
+  state.settings = { ...structuredClone(accountDefaults), ...Object.fromEntries(deviceSettingsFields.map(k => [k, typeof device[k] === "string" ? device[k] : ""])), updatedAt: "" };
+  state.savedRecipes = {};
+  state.shoppingList = [];
+  state.seenIds = new Set();
   transCache = loadLocal(KEYS.TRANS, {});
+  loadPending();
   state.isApproved = true;
   startCloudListeners(uid);
 }
 
 function startCloudListeners(uid) {
-  state.unsubUser = onSnapshot(doc(state.db, "users", uid), { includeMetadataChanges: true }, (snap) => {
-    if (!canSync() || state.user.uid !== uid || snap.metadata.fromCache || snap.metadata.hasPendingWrites) return;
-    state.cloudLoaded = true;
+  stopPersonalReads();
+  cloudDataError = "";
+  if (booted) renderAccountUI();
+  const epoch = personalEpoch, project = cloudProject;
+  const current = () => snapshotCurrent(project, uid, epoch) && canSync();
+  const ready = (changed, reconnected) => {
+    if (!current()) return;
+    const first = !state.cloudLoaded;
+    state.cloudLoaded = profileReady && recipesReady;
+    if (state.cloudLoaded) { clearTimeout(personalTimer); cloudDataError = ""; }
+    if (changed || first) updatePersonalView();
+    else if (booted && reconnected) renderAccountUI();
+    if (state.cloudLoaded && (first || reconnected)) void flushPersonalChanges({ retry: cloudIssue === "retry" });
+  };
+  const failed = (side, err) => {
+    if (!current()) return;
+    if (side === "profile") profileReady = profileOnline = false;
+    else recipesReady = recipesOnline = false;
+    clearTimeout(personalTimer);
+    state.cloudLoaded = false;
+    cloudDataError = err?.code || "unavailable";
     if (booted) renderAccountUI();
-    if (snap.exists()) {
-      const d = snap.data();
-      // Ignore an older network response until the user can retry syncing local edits.
-      const localStamp = loadLocal(KEYS.PROFILE_TIME, "");
-      if (localStamp && String(d.updatedAt || "") < localStamp) return;
-      if (d.settings) {
-        const prevLang = state.settings.lang;
-        const prevDietSig = JSON.stringify([state.settings.kosherMode, state.settings.noFishDairy, state.settings.allergies, state.settings.customExclusions, state.settings.filterSaved]);
-        state.settings = {
-          lang: d.settings.lang === "en" ? "en" : (d.settings.lang === "he" ? "he" : state.settings.lang),
-          aiTranslate: d.settings.aiTranslate !== undefined ? d.settings.aiTranslate : state.settings.aiTranslate,
-          adFreeVideo: d.settings.adFreeVideo !== undefined ? Boolean(d.settings.adFreeVideo) : state.settings.adFreeVideo,
-          kosherMode: d.settings.kosherMode !== undefined ? d.settings.kosherMode : state.settings.kosherMode,
-          noFishDairy: d.settings.noFishDairy !== undefined ? Boolean(d.settings.noFishDairy) : state.settings.noFishDairy,
-          allergies: Array.isArray(d.settings.allergies) ? d.settings.allergies : state.settings.allergies,
-          customExclusions: d.settings.customExclusions !== undefined ? d.settings.customExclusions : state.settings.customExclusions,
-          filterSaved: d.settings.filterSaved !== undefined ? d.settings.filterSaved : state.settings.filterSaved,
-          ...Object.fromEntries(["geminiKey", "groqKey", "openrouterKey", "spoonacularKey", "youtubeKey", "firebaseConfig"].map(k => [k, state.settings[k]])),
-          updatedAt: d.settings.updatedAt || new Date().toISOString()
-        };
-        saveLocal(KEYS.SETTINGS, state.settings);
-        populateSettingsUI();
-        const nextDietSig = JSON.stringify([state.settings.kosherMode, state.settings.noFishDairy, state.settings.allergies, state.settings.customExclusions, state.settings.filterSaved]);
-        if (prevLang !== state.settings.lang || prevDietSig !== nextDietSig) {
-          refreshCustomExclusionsEn().then(() => {
-            if (prevLang !== state.settings.lang) applyLanguage();
-            else renderActiveDietaryBanner();
-            state.deck = [];
-            refillSwipeDeck();
-            fetchGlobalRecipes({ category: state.activeDiscoverCat, area: document.getElementById("globalAreaSelect")?.value || "" });
-            renderFavoritesGrid();
-          });
-        }
-      }
-      if (Array.isArray(d.shoppingList)) {
-        state.shoppingList = d.shoppingList;
-        saveLocal(KEYS.SHOPPING, state.shoppingList);
-        renderShoppingList();
-      }
-      if (d.updatedAt) saveLocal(KEYS.PROFILE_TIME, d.updatedAt);
-      if (Array.isArray(d.seenIds)) {
-        state.seenIds = new Set(d.seenIds);
-        saveLocal(KEYS.SWIPE_MEM, Array.from(state.seenIds).slice(-1200));
-      }
-    }
-  }, () => { state.cloudLoaded = false; if (booted) renderAccountUI(); });
-
-  let knownRemote = new Set(loadLocal(KEYS.LAST_CLOUD_IDS, []));
-  state.unsubRecipes = onSnapshot(collection(state.db, "users", uid, "recipes"), { includeMetadataChanges: true }, (snap) => {
-    if (!canSync() || state.user.uid !== uid || snap.metadata.fromCache || snap.metadata.hasPendingWrites) return;
-    snap.docs.forEach(d => {
-      const remote = d.data();
-      const local = state.savedRecipes[d.id];
-      if (!local || String(remote.updatedAt || "") >= String(local.updatedAt || "")) {
-        state.savedRecipes[d.id] = remote;
-      }
-    });
-    const remoteIds = new Set(snap.docs.map(d => d.id));
-    for (const id of knownRemote) if (!remoteIds.has(id)) delete state.savedRecipes[id];
-    knownRemote = remoteIds;
-    saveLocal(KEYS.LAST_CLOUD_IDS, [...knownRemote]);
-    saveLocal(KEYS.SAVED, state.savedRecipes);
-    renderFavoritesGrid();
-  });
+  };
+  personalTimer = setTimeout(() => {
+    if (current() && !state.cloudLoaded) { cloudDataError = "timeout"; if (booted) renderAccountUI(); }
+  }, 6500);
+  state.unsubUser = onSnapshot(doc(state.db, "users", uid), { includeMetadataChanges: true }, snap => {
+    if (!current()) return;
+    if (snap.metadata.fromCache) { profileOnline = false; if (booted) renderAccountUI(); return; }
+    if (snap.metadata.hasPendingWrites) return;
+    const data = snap.exists() ? snap.data() : null;
+    const changed = !profileReady || !equalData(data, remoteProfile), reconnected = !profileOnline;
+    remoteProfile = data;
+    profileReady = profileOnline = true;
+    ready(changed, reconnected);
+  }, err => failed("profile", err));
+  state.unsubRecipes = onSnapshot(collection(state.db, "users", uid, "recipes"), { includeMetadataChanges: true }, snap => {
+    if (!current()) return;
+    if (snap.metadata.fromCache) { recipesOnline = false; if (booted) renderAccountUI(); return; }
+    if (snap.metadata.hasPendingWrites) return;
+    const data = new Map(snap.docs.filter(d => validRecipeId(d.id)).map(d => [d.id, d.data()]));
+    const changed = !recipesReady || data.size !== remoteRecipes.size || [...data].some(([id, item]) => !equalData(item, remoteRecipes.get(id))), reconnected = !recipesOnline;
+    remoteRecipes = data;
+    recipesReady = recipesOnline = true;
+    ready(changed, reconnected);
+  }, err => failed("recipes", err));
 }
+stopPersonalReads = () => {
+  personalEpoch++;
+  clearTimeout(personalTimer);
+  for (const key of ["unsubUser", "unsubRecipes"]) { state[key]?.(); state[key] = null; }
+  state.cloudLoaded = profileReady = recipesReady = profileOnline = recipesOnline = cloudSaveBusy = false;
+};
 
 function bindCloudAccessAdmin() {
   const form = document.getElementById("adminCloudAccessForm");
@@ -4010,17 +4270,72 @@ function bindCloudAccessAdmin() {
   });
 }
 
+function personalSyncStatus() {
+  if (!navigator.onLine) return langText("אין חיבור לאינטרנט. השינויים הממתינים נשארים במכשיר.", "Offline. Pending changes stay on this device.");
+  if (cloudAccessState === "suspended") return langText("גישת החשבון לענן הושעתה. הספר המקומי עדיין זמין.", "This account's cloud access is suspended. The local cookbook is still available.");
+  if (cloudAccessState === "no-approval") return langText("השרת לא מצא אישור לחשבון הזה. בדקו את הפרויקט ואת ה־UID המוצגים כאן.", "The server found no approval for this account. Check the project and UID shown here.");
+  if (cloudAccessState === "unverified") return langText("לא ניתן לאמת את זהות Google של החשבון.", "This Google account could not be verified.");
+  if (cloudAccessState === "check-failed") return cloudAccessError === "permission-denied"
+    ? langText("Firebase חסם את בדיקת ההרשאה. זו לא תשובה שהחשבון ממתין לאישור.", "Firebase blocked the access check. That does not mean your account is awaiting approval.")
+    : langText("לא התקבלה תשובה לבדיקת ההרשאה. אפשר לבדוק שוב; הספר המקומי נשאר נפרד.", "Access could not be confirmed. Check again; the local cookbook stays separate.");
+  if (cloudAccessState === "checking") return langText("בודק את הגישה מול השרת…", "Checking access with the server…");
+  if (!isAccountWorkspace()) return authEligible
+    ? langText("הגישה אושרה. פתחו את ספר החשבון כדי לראות את המתכונים וההגדרות מהענן. פתיחה לא מעלה מידע מקומי.", "Access confirmed. Open the account cookbook to load your cloud recipes and preferences. Opening does not upload local data.") : "";
+  if (cloudDataError) return cloudDataError === "permission-denied"
+    ? langText("Firebase חסם קריאה של הספר או ההגדרות. לא נשלחו נתונים מקומיים.", "Firebase blocked reading the cookbook or preferences. No local data was sent.")
+    : langText("טעינת נתוני הענן לא הושלמה. בדקו שוב בלי לאפס נתונים.", "Cloud data did not finish loading. Check again without clearing data.");
+  if (!state.cloudLoaded) return langText("קורא מתכונים והגדרות מהענן. ההעלאה עדיין חסומה.", "Reading recipes and preferences from the cloud. Uploads are still blocked.");
+  if (!profileOnline || !recipesOnline) return langText("החיבור לשרת נעצר. השינויים הממתינים נשארים במכשיר.", "The cloud connection paused. Pending changes stay on this device.");
+  if (cloudIssue === "conflict") return langText("קיים שינוי אחר בענן. הטיוטה נשמרה במכשיר ולא דרסה אותו. אפשר להוריד אותה או להסיר את הטיוטות הממתינות.", "The cloud has a different change. This draft stayed on the device and did not overwrite it. Download it or remove the pending drafts.");
+  if (cloudIssue === "write-denied") return langText("Firebase חסם שמירה. הטיוטה נשארה במכשיר.", "Firebase blocked saving. The draft stays on the device.");
+  if (cloudIssue) return langText("השמירה לא אושרה. הטיוטה נשארה במכשיר; אפשר לנסות שוב.", "The save was not confirmed. The draft stays on the device; you can retry.");
+  if (cloudSaveBusy && Date.now() - cloudSaveStartedAt >= 7900) return langText("השרת עוד לא אישר את השמירה. הטיוטה נשארת במכשיר, ואפשר להמשיך לעבוד.", "The server has not confirmed the save yet. The draft stays on this device and you can keep working.");
+  if (personalPending.size) return langText(`${personalPending.size} שינויים ממתינים לאישור השרת. אפשר להמשיך לעבוד.`, `${personalPending.size} changes await server confirmation. You can keep working.`);
+  const count = [...remoteRecipes.values()].filter(r => typeof r?.title === "string").length;
+  const when = lastCloudSave && new Date(lastCloudSave).toLocaleTimeString(state.settings.lang === "en" ? "en" : "he", { hour: "2-digit", minute: "2-digit" });
+  return langText(`${count === 1 ? "נטען מתכון אחד מהענן." : `נטענו ${count} מתכונים מהענן.`} ${remoteProfile ? "ההגדרות נטענו." : "לא נמצא מסמך הגדרות בחשבון הזה."}${when ? ` שמירה אושרה ב־${when}.` : ""}`,
+    `${count} ${count === 1 ? "recipe" : "recipes"} loaded from the cloud. ${remoteProfile ? "Preferences loaded." : "No preferences document was found for this account."}${when ? ` Save confirmed at ${when}.` : ""}`);
+}
+function downloadPersonalCopy(name, payload) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([JSON.stringify({ app: "MEIR TASTE LAB", schema: 4, ...payload }, null, 2)], { type: "application/json;charset=utf-8" }));
+  a.download = `${name}-${new Date().toISOString().slice(0, 10)}.json`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+}
+
 function renderAccountUI() {
   const isHe = state.settings.lang !== "en";
   const badge = document.getElementById("syncBadge");
   const av = document.getElementById("headerAvatarImg");
   const fb = document.getElementById("headerAvatarFallback");
   const open = document.getElementById("btnOpenAccountWorkspace");
+  const status = document.getElementById("personalCloudStatus");
+  status.textContent = personalSyncStatus();
+  status.hidden = !status.textContent;
+  const check = document.getElementById("btnRecheckPersonalCloud");
+  check.hidden = !state.user || (isAccountWorkspace() && cloudCanWrite()) || (!isAccountWorkspace() && authEligible);
+  check.textContent = langText("בדקו שוב את הענן", "Check cloud again");
+  const drafts = document.getElementById("btnDownloadPersonalDrafts");
+  drafts.hidden = !isAccountWorkspace() || !personalPending.size;
+  drafts.textContent = langText("הורדת שינויים ממתינים", "Download pending changes");
+  const discard = document.getElementById("btnDiscardPersonalDrafts");
+  discard.hidden = !isAccountWorkspace() || !personalPending.size || cloudSaveBusy;
+  discard.textContent = langText("הסרת טיוטות ממתינות מהמכשיר", "Remove pending drafts from device");
+  const previous = document.getElementById("btnDownloadPreviousAccount");
+  previous.hidden = !isAccountWorkspace() || ![KEYS.SAVED, KEYS.SHOPPING, KEYS.SETTINGS].some(k => readRaw(`tastelab:v2:${cloudProject}:${workspace}:${k}`, null) !== null);
+  previous.textContent = langText("הורדת עותק חשבון קודם מהמכשיר", "Download previous account copy from device");
+  document.getElementById("btnForceSync").textContent = langText("בדיקה וסנכרון שינויים ממתינים", "Check and sync pending changes");
   document.getElementById("workspacePrivacyNote").textContent = langText("הספר המקומי וספר החשבון נשמרים בנפרד. מפתחות API אינם עוברים לענן או לגיבוי.", "Local and account cookbooks stay separate. API keys are excluded from cloud sync and backups.");
   open.textContent = langText("פתחו את ספר החשבון", "Open account cookbook");
   document.getElementById("btnUseLocalWorkspace").textContent = langText("חזרו לספר המקומי", "Return to local cookbook");
-  document.getElementById("btnRestoreLegacy").textContent = langText("שחזור מידע מגרסה קודמת במכשיר הזה", "Recover data from the previous version on this device");
+  document.getElementById("btnRestoreLegacy").textContent = langText("הורדת גיבוי מקומי מגרסה קודמת", "Download previous local backup");
   document.getElementById("btnFavSyncCloud").classList.toggle("hidden", !isAccountWorkspace());
+  const holdEdits = isAccountWorkspace() && !state.cloudLoaded;
+  for (const id of ["settingLang", "settingAiTranslate", "settingAdFreeVideo", "settingKosherMode", "settingNoFishDairy", "settingCustomExclusions", "settingFilterSaved", "btnResetDietary", "btnSaveSettings", "manualShopInput", "btnClearAllShopping", "btnClearBought"]) {
+    document.getElementById(id).disabled = holdEdits;
+  }
+  document.querySelectorAll("#settingAllergiesGrid button, #addShoppingForm button").forEach(el => { el.disabled = holdEdits; });
   open.classList.toggle("hidden", !state.user || !authEligible || isAccountWorkspace());
   document.getElementById("btnUseLocalWorkspace").classList.toggle("hidden", !isAccountWorkspace());
   document.getElementById("btnRestoreLegacy").classList.toggle("hidden", ![KEYS.SAVED, KEYS.SHOPPING, KEYS.SETTINGS].some(k => readRaw(k, null) !== null));
@@ -4031,9 +4346,11 @@ function renderAccountUI() {
   document.getElementById("activeCloudProject").textContent = cloudProject || getFbCfg()?.projectId || "";
 
   if (state.user) {
-    badge.className = `sync-badge ${state.isApproved ? 'synced' : 'pending'}`;
+    const ready = cloudCanWrite() && !cloudIssue && !personalPending.size;
+    badge.classList.toggle("synced", ready);
+    badge.classList.toggle("pending", !ready);
     badge.textContent = isAccountWorkspace()
-      ? (state.cloudLoaded && navigator.onLine ? langText("☁️ מצב חשבון", "☁️ Account workspace") : langText("🟠 ענן לא זמין", "🟠 Cloud unavailable"))
+      ? (ready ? langText("☁️ ספר החשבון", "☁️ Account cookbook") : langText("🟡 ספר החשבון · לא מסונכרן", "🟡 Account cookbook · not synced"))
       : t("syncLocal");
     if (state.user.photoURL) { av.src = state.user.photoURL; av.classList.remove("hidden"); fb.classList.add("hidden"); }
     else { av.removeAttribute("src"); av.classList.add("hidden"); fb.classList.remove("hidden"); }
@@ -4044,11 +4361,11 @@ function renderAccountUI() {
     document.getElementById("btnGoogleSignOut").classList.remove("hidden");
     document.getElementById("accountUserBox").append(document.createTextNode(isAccountWorkspace()
       ? langText(" • ספר החשבון", " • Account cookbook")
-      : authEligible ? langText(" • הספר המקומי נשאר נפרד", " • Your local cookbook stays separate")
-      : langText(" • הענן ממתין לאישור או אינו זמין", " • Cloud access is pending or unavailable")));
+      : langText(" • ספר מקומי", " • Local cookbook")));
     document.getElementById("btnForceSync").classList.toggle("hidden", !canSync());
+    document.getElementById("btnForceSync").disabled = cloudSaveBusy;
   } else {
-    badge.className = "sync-badge";
+    badge.classList.remove("synced", "pending");
     badge.textContent = t("syncLocal");
     av.classList.add("hidden"); fb.classList.remove("hidden");
     document.getElementById("accountUserBox").textContent = isHe
@@ -4287,6 +4604,7 @@ function switchView(name, { preserveScroll = false, skipSave = false, fromBack =
   if (preserveScroll) tryApplyPendingScroll();
   else window.scrollTo({ top: 0, behavior: "instant" });
   if (name === "swipe") { renderSwipeDeck(); refillSwipeDeck(); }
+  if (name === "discover" && !state.discoverAbortCtrl) fetchGlobalRecipes({ query: document.getElementById("globalSearchInput")?.value || "", category: state.activeDiscoverCat, area: document.getElementById("globalAreaSelect")?.value || "" });
   if (name === "favorites") renderFavoritesGrid();
   if (name === "shopping") renderShoppingList();
   if (name === "account") { populateSettingsUI(); renderAccountUI(); }
@@ -4502,7 +4820,7 @@ function bindEvents() {
     state.settings.adFreeVideo = e.target.checked;
     state.settings.updatedAt = new Date().toISOString();
     saveLocal(KEYS.SETTINGS, state.settings);
-    saveUserProfileToCloud();
+    saveUserProfileToCloud(["settings.adFreeVideo"]);
     showToast(e.target.checked ? "🛡️ נגן נקי ללא פרסומות הופעל" : "🎬 עבר לנגן No-Cookie רגיל");
   });
 
@@ -4685,7 +5003,7 @@ function bindEvents() {
     state.settings.updatedAt = new Date().toISOString();
     saveLocal(KEYS.SETTINGS, state.settings);
     applyLanguage();
-    await saveUserProfileToCloud();
+    saveUserProfileToCloud(["settings.lang"]);
     state.deck = [];
     state.randomQueue = [];
     refillSwipeDeck();
@@ -4706,7 +5024,7 @@ function bindEvents() {
     state.settings.aiTranslate = e.target.checked;
     state.settings.updatedAt = new Date().toISOString();
     saveLocal(KEYS.SETTINGS, state.settings);
-    await saveUserProfileToCloud();
+    saveUserProfileToCloud(["settings.aiTranslate"]);
   });
 
   // ✡️ אירועי סינון כשרות, אלרגיות והחרגות (מתעדכן מיידית בכל האתר + סנכרון לענן)
@@ -4719,9 +5037,9 @@ function bindEvents() {
     state.settings.updatedAt = new Date().toISOString();
     state.bypassSavedDietary = false;
     saveLocal(KEYS.SETTINGS, state.settings);
+    saveUserProfileToCloud(["settings.kosherMode", "settings.noFishDairy", "settings.allergies", "settings.customExclusions", "settings.filterSaved"]);
     await refreshCustomExclusionsEn();
     renderActiveDietaryBanner();
-    saveUserProfileToCloud();
     state.deck = [];
     state.randomQueue = [];
     saveSessionState({ topSwipeRecipe: null });
@@ -4793,45 +5111,34 @@ function bindEvents() {
     saveLocal(KEYS.SETTINGS, state.settings);
     updateApiKeyStatusDots();
     applyLanguage();
-    await saveUserProfileToCloud();
+    if (!saveUserProfileToCloud(preferenceNames.map(k => `settings.${k}`))) return;
     showToast(state.settings.lang === "en" ? "✅ Settings saved. API keys stay on this device." : "✅ ההגדרות נשמרו. מפתחות API נשארים במכשיר.");
   };
 
-  document.getElementById("btnTestAiKeys").onclick = async () => {
-    const out = document.getElementById("apiTestOut");
-    const isHe = state.settings.lang !== "en";
-    const gem = document.getElementById("inpGeminiKey").value.trim();
-    const groq = document.getElementById("inpGroqKey").value.trim();
-    const sp = document.getElementById("inpSpoonacularKey").value.trim();
-    const yt = (document.getElementById("inpYoutubeKey")?.value || "").trim();
-    const orKey = document.getElementById("inpOpenRouterKey").value.trim();
-
-    out.textContent = isHe ? "⏳ בודק את כל המפתחות שהוזנו במקביל..." : "⏳ Testing all configured keys...";
-    const checks = await Promise.all([
-      gem
-        ? fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(gem)}`, {
-            method: "POST", headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ contents: [{ parts: [{ text: "OK" }] }] })
-          }).then(r => r.ok ? "✅ Gemini תקין" : `❌ Gemini (${r.status})`).catch(() => "❌ Gemini שגיאה")
-        : Promise.resolve("⚪ Gemini"),
-      groq
-        ? fetch("https://api.groq.com/openai/v1/models", { headers: { Authorization: `Bearer ${groq}` } })
-            .then(r => r.ok ? "✅ Groq תקין" : `❌ Groq (${r.status})`).catch(() => "❌ Groq שגיאה")
-        : Promise.resolve("⚪ Groq"),
-      sp
-        ? fetch(`https://api.spoonacular.com/recipes/complexSearch?query=pasta&number=1&apiKey=${encodeURIComponent(sp)}`)
-            .then(r => r.ok ? "✅ Spoonacular תקין" : `❌ Spoonacular (${r.status})`).catch(() => "❌ Spoonacular שגיאה")
-        : Promise.resolve("⚪ Spoonacular"),
-      yt
-        ? fetch(`https://www.googleapis.com/youtube/v3/search?part=snippet&maxResults=1&q=recipe&type=video&key=${encodeURIComponent(yt)}`)
-            .then(r => r.ok ? "✅ YouTube תקין" : `❌ YouTube (${r.status})`).catch(() => "❌ YouTube שגיאה")
-        : Promise.resolve("⚪ YouTube"),
-      orKey
-        ? fetch("https://openrouter.ai/api/v1/auth/key", { headers: { Authorization: `Bearer ${orKey}` } })
-            .then(r => r.ok ? "✅ OpenRouter תקין" : `❌ OpenRouter (${r.status})`).catch(() => "❌ OpenRouter שגיאה")
-        : Promise.resolve("⚪ OpenRouter")
-    ]);
-    out.textContent = checks.join("  |  ");
+  document.getElementById("btnTestAiKeys").onclick = async e => {
+    const out = document.getElementById("apiTestOut"), btn = e.currentTarget;
+    const target = document.getElementById("apiTestProvider").value;
+    const inputIds = { gemini: "inpGeminiKey", groq: "inpGroqKey", openrouter: "inpOpenRouterKey", spoonacular: "inpSpoonacularKey", youtube: "inpYoutubeKey" };
+    if (!Object.hasOwn(inputIds, target)) { out.textContent = langText("בחרו ספק לבדיקה.", "Choose a provider to test."); return; }
+    const key = document.getElementById(inputIds[target]).value.trim();
+    if (!key) { out.textContent = langText("הזינו מפתח לספק שנבחר.", "Enter a key for the selected provider."); return; }
+    btn.disabled = true;
+    out.textContent = langText("בודק רק את הספק שנבחר…", "Testing only the selected provider…");
+    try {
+      let label;
+      if (aiTargets[target]) {
+        label = (await callAiProvider(target, key, "Reply with OK.", "OK")).engine;
+      } else {
+        label = target === "spoonacular" ? "Spoonacular" : "YouTube";
+        const address = target === "spoonacular" ? `https://api.spoonacular.com/recipes/complexSearch?query=pasta&number=1&apiKey=${encodeURIComponent(key)}`
+          : `https://www.googleapis.com/youtube/v3/search?part=snippet&maxResults=1&q=recipe&type=video&key=${encodeURIComponent(key)}`;
+        await fetchWithTimeout(address, {}, 7500, async res => { if (!res.ok) throw Error(`HTTP ${res.status}`); await res.json(); });
+      }
+      out.textContent = langText(`התקבלה תשובה מ־${label}. ההגדרות לא השתנו.`, `${label} responded. No settings were changed.`);
+    } catch (err) {
+      const reason = err.name === "AbortError" ? langText("הזמן הקצוב עבר", "timed out") : err.message;
+      out.textContent = langText(`הבדיקה נכשלה: ${reason}. לא נבדק ספק אחר.`, `Test failed: ${reason}. No other provider was tested.`);
+    } finally { btn.disabled = false; }
   };
 
   bindCloudAccessAdmin();
@@ -4873,25 +5180,16 @@ function bindEvents() {
     showToast(state.settings.lang === "en" ? "📄 Full recipe downloaded!" : "📄 המתכון המלא ירד למכשיר!");
   };
 
-  const syncAllChoicesToCloud = async () => {
-    if (!canSync() || !state.cloudLoaded || !navigator.onLine) {
-      return showToast(langText("פתחו ספר חשבון וחכו לחיבור לענן לפני הסנכרון.", "Open the account cookbook and wait for cloud access before syncing."));
+  const syncAllChoicesToCloud = () => {
+    if (!navigator.onLine) return showToast(langText("אתם ללא חיבור. השינויים הממתינים נשארים במכשיר.", "You are offline. Pending changes stay on this device."));
+    if (!cloudCanWrite()) { refreshAccess(); return; }
+    loadPending();
+    if (!personalPending.size) {
+      startCloudListeners(workspace);
+      showToast(langText("בודק את העותק בענן. לא נשלח גיבוי מקומי.", "Checking the cloud copy. No local backup was uploaded."));
+      return;
     }
-    const email = state.user.email;
-    if (!confirm(langText(`לסנכרן את הספר של ${email}? הסנכרון שולח מתכונים והעדפות מהמכשיר, ועשוי להחליף שינויים ממכשיר אחר.`, `Sync ${email}? This sends recipes and preferences on this device and may replace changes from another device.`))) return;
-    setBusy(true);
-    try {
-      const allRecs = Object.values(state.savedRecipes);
-      await Promise.all(allRecs.map(rec =>
-        setDoc(doc(state.db, "users", state.user.uid, "recipes", rec.id), JSON.parse(JSON.stringify(rec)), { merge: true })
-      ));
-      if (!(await saveUserProfileToCloud(true))) throw new Error("Cloud not ready");
-      showToast(state.settings.lang === "en"
-        ? `☁️ Synced all ${allRecs.length} choices and preferences to cloud!`
-        : `☁️ סונכרנו לענן כל ${allRecs.length} הבחירות, המתכונים וההגדרות!`);
-    } catch (err) {
-      showToast(`❌ ${err.message}`);
-    } finally { setBusy(false); }
+    void flushPersonalChanges({ retry: true });
   };
 
   const exportFullJsonFile = () => {
@@ -4977,6 +5275,29 @@ function bindEvents() {
   document.getElementById("btnFavExportTxt")?.addEventListener("click", exportFullTxtFile);
   document.getElementById("btnFavSyncCloud")?.addEventListener("click", syncAllChoicesToCloud);
   document.getElementById("btnForceSync").onclick = syncAllChoicesToCloud;
+  document.getElementById("btnRecheckPersonalCloud").onclick = () => {
+    if (!navigator.onLine) return renderAccountUI();
+    if (state.auth) refreshAccess(); else void initFirebase();
+  };
+  document.getElementById("btnDownloadPreviousAccount").onclick = () => {
+    if (canSync()) downloadPersonalCopy("TasteLab-previous-account", legacyAccountBackup());
+  };
+  document.getElementById("btnDownloadPersonalDrafts").onclick = () => {
+    if (!isAccountWorkspace() || state.auth?.currentUser?.uid !== workspace) return;
+    loadPending();
+    const pending = [...personalPending.values()];
+    downloadPersonalCopy("TasteLab-pending-changes", {
+      savedRecipes: Object.fromEntries(pending.filter(x => x.id.startsWith("recipe:") && x.after).map(x => [x.id.slice(7), x.after])),
+      pendingChanges: pending.map(x => x.id === "profile" ? { id: x.id, fields: x.fields.map(f => ({ key: f.key, value: f.after })) } : { id: x.id, action: x.after ? "save" : "delete" })
+    });
+  };
+  document.getElementById("btnDiscardPersonalDrafts").onclick = () => {
+    if (!isAccountWorkspace() || state.auth?.currentUser?.uid !== workspace || cloudSaveBusy) return;
+    if (!confirm(langText("להסיר את הטיוטות הממתינות מהמכשיר? הספר בענן לא ישתנה. אפשר להוריד גיבוי קודם.", "Remove pending drafts from this device? The cloud will not change. You can download a copy first."))) return;
+    loadPending();
+    for (const token of personalPending.keys()) localStorage.removeItem(personalPrefix() + token);
+    loadPending(); cloudIssue = ""; updatePersonalView();
+  };
 
   const readBackupData = (input) => {
     if (!input || typeof input !== "object" || input.app !== "MEIR TASTE LAB" || ![2, 3, 4].includes(input.schema)) throw new Error("backup format");
@@ -4988,10 +5309,20 @@ function bindEvents() {
   };
   const restoreBackup = async ({ records, input }) => {
     const destination = isAccountWorkspace() ? state.user.email : langText("הספר המקומי", "the local cookbook");
-    if (isAccountWorkspace() && (!state.cloudLoaded || !navigator.onLine)) {
-      return showToast(langText("חכו שהענן יהיה זמין לפני ייבוא לספר החשבון.", "Wait for cloud access before importing into the account cookbook."));
+    if (isAccountWorkspace()) {
+      if (!cloudCanWrite()) return showToast(langText("חכו לטעינת הספר מהענן לפני הוספה מגיבוי.", "Wait for the cloud cookbook to load before adding from backup."));
+      if (!confirm(langText(`להוסיף רק מתכונים עם מזהה חדש לספר של ${destination}? ההעדפות, רשימת הקניות והמתכונים הקיימים לא יוחלפו.`, `Add only new recipe IDs to ${destination}? Existing recipes, preferences and shopping list will not be replaced.`))) return;
+      let staged = 0;
+      for (const rec of records) {
+        if (remoteRecipes.has(rec.id) || Object.hasOwn(state.savedRecipes, rec.id)) continue;
+        if (await saveRecipeToLibrary(rec, { addOnly: true })) staged++;
+        else break;
+        await new Promise(resolve => setTimeout(resolve, 0));
+      }
+      showToast(langText(`${staged} מתכונים חדשים נוספו לתור. בדקו את האישור בענן במסך החשבון.`, `${staged} new recipes queued. Check Account for cloud confirmation.`));
+      return;
     }
-    if (!confirm(langText(`לשחזר אל ${destination}? מתכונים קיימים יישארו, מזהים שכבר קיימים יידלגו. רשימת הקניות וההעדפות יוחלפו אם הן כלולות.`, `Restore into ${destination}? Existing recipe IDs are kept. Shopping and preferences are replaced if included.`))) return;
+    if (!confirm(langText("לשחזר לספר המקומי? מתכונים קיימים יישארו. אם הגיבוי כולל הגדרות או רשימת קניות, הן יחליפו רק את העותק המקומי.", "Restore to the local cookbook? Existing recipes stay. Included preferences or shopping lists replace only the local copy."))) return;
     if (input.settings && typeof input.settings === "object") {
       const prefs = cloudPreferences(state.settings);
       for (const key of Object.keys(prefs)) if (typeof input.settings[key] === typeof prefs[key] && input.settings[key] !== null) prefs[key] = input.settings[key];
@@ -5001,22 +5332,18 @@ function bindEvents() {
     }
     if (Array.isArray(input.shoppingList)) { state.shoppingList = input.shoppingList.filter(x => x && typeof x.text === "string"); saveLocal(KEYS.SHOPPING, state.shoppingList); renderShoppingList(); }
     if (Array.isArray(input.seenIds)) { input.seenIds.filter(id => typeof id === "string").forEach(id => state.seenIds.add(id)); saveLocal(KEYS.SWIPE_MEM, Array.from(state.seenIds).slice(-1200)); }
-    const account = isAccountWorkspace();
     let complete = true;
     for (const rec of records) {
-      if (!Object.hasOwn(state.savedRecipes, rec.id) && !(await saveRecipeToLibrary(rec, { confirmCloud: account }))) complete = false;
+      if (!Object.hasOwn(state.savedRecipes, rec.id) && !(await saveRecipeToLibrary(rec))) complete = false;
     }
-    // A personal restore must never publish site-wide design, even for an admin.
-    if (account && !(await saveUserProfileToCloud())) complete = false;
     renderFavoritesGrid();
     showToast(complete
       ? langText("הגיבוי שוחזר לספר הנבחר, ללא מפתחות API או הגדרות אתר כלליות.", "Backup restored to the selected cookbook, without API keys or site-wide settings.")
       : langText("השחזור לא הושלם. בדקו מה נשמר בספר לפני ניסיון נוסף. אם חיבור הענן חזר, אפשר לסנכרן ידנית.", "Restore did not finish. Check what was saved before retrying. If the cloud is back online, you can sync manually."));
   };
   document.getElementById("btnRestoreLegacy").onclick = async () => {
-    try {
-      await restoreBackup(readBackupData({ app: "MEIR TASTE LAB", schema: 3, savedRecipes: readRaw(KEYS.SAVED, {}), shoppingList: readRaw(KEYS.SHOPPING, null), settings: readRaw(KEYS.SETTINGS, null), seenIds: readRaw(KEYS.SWIPE_MEM, []) }));
-    } catch { showToast(langText("לא ניתן לשחזר את נתוני הגרסה הקודמת.", "The previous version's data could not be restored.")); }
+    const old = readRaw(KEYS.SETTINGS, null);
+    downloadPersonalCopy("TasteLab-previous-local", { savedRecipes: readRaw(KEYS.SAVED, {}), shoppingList: readRaw(KEYS.SHOPPING, null), settings: old && cloudPreferences(old), seenIds: readRaw(KEYS.SWIPE_MEM, []) });
   };
   document.getElementById("inputImportBackup").onchange = async (e) => {
     const f = e.target.files?.[0]; if (!f) return;
@@ -5105,28 +5432,49 @@ function closeCmsQuickMenu() {
   document.getElementById("cmsQuickMenu")?.classList.add("hidden");
 }
 
+function sharedEditStatus() {
+  if (!navigator.onLine) return langText("עריכה משותפת דורשת חיבור לאינטרנט.", "Shared editing needs an internet connection.");
+  if (!state.user) return langText("התחברו עם Google כדי לבדוק גישת מנהל.", "Sign in with Google to check administrator access.");
+  if (roleReadState === "denied") return langText("Firebase לא אפשר לבדוק את תפקיד המנהל.", "Firebase did not allow the administrator role check.");
+  if (roleReadState === "missing") return langText("לא נמצא תפקיד מנהל פעיל לחשבון הזה.", "This account has no active administrator role.");
+  if (roleReadState === "checking") return langText("בודק את תפקיד המנהל מול השרת…", "Checking the administrator role with the server…");
+  if (!authEligible) return langText("גישת הענן לחשבון המנהל עדיין לא אומתה. בדקו את מצב הספר למעלה.", "The administrator account's cloud access is not verified. Check the cookbook status above.");
+  if (cmsReadError === "permission-denied") return langText("תפקיד המנהל אומת, אבל Firebase חסם קריאה של עיצוב האתר.", "The administrator role is verified, but Firebase denied reading the site design.");
+  if (cmsReadError) return langText("לא התקבל עותק של עיצוב האתר מהשרת. אפשר לבדוק שוב.", "The server did not return the site design. You can check again.");
+  if (confirmedCmsStamp === undefined) return langText("תפקיד המנהל אומת. ממתין לקריאת עיצוב האתר מהשרת…", "Administrator verified. Waiting for the site design from the server…");
+  if (!isAccountWorkspace()) return langText("תפקיד המנהל אומת. פתחו את ספר החשבון לפני עריכת האתר המשותף.", "Administrator verified. Open the account cookbook before editing the shared site.");
+  return langText("העריכה המשותפת מוכנה. שינויים יתפרסמו רק לאחר אישור פרסום.", "Shared editing is ready. Changes only go live after you confirm publishing.");
+}
 function updateCmsAdminVisibility() {
   const allow = canEditCms();
-  for (const id of ["btnToggleLiveEdit", "btnAccountLiveEdit"]) document.getElementById(id).hidden = !canPublishCms();
+  const studio = document.getElementById("btnAccountCmsStudio");
+  studio.textContent = isAccountWorkspace() ? langText("סטודיו האתר המשותף", "Shared site studio") : langText("סטודיו מקומי בלבד", "Local-only studio");
+  studio.hidden = !allow;
+  const shared = document.getElementById("btnAccountLiveEdit");
+  shared.textContent = state.liveEditMode ? langText("סיימו עריכה משותפת", "Exit shared editing") : langText("עריכת האתר המשותף בדף", "Edit the shared site inline");
+  const note = document.getElementById("sharedEditStatus");
+  note.textContent = sharedEditStatus();
+  for (const id of ["btnToggleLiveEdit", "btnQuickCmsFirebase"]) document.getElementById(id).hidden = !canPublishCms();
   if (state.liveEditMode && !canPublishCms()) setLiveEditMode(false);
   document.getElementById("btnHeaderCmsMenu")?.classList.toggle("hidden", !allow);
-  document.getElementById("accountCmsCard")?.classList.toggle("hidden", !allow);
+  document.getElementById("accountCmsCard")?.classList.remove("hidden");
   if (!allow) {
     closeCmsQuickMenu();
-    if (state.liveEditMode) setLiveEditMode(false);
     if (state.cmsDraft) applyCmsTheme(state.cms);
     state.cmsDraft = null;
     document.getElementById("cmsStudioModal")?.classList.add("hidden");
   }
   const lbl = document.getElementById("cmsAdminLabel");
-  if (lbl) lbl.textContent = state.isAdmin ? "👑 ניהול האתר (ענן)" : "🛠️ עריכת האתר (מקומי)";
-  setCmsSyncStatus("online", isAccountWorkspace() ? (confirmedCmsStamp === undefined ? "ממתין לקריאת הענן" : "העיצוב בענן נטען ✓") : "שמירה מקומית בלבד");
+  if (lbl) lbl.textContent = isAccountWorkspace() ? "👑 ניהול האתר המשותף" : "🛠️ עיצוב מקומי בלבד";
+  setCmsSyncStatus(isAccountWorkspace() && !allow ? "error" : "online", isAccountWorkspace()
+    ? allow ? langText("עריכה משותפת", "Shared editing") : langText("עריכה משותפת אינה זמינה", "Shared editing unavailable")
+    : langText("שמירה מקומית בלבד", "Local saves only"));
 }
 
 function canPublishCms() {
   const u = state.auth?.currentUser;
   return isAccountWorkspace() && state.isAdmin && Boolean(state.db && u?.uid === workspace &&
-    u.emailVerified && state.isApproved);
+    u.emailVerified && state.isApproved && confirmedCmsStamp !== undefined && !cmsReadError && navigator.onLine);
 }
 
 function cmsStamp(value) {
@@ -5157,18 +5505,29 @@ function cmsEditBase() {
 function subscribeCmsFromCloud() {
   if (!state.db) return;
   if (state.unsubCms) { state.unsubCms(); state.unsubCms = null; }
+  clearTimeout(cmsReadTimer);
+  cmsReadError = "";
+  confirmedCmsStamp = undefined;
+  cmsReadTimer = setTimeout(() => { cmsReadError = "timeout"; if (booted) updateCmsAdminVisibility(); }, 6500);
   state.unsubCms = onSnapshot(doc(state.db, "siteConfig", "main"), { includeMetadataChanges: true }, (snap) => {
     if (snap.metadata.fromCache || snap.metadata.hasPendingWrites) return;
     const raw = snap.exists() ? snap.data() : null;
+    clearTimeout(cmsReadTimer);
+    cmsReadError = "";
     confirmedCmsStamp = cmsStamp(raw);
     publicCms = mergeCmsConfig(raw);
+    if (booted) updateCmsAdminVisibility();
     saveLocal(cmsPublicCacheKey(), publicCms);
     if ((!isAccountWorkspace() && readRaw(KEYS.CMS + ":local", null)) || state.liveEditSession) return;
     const startersChanged = cmsStamp([state.cms.starterRecipes, state.cms.filters]) !== cmsStamp([publicCms.starterRecipes, publicCms.filters]);
     state.cms = mergeCmsConfig(structuredClone(publicCms));
     if (booted) { applyLanguage(); if (startersChanged) refreshEditedStarters(); }
     if (state.isAdmin) setCmsSyncStatus("online", "העיצוב בענן נטען ✓");
-  }, () => { confirmedCmsStamp = undefined; });
+  }, err => {
+    clearTimeout(cmsReadTimer);
+    confirmedCmsStamp = undefined; cmsReadError = err?.code || "unavailable";
+    if (booted) updateCmsAdminVisibility();
+  });
 }
 
 async function saveCmsConfig(nextCms, base) {
@@ -5236,10 +5595,11 @@ function refreshEditedStarters() {
   });
   state.deck = update(state.deck);
   state.discoverList = update(state.discoverList);
-  renderSwipeDeck();
-  renderDiscoverGrid();
-  fetchGlobalRecipes({ query: document.getElementById("globalSearchInput")?.value.trim() || "", category: state.activeDiscoverCat, area: document.getElementById("globalAreaSelect")?.value || "" });
-  if (state.activeView === "swipe") refillSwipeDeck();
+  if (state.activeView === "swipe") { renderSwipeDeck(); refillSwipeDeck(); }
+  if (state.activeView === "discover") {
+    renderDiscoverGrid();
+    fetchGlobalRecipes({ query: document.getElementById("globalSearchInput")?.value.trim() || "", category: state.activeDiscoverCat, area: document.getElementById("globalAreaSelect")?.value || "" });
+  }
 }
 
 async function compressCmsImage(file, maxW = 900, maxLen = 280000) {
@@ -5562,7 +5922,7 @@ function setLiveEditMode(on) {
   const btn = document.getElementById("btnToggleLiveEdit");
   if (btn) btn.textContent = next ? "סיים עריכה חיה" : "🪄 מצב עריכה חי בדף";
   const accBtn = document.getElementById("btnAccountLiveEdit");
-  if (accBtn) accBtn.textContent = next ? "סיים עריכה חיה" : "🪄 הפעל מצב עריכה חי בדף";
+  if (accBtn) accBtn.textContent = next ? langText("סיימו עריכה משותפת", "Exit shared editing") : langText("עריכת האתר המשותף בדף", "Edit the shared site inline");
   document.getElementById("btnHeaderCmsMenu")?.classList.toggle("is-editing", next);
   closeCmsQuickMenu();
 
@@ -6309,7 +6669,20 @@ function initFullCmsEngine() {
     }
   };
   document.getElementById("btnToggleLiveEdit")?.addEventListener("click", toggleLiveHandler);
-  document.getElementById("btnAccountLiveEdit")?.addEventListener("click", toggleLiveHandler);
+  document.getElementById("btnAccountLiveEdit")?.addEventListener("click", () => {
+    if (canPublishCms()) { void toggleLiveHandler(); return; }
+    const reason = sharedEditStatus();
+    showToast(reason);
+    if (!state.user || !navigator.onLine) return;
+    if (!isAccountWorkspace() && authEligible && state.isAdmin && confirmedCmsStamp !== undefined && !cmsReadError) {
+      document.getElementById("btnOpenAccountWorkspace").focus({ preventScroll: false });
+    } else if (roleReadState === "denied" || cloudAccessState === "check-failed") {
+      refreshAccess();
+    } else if (cmsReadError) {
+      subscribeCmsFromCloud();
+      updateCmsAdminVisibility();
+    }
+  });
   document.getElementById("btnOpenCmsStudio")?.addEventListener("click", () => { closeCmsQuickMenu(); openCmsStudio("identity"); });
   document.getElementById("btnAccountCmsStudio")?.addEventListener("click", () => openCmsStudio("identity"));
   document.getElementById("btnQuickCmsRecipes")?.addEventListener("click", () => { closeCmsQuickMenu(); openCmsStudio("recipes"); });
@@ -6422,20 +6795,34 @@ function initFullCmsEngine() {
   let requested;
   try { requested = JSON.parse(getCloudTab()); } catch {}
   const cloudReady = navigator.onLine ? initFirebase() : Promise.resolve(false);
-  if (Array.isArray(requested) && requested.length === 2) {
+  if (navigator.onLine && Array.isArray(requested) && requested.length === 2 && requested[0] === getFbCfg()?.projectId) {
     const lock = document.getElementById("workspaceLoading");
     lock.hidden = false;
-    const ready = await Promise.race([cloudReady, new Promise(r => setTimeout(() => r(false), 5000))]);
+    let stop;
+    let timer;
+    const interrupted = new Promise(resolve => { stop = resolve; timer = setTimeout(() => resolve(false), 6500); });
+    const openLocal = document.getElementById("btnSkipWorkspaceCheck");
+    openLocal.onclick = () => { setCloudTab(""); stop(false); };
+    openLocal.focus({ preventScroll: true });
+    const ready = await Promise.race([cloudReady, interrupted]);
+    clearTimeout(timer); lock.hidden = true;
     if (ready && authEligible && state.user?.uid === requested[1] && cloudProject === requested[0]) loadAccountWorkspace(requested[1]);
-    else showToast(langText("לא ניתן לאמת את הענן כרגע, נפתח הספר המקומי הנפרד.", "Cloud could not be verified. The separate local cookbook is open."));
-    lock.hidden = true;
+    else { enterAccountViewOnReload(); }
   }
   state.cms = mergeCmsConfig(structuredClone(isAccountWorkspace() ? (publicCms || readRaw(cmsPublicCacheKey(), {})) : readRaw(KEYS.CMS + ":local", publicCms || state.cms)));
   booted = true;
-  async function networkChanged() {
-    if (navigator.onLine && !state.auth) await initFirebase();
-    if (booted) renderAccountUI();
+  function networkChanged() {
+    if (navigator.onLine) {
+      if (!state.auth) void initFirebase();
+      else if (cloudAccessState === "check-failed" || cloudDataError) refreshAccess();
+      else void flushPersonalChanges({ retry: cloudIssue === "retry" });
+    }
+    if (booted) { renderAccountUI(); updateCmsAdminVisibility(); }
   }
+  window.addEventListener("storage", e => {
+    if (!isAccountWorkspace() || !e.key?.startsWith(personalPrefix())) return;
+    loadPending(); updatePersonalView();
+  });
   window.addEventListener("online", networkChanged);
   window.addEventListener("offline", networkChanged);
   if ("scrollRestoration" in history) history.scrollRestoration = "manual";
@@ -6477,8 +6864,7 @@ function initFullCmsEngine() {
   initAppBackNavigation();
 
   switchView(sess.view, { preserveScroll: true, skipSave: true });
-  fetchGlobalRecipes({ query: sess.discoverQuery, category: state.activeDiscoverCat, area: sess.discoverArea });
-  setTimeout(prefetchRandomRecipes, 1200);
+  if (sess.view === "swipe") setTimeout(prefetchRandomRecipes, 1200);
 
   const rememberedRecipe = sess.openRecipeModal?.recipe;
   const openOnBoot = rememberedRecipe?.source === "starter" || String(rememberedRecipe?.id).startsWith("starter_")

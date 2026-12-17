@@ -1262,3 +1262,11 @@ body.live-edit-mode .swipe-stage { min-height: 185px; }
   .floating-edit-dock .btn { font-size: .72rem; padding-inline: 6px; }
   .live-edit-drawer { max-height: 65dvh; }
 }
+
+/* Personal cloud status and local/shared editor actions. */
+#view-account .settings-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#personalCloudStatus, #sharedEditStatus { margin: .75rem 0; line-height: 1.55; overflow-wrap: anywhere; }
+#personalCloudStatus:not([hidden]) { padding: .65rem .75rem; border: 1px solid var(--border-gold); border-radius: 10px; }
+#workspaceLoading .panel-box { max-width: 420px; }
+#workspaceLoading .btn { margin-top: .75rem; }
+@media (max-width: 680px) { #view-account .settings-grid { grid-template-columns: minmax(0, 1fr); } }
