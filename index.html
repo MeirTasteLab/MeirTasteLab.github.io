@@ -3,14 +3,14 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="tastelab-release" content="r11" />
+  <meta name="tastelab-release" content="r12" />
   <meta name="theme-color" content="#090d16" />
   <meta name="author" content="מאיר חדד (Meir Hadad)" />
   <title>MEIR TASTE LAB — המטבח החכם</title>
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/png" href="./icon.png" />
   <link rel="apple-touch-icon" href="./icon-192.png" />
-  <link rel="stylesheet" href="./styles-r11.css" />
+  <link rel="stylesheet" href="./styles-r12.css" />
 </head>
 <body>
   <aside id="bootFallback" class="boot-fallback" hidden role="status">
@@ -81,17 +81,22 @@
     </div>
   </header>
   <aside id="cloudStatusPopover" class="cloud-status-popover glass" hidden aria-label="מצב סנכרון">
-          <div id="accountUserBox" class="muted-text" hidden></div>
           <p id="personalCloudStatus" class="muted-text" role="status" hidden></p>
           <small id="lastVerifiedCloud" class="muted-text" hidden></small>
-          <span id="cloudAccountUid" hidden></span><bdi id="activeCloudProject" hidden></bdi><span id="workspacePrivacyNote" hidden></span>
           <div class="btn-row compact-cloud-actions">
             <button id="btnGoogleSignIn" class="btn btn-sm btn-accent">התחבר עם Google</button>
             <button id="btnGoogleSignOut" class="btn btn-xs btn-glass hidden">התנתק מ־Google</button>
             <button id="btnRecheckPersonalCloud" type="button" class="btn btn-xs btn-glass" hidden>נסה שוב</button>
             <button id="btnDownloadPersonalDrafts" type="button" class="btn btn-xs btn-glass" hidden>עותק טיוטות ממתינות</button>
           </div>
-          <div hidden><button id="btnOpenAccountWorkspace" type="button" tabindex="-1"></button><button id="btnUseLocalWorkspace" type="button" tabindex="-1"></button><button id="btnForceSync" type="button" tabindex="-1"></button><button id="btnDiscardPersonalDrafts" type="button" tabindex="-1"></button></div>
+          <details class="compact-cloud-advanced"><summary>פרטי חיבור</summary>
+            <p id="accountUserBox" class="muted-text"></p>
+            <p class="muted-text">Firebase: <bdi id="activeCloudProject" dir="ltr"></bdi></p>
+            <input id="cloudAccountUid" type="text" readonly dir="ltr" class="input-glass" aria-label="מזהה חשבון Firebase להעתקה" hidden />
+            <small id="workspacePrivacyNote" class="muted-text"></small>
+          </details>
+          <button id="btnUseLocalWorkspace" type="button" class="btn btn-xs btn-glass hidden"></button>
+          <div hidden><button id="btnOpenAccountWorkspace" type="button" tabindex="-1"></button></div>
   </aside>
 
   <main class="main-container">
@@ -431,7 +436,7 @@
     <section id="view-account" class="view">
       <div class="section-header">
         <h2>⚙️ הגדרות</h2>
-        <p class="muted-text">TasteLab r11</p>
+        <p class="muted-text">TasteLab r12</p>
       </div>
 
       <div class="settings-grid">
@@ -512,6 +517,8 @@
           <p><a class="btn btn-glass btn-xs" href="./recovery.html">בדיקת אחסון מקומי ושחזור</a></p>
           <p class="muted-text">כולל מתכונים, מועדפים, רשימת קניות והעדפות. מפתחות API ועיצוב האתר לא נכללים.</p>
           <div class="btn-row">
+            <button id="btnForceSync" type="button" class="btn btn-xs btn-glass hidden">בדיקה וסנכרון שינויים ממתינים</button>
+            <button id="btnDiscardPersonalDrafts" type="button" class="btn btn-xs btn-glass hidden">הסרת טיוטות ממתינות מהמכשיר</button>
             <button id="btnDownloadPreviousAccount" type="button" class="btn btn-xs btn-glass" hidden>עותק חשבון קודם מהמכשיר</button>
             <button id="btnRestoreLegacy" type="button" class="btn btn-glass hidden">שחזור מידע מגרסה קודמת</button>
             <button id="btnExportJson" class="btn btn-accent">⬇️ גיבוי מלא (JSON)</button>
@@ -818,6 +825,6 @@
       }
     })();
   </script>
-  <script type="module" src="./app-r11.js" id="tasteLabScript"></script>
+  <script type="module" src="./app-r12.js" id="tasteLabScript"></script>
 </body>
 </html>
