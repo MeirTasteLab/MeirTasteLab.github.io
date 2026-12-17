@@ -3,14 +3,14 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="tastelab-release" content="r12" />
+  <meta name="tastelab-release" content="r13" />
   <meta name="theme-color" content="#090d16" />
   <meta name="author" content="מאיר חדד (Meir Hadad)" />
   <title>MEIR TASTE LAB — המטבח החכם</title>
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/png" href="./icon.png" />
   <link rel="apple-touch-icon" href="./icon-192.png" />
-  <link rel="stylesheet" href="./styles-r12.css" />
+  <link rel="stylesheet" href="./styles-r13.css" />
 </head>
 <body>
   <aside id="bootFallback" class="boot-fallback" hidden role="status">
@@ -436,7 +436,7 @@
     <section id="view-account" class="view">
       <div class="section-header">
         <h2>⚙️ הגדרות</h2>
-        <p class="muted-text">TasteLab r12</p>
+        <p class="muted-text">TasteLab r13</p>
       </div>
 
       <div class="settings-grid">
@@ -545,6 +545,7 @@
                   <span class="api-title">✨ Google Gemini API</span>
                   <span class="badge badge-gold">הכי מומלץ</span>
                   <span id="status-gemini" class="api-status-dot"></span>
+                  <span id="key-check-gemini" class="api-check-badge" hidden></span>
                 </div>
                 <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener noreferrer" class="api-link-pill">השג חינם ↗</a>
               </div>
@@ -562,6 +563,7 @@
                   <span class="api-title">⚡ Groq API</span>
                   <span class="badge badge-blue">גיבוי AI מהיר</span>
                   <span id="status-groq" class="api-status-dot"></span>
+                  <span id="key-check-groq" class="api-check-badge" hidden></span>
                 </div>
                 <a href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer" class="api-link-pill">השג חינם ↗</a>
               </div>
@@ -579,6 +581,7 @@
                   <span class="api-title">🥗 Spoonacular API</span>
                   <span class="badge">360,000+ מתכונים</span>
                   <span id="status-spoonacular" class="api-status-dot"></span>
+                  <span id="key-check-spoonacular" class="api-check-badge" hidden></span>
                 </div>
                 <a href="https://spoonacular.com/food-api/console#Profile" target="_blank" rel="noopener noreferrer" class="api-link-pill">השג חינם ↗</a>
               </div>
@@ -596,6 +599,7 @@
                   <span class="api-title">🎥 YouTube Data API v3</span>
                   <span class="badge">אופציונלי</span>
                   <span id="status-youtube" class="api-status-dot"></span>
+                  <span id="key-check-youtube" class="api-check-badge" hidden></span>
                 </div>
                 <div class="btn-row" style="gap:5px;">
                   <a href="https://console.cloud.google.com/apis/library/youtube.googleapis.com" target="_blank" rel="noopener noreferrer" class="api-link-pill">1. הפעל API ↗</a>
@@ -616,6 +620,7 @@
                   <span class="api-title">🔀 OpenRouter API</span>
                   <span class="badge">גיבוי אופציונלי</span>
                   <span id="status-openrouter" class="api-status-dot"></span>
+                  <span id="key-check-openrouter" class="api-check-badge" hidden></span>
                 </div>
                 <a href="https://openrouter.ai/keys" target="_blank" rel="noopener noreferrer" class="api-link-pill">השג חינם ↗</a>
               </div>
@@ -629,13 +634,15 @@
 
           <div class="btn-row">
             <button id="btnSaveSettings" class="btn btn-primary">💾 שמור הגדרות</button>
-            <select id="apiTestProvider" aria-label="ספק לבדיקה" class="input-glass" style="width:auto;max-width:100%">
-              <option value="">בחרו ספק לבדיקה</option><option value="gemini">Gemini</option><option value="groq">Groq</option>
+            <select id="apiTestProvider" autocomplete="off" aria-label="ספק לבדיקה" class="input-glass" style="width:auto;max-width:100%">
+              <option value="all" selected>כל המפתחות שהוזנו</option><option value="gemini">Gemini</option><option value="groq">Groq</option>
               <option value="openrouter">OpenRouter</option><option value="spoonacular">Spoonacular</option><option value="youtube">YouTube</option>
             </select>
-            <button id="btnTestAiKeys" type="button" class="btn btn-glass">🧪 בדוק ספק אחד</button>
+            <button id="btnTestAiKeys" type="button" class="btn btn-glass">בדוק את כל המפתחות</button>
+            <button id="btnTestProviderModel" type="button" class="btn btn-xs btn-glass" hidden>בדיקת מענה מהמודל</button>
           </div>
-          <div id="apiTestOut" class="muted-text" style="line-height:1.7;"></div>
+          <p id="apiTestHint" class="muted-text"></p>
+          <div id="apiTestOut" role="status" aria-live="polite" class="muted-text" style="line-height:1.7;"></div>
         </div>
         <!-- Site Full CMS Entry Card inside Account -->
         <div id="accountCmsCard" class="glass panel-box full-span hidden" style="border-color:var(--border-gold);">
@@ -825,6 +832,6 @@
       }
     })();
   </script>
-  <script type="module" src="./app-r12.js" id="tasteLabScript"></script>
+  <script type="module" src="./app-r13.js" id="tasteLabScript"></script>
 </body>
 </html>
