@@ -1393,12 +1393,14 @@ function fixCommonCulinaryHebrew(text = "") {
     .replace(/מקסיקנית\b/g, "מקסיקני");
 }
 
+let trFails = 0, trBackoffUntil = 0;
 async function translateTextSmart(text, targetLang = state.settings.lang) {
   const s = String(text || "").trim();
   if (!s) return "";
   if (!needsTranslationTo(s, targetLang)) return targetLang === "he" ? stripHebrewNiqqud(s) : s;
   const cacheKey = `v2::${targetLang}::${s.slice(0, 140)}::${s.length}`;
   if (transCache[cacheKey]) return transCache[cacheKey];
+  if (Date.now() < trBackoffUntil) return s;
 
   try {
     const res = await fetchWithTimeout(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${encodeURIComponent(targetLang)}&dt=t&q=${encodeURIComponent(s.slice(0, 1800))}`, {}, 5500, async r => r.ok ? r.json() : null);
@@ -1408,9 +1410,11 @@ async function translateTextSmart(text, targetLang = state.settings.lang) {
       if (targetLang === "he") out = fixCommonCulinaryHebrew(out);
       transCache[cacheKey] = out;
       scheduleTransCacheSave();
+      trFails = 0;
       return out;
     }
   } catch {}
+  if (++trFails >= 4) { trBackoffUntil = Date.now() + 60000; trFails = 0; }
   return s;
 }
 
@@ -3579,7 +3583,60 @@ const favoriteTranslations = new Map();
 function favoriteTranslationKey(recipe, lang) {
   return JSON.stringify([recipe.id, lang, recipe.title, recipe.description]);
 }
+let favTranslating = false, favTranslateGen = -1;
+function patchFavoriteCard(r, lang) {
+  const tr = favoriteTranslations.get(favoriteTranslationKey(r, lang));
+  const card = [...document.querySelectorAll("#favoritesGrid [data-fav-id]")].find(el => el.dataset.favId === String(r.id));
+  if (!tr || !card) return;
+  const title = card.querySelector(".recipe-title"); if (title && title.textContent !== tr.title) title.textContent = tr.title;
+  const desc = card.querySelector(".recipe-desc"); if (desc && tr.description && desc.textContent !== tr.description) desc.textContent = tr.description;
+  const img = card.querySelector("img"); if (img) img.alt = tr.title;
+}
+async function scheduleFavoriteTranslation(list, lang, gen) {
+  if (favTranslating && favTranslateGen === gen) return;
+  if (favTranslating) { favTranslateGen = gen; favTranslatePending = { list, lang }; return; }
+  favTranslating = true; favTranslateGen = gen;
+  let work = { list, lang };
+  try {
+    while (work) {
+      favTranslatePending = null;
+      if (state.activeView !== "favorites" || state.settings.lang !== work.lang) break;
+      const candidates = work.list.filter(r => (needsTranslationTo(r.title, work.lang) || needsTranslationTo(r.description, work.lang))
+        && !favoriteTranslations.has(favoriteTranslationKey(r, work.lang))).slice(0, 8);
+      if (!candidates.length) break;
+      await Promise.all(candidates.map(async r => {
+        const key = favoriteTranslationKey(r, work.lang);
+        const [title, description] = await Promise.all([translateTextSmart(r.title, work.lang), translateTextSmart(r.description, work.lang)]);
+        favoriteTranslations.set(key, { title: title || r.title, description: description || r.description });
+        patchFavoriteCard(r, work.lang);
+      }));
+      await new Promise(res => setTimeout(res, 250));
+      work = favTranslatePending || { list: work.list, lang: work.lang };
+    }
+  } catch {}
+  favTranslating = false;
+}
+let favTranslatePending = null;
+// r6: Rebuilding the whole cookbook grid is expensive (images, selects, listeners).
+// Calls arriving in a burst (cloud snapshots, translation, filter toggles) are merged:
+// the first runs immediately, later ones inside the window run once at its end.
+const FAV_RENDER_GAP = 160;
+let favRenderLast = 0, favRenderTimer = null, favRenderGen = 0;
 function renderFavoritesGrid() {
+  const wait = favRenderLast + FAV_RENDER_GAP - performance.now();
+  if (wait > 0) {
+    if (!favRenderTimer) favRenderTimer = setTimeout(() => { favRenderTimer = null; renderFavoritesGrid(); }, wait);
+    return;
+  }
+  if (favRenderTimer) { clearTimeout(favRenderTimer); favRenderTimer = null; }
+  favRenderLast = performance.now();
+  renderFavoritesGridNow();
+  favRenderLast = performance.now();
+}
+const FAV_PAGE = 60;
+let favLimit = FAV_PAGE, favLimitKey = "";
+function renderFavoritesGridNow() {
+  favRenderGen++;
   const isHe = state.settings.lang !== "en";
   const all = Object.values(state.savedRecipes);
   const isMineRec = (r) => Boolean(r.isMine || r.source === "mine" || r.source === "ai");
@@ -3638,6 +3695,11 @@ function renderFavoritesGrid() {
   });
 
   const grid = document.getElementById("favoritesGrid");
+  const limitKey = [state.activeFavCat, q, sortBy, state.settings.lang].join("|");
+  if (limitKey !== favLimitKey) { favLimitKey = limitKey; favLimit = FAV_PAGE; }
+  const totalFiltered = filtered.length;
+  filtered = filtered.slice(0, favLimit);
+  document.getElementById("favMoreBtn")?.remove();
   document.getElementById("favDietNotice")?.remove();
   if (hasActiveDietaryFilters() && state.settings.filterSaved !== false && (hiddenByDiet > 0 || state.bypassSavedDietary)) {
     const notice = document.createElement("div");
@@ -3662,9 +3724,9 @@ function renderFavoritesGrid() {
     const totalMins = (Number(r.prepTime) || 0) + (Number(r.cookTime) || 0);
     const dietWarning = hasActiveDietaryFilters() && !isRecipeAllowedByDietary(r);
     return `
-    <article class="recipe-card">
+    <article class="recipe-card" data-fav-id="${esc(r.id)}">
       <div class="recipe-img-wrap" data-open-rec="${esc(r.id)}">
-        <img src="${esc(r.image || './icon.png')}" alt="${esc(presentation.title)}" loading="lazy" />
+        <img src="${esc(r.image || './icon.png')}" alt="${esc(presentation.title)}" loading="lazy" decoding="async" />
         <div class="recipe-badges-top">
           <div style="display:flex;gap:4px;flex-wrap:wrap;">
             ${r.isFavorite ? `<span class="badge badge-gold">⭐ ${isHe ? "מועדף" : "Fav"}</span>` : ""}
@@ -3724,25 +3786,18 @@ function renderFavoritesGrid() {
     };
   });
 
-  // Translation is a display-only enhancement. An unavailable provider cannot
-  // keep rebuilding the grid or change the recipe subsequently saved to Firestore.
-  const targetLang = state.settings.lang;
-  if (state.activeView === "favorites" && !renderFavoritesGrid._translating) {
-    const candidates = filtered.filter(r => needsTranslationTo(r.title, targetLang) || needsTranslationTo(r.description, targetLang))
-      .filter(r => !favoriteTranslations.has(favoriteTranslationKey(r, targetLang))).slice(0, 12);
-    if (candidates.length) {
-      renderFavoritesGrid._translating = true;
-      Promise.all(candidates.map(async r => {
-        const key = favoriteTranslationKey(r, targetLang);
-        const [title, description] = await Promise.all([translateTextSmart(r.title, targetLang), translateTextSmart(r.description, targetLang)]);
-        favoriteTranslations.set(key, { title: title || r.title, description: description || r.description });
-        return title !== r.title || description !== r.description;
-      })).then(results => {
-        renderFavoritesGrid._translating = false;
-        if (results.some(Boolean) && state.activeView === "favorites" && state.settings.lang === targetLang) renderFavoritesGrid();
-      }).catch(() => { renderFavoritesGrid._translating = false; });
-    }
+  if (totalFiltered > filtered.length) {
+    const more = document.createElement("button");
+    more.id = "favMoreBtn"; more.type = "button"; more.className = "btn btn-glass";
+    more.style.cssText = "display:block;margin:14px auto;";
+    more.textContent = isHe ? `הצג עוד (${totalFiltered - filtered.length})` : `Show more (${totalFiltered - filtered.length})`;
+    more.onclick = () => { favLimit += FAV_PAGE; favRenderLast = 0; renderFavoritesGrid(); };
+    grid.parentNode.insertBefore(more, grid.nextSibling);
   }
+
+  // Translation is a display-only enhancement. It patches card text in place (never rebuilds
+  // the grid), runs in small paced batches, and backs off when the provider keeps failing.
+  scheduleFavoriteTranslation(filtered, state.settings.lang, favRenderGen);
   tryApplyPendingScroll();
 }
 
