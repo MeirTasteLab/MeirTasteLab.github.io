@@ -3,14 +3,14 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="tastelab-release" content="r13" />
+  <meta name="tastelab-release" content="r15" />
   <meta name="theme-color" content="#090d16" />
   <meta name="author" content="מאיר חדד (Meir Hadad)" />
   <title>MEIR TASTE LAB — המטבח החכם</title>
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/png" href="./icon.png" />
   <link rel="apple-touch-icon" href="./icon-192.png" />
-  <link rel="stylesheet" href="./styles-r13.css" />
+  <link rel="stylesheet" href="./styles-r15.css" />
 </head>
 <body>
   <aside id="bootFallback" class="boot-fallback" hidden role="status">
@@ -20,6 +20,11 @@
   <div id="workspaceLoading" class="modal-overlay" hidden role="status" aria-live="polite" tabindex="-1">
     <div class="panel-box glass"><p>בודק את הגישה לספר החשבון / Checking account access…</p><button id="btnSkipWorkspaceCheck" type="button" class="btn btn-glass">פתחו את הספר המקומי / Use local cookbook</button></div>
   </div>
+  <aside id="siteUpdateNotice" class="site-update-notice glass" hidden role="status">
+    <span id="siteUpdateLabel">גרסה חדשה מוכנה. שמרו עבודה פתוחה ואז רעננו.</span>
+    <button id="btnSiteUpdate" type="button" class="btn btn-xs btn-accent">רענן</button>
+    <button id="btnDismissSiteUpdate" type="button" class="btn btn-xs btn-glass" aria-label="סגור">✕</button>
+  </aside>
   <div id="globalTopLoader" class="global-top-loader hidden"></div>
 
   <!-- Quick Admin CMS Popover Menu (נפתח מכפתור 🛠️ בכותרת — אפס גובה מבוזבז על עמוד ההחלקות) -->
@@ -66,7 +71,7 @@
       <div class="brand-stack">
         <div class="brand-name-row" dir="ltr"><span class="brand-cut-pill">MEIR TASTE LAB</span></div>
       </div>
-    </button><button type="button" id="syncBadge" class="sync-badge" aria-live="polite" aria-controls="cloudStatusPopover" aria-expanded="false">🟠 מצב מקומי</button></div>
+    </button><button type="button" id="syncBadge" class="sync-badge" aria-live="polite" aria-controls="cloudStatusPopover" aria-expanded="false">● בודק חיבור…</button></div>
     <div class="header-actions">
       <button type="button" id="btnHeaderCmsMenu" class="icon-btn cms-admin-btn hidden" title="ניהול ועריכת האתר (CMS)" aria-label="ניהול ועריכת האתר">🛠️</button>
       <button id="btnQuickRandom" class="icon-btn" title="מה לבשל היום? (הפתעה)">🎲</button>
@@ -80,7 +85,7 @@
       </button>
     </div>
   </header>
-  <aside id="cloudStatusPopover" class="cloud-status-popover glass" hidden aria-label="מצב סנכרון">
+  <aside id="cloudStatusPopover" class="cloud-status-popover glass" tabindex="-1" hidden aria-label="מצב סנכרון">
           <p id="personalCloudStatus" class="muted-text" role="status" hidden></p>
           <small id="lastVerifiedCloud" class="muted-text" hidden></small>
           <div class="btn-row compact-cloud-actions">
@@ -436,10 +441,25 @@
     <section id="view-account" class="view">
       <div class="section-header">
         <h2>⚙️ הגדרות</h2>
-        <p class="muted-text">TasteLab r13</p>
+        <p class="muted-text">TasteLab r15</p>
       </div>
 
       <div class="settings-grid">
+        <div class="account-connection-card glass" id="accountConnectionCard" data-state="pending">
+          <div class="account-connection-avatar" aria-hidden="true">
+            <span id="accountConnectionAvatarFallback">👤</span>
+            <img id="accountConnectionAvatar" width="48" height="48" alt="" hidden />
+          </div>
+          <div class="account-connection-copy">
+            <strong id="accountConnectionName">חשבון Google</strong>
+            <bdi id="accountConnectionEmail" class="muted-text" hidden></bdi>
+            <div class="account-connection-status" role="status">
+              <span class="account-connection-dot" aria-hidden="true"></span>
+              <span id="accountConnectionStatus">בודק חיבור…</span>
+            </div>
+          </div>
+          <button type="button" id="btnAccountConnectionDetails" class="btn btn-xs btn-glass" aria-expanded="false" aria-controls="cloudStatusPopover">פרטי חיבור</button>
+        </div>
        <div class="glass panel-box">
           <h3 id="accLangHeading">🌐 שפת האתר ותרגום מתכונים חכם</h3>
           <p id="accLangDesc" class="muted-text">מתרגם אוטומטית את כל הממשק, הרכיבים, יחידות המידה ושלבי ההכנה לשפה שבחרת (מסונכרן לענן).</p>
@@ -537,6 +557,17 @@
           </div>
           <p id="apiKeysSubtitle" class="muted-text">מפתחות API נשמרים בדפדפן בלבד ונשלחים לספק המתאים בעת שימוש. אין להזין אותם במכשיר משותף. מומלץ במיוחד להזין מפתח <strong>Google Gemini</strong> חינמי — הוא פותח את כל יכולות ה-AI, התרגום, סריקת התמונות וחיפוש הסרטונים החי מכל הרשת.</p>
 
+          <div class="btn-row api-check-actions">
+            <select id="apiTestProvider" autocomplete="off" aria-label="ספק לבדיקה" class="input-glass" style="width:auto;max-width:100%">
+              <option value="all" selected>כל המפתחות שהוזנו</option><option value="gemini">Gemini</option><option value="groq">Groq</option>
+              <option value="openrouter">OpenRouter</option><option value="spoonacular">Spoonacular</option><option value="youtube">YouTube</option>
+            </select>
+            <button id="btnTestAiKeys" type="button" class="btn btn-glass">בדוק את כל המפתחות</button>
+            <button id="btnTestProviderModel" type="button" class="btn btn-xs btn-glass" hidden>בדיקת מענה מהמודל</button>
+          </div>
+          <p id="apiTestHint" class="muted-text"></p>
+          <div id="apiTestOut" role="status" aria-live="polite" class="api-check-summary muted-text"></div>
+
           <div class="api-keys-grid">
             <!-- 1. Gemini (Recommended) -->
             <div class="api-key-card api-card-featured">
@@ -551,7 +582,7 @@
               </div>
               <p class="api-card-desc">שף AI, סריקת תמונות מתכונים, תרגום קולינרי מדויק וחיפוש סרטוני הדרכה חיים מ-TikTok, Instagram, Vimeo, YouTube ואתרי שפים.</p>
               <div class="api-input-wrap">
-                <input id="inpGeminiKey" aria-label="מפתח Gemini" type="password" dir="ltr" class="input-glass" placeholder="AIzaSy..." autocomplete="off" />
+                <input id="inpGeminiKey" aria-label="מפתח Gemini" type="password" dir="ltr" class="input-glass" placeholder="AIzaSy..." autocomplete="off" autocapitalize="off" spellcheck="false" autocorrect="off" />
                 <button type="button" class="api-eye-btn" data-toggle-vis="inpGeminiKey" title="הצג/הסתר">👁️</button>
               </div>
             </div>
@@ -569,7 +600,7 @@
               </div>
               <p class="api-card-desc">מנוע גיבוי אולטרה-מהיר וחינמי לתחליפי רכיבים, הסברי שלבים ובניית מתכונים.</p>
               <div class="api-input-wrap">
-                <input id="inpGroqKey" aria-label="מפתח Groq" type="password" dir="ltr" class="input-glass" placeholder="gsk_..." autocomplete="off" />
+                <input id="inpGroqKey" aria-label="מפתח Groq" type="password" dir="ltr" class="input-glass" placeholder="gsk_..." autocomplete="off" autocapitalize="off" spellcheck="false" autocorrect="off" />
                 <button type="button" class="api-eye-btn" data-toggle-vis="inpGroqKey" title="הצג/הסתר">👁️</button>
               </div>
             </div>
@@ -587,7 +618,7 @@
               </div>
               <p class="api-card-desc">מרחיב את מאגר החיפוש העולמי בעוד מאות אלפי מתכונים, תזונה וסינון דיאטות.</p>
               <div class="api-input-wrap">
-                <input id="inpSpoonacularKey" aria-label="מפתח Spoonacular" type="password" dir="ltr" class="input-glass" placeholder="Spoonacular API key..." autocomplete="off" />
+                <input id="inpSpoonacularKey" aria-label="מפתח Spoonacular" type="password" dir="ltr" class="input-glass" placeholder="Spoonacular API key..." autocomplete="off" autocapitalize="off" spellcheck="false" autocorrect="off" />
                 <button type="button" class="api-eye-btn" data-toggle-vis="inpSpoonacularKey" title="הצג/הסתר">👁️</button>
               </div>
             </div>
@@ -608,7 +639,7 @@
               </div>
               <p class="api-card-desc">עובד מכל חשבון Google: לחץ "1. הפעל API" (Enable), ואז "2. מפתחות API" ← Create Credentials ← API key והעתק לכאן.</p>
               <div class="api-input-wrap">
-                <input id="inpYoutubeKey" aria-label="מפתח YouTube" type="password" dir="ltr" class="input-glass" placeholder="AIzaSy..." autocomplete="off" />
+                <input id="inpYoutubeKey" aria-label="מפתח YouTube" type="password" dir="ltr" class="input-glass" placeholder="AIzaSy..." autocomplete="off" autocapitalize="off" spellcheck="false" autocorrect="off" />
                 <button type="button" class="api-eye-btn" data-toggle-vis="inpYoutubeKey" title="הצג/הסתר">👁️</button>
               </div>
             </div>
@@ -626,23 +657,15 @@
               </div>
               <p class="api-card-desc">ערוץ גיבוי נוסף למודלים חינמיים במקרה של עומס בספקים האחרים.</p>
               <div class="api-input-wrap">
-                <input id="inpOpenRouterKey" aria-label="מפתח OpenRouter" type="password" dir="ltr" class="input-glass" placeholder="sk-or-..." autocomplete="off" />
+                <input id="inpOpenRouterKey" aria-label="מפתח OpenRouter" type="password" dir="ltr" class="input-glass" placeholder="sk-or-..." autocomplete="off" autocapitalize="off" spellcheck="false" autocorrect="off" />
                 <button type="button" class="api-eye-btn" data-toggle-vis="inpOpenRouterKey" title="הצג/הסתר">👁️</button>
               </div>
             </div>
           </div>
 
-          <div class="btn-row">
+          <div class="btn-row api-save-row">
             <button id="btnSaveSettings" class="btn btn-primary">💾 שמור הגדרות</button>
-            <select id="apiTestProvider" autocomplete="off" aria-label="ספק לבדיקה" class="input-glass" style="width:auto;max-width:100%">
-              <option value="all" selected>כל המפתחות שהוזנו</option><option value="gemini">Gemini</option><option value="groq">Groq</option>
-              <option value="openrouter">OpenRouter</option><option value="spoonacular">Spoonacular</option><option value="youtube">YouTube</option>
-            </select>
-            <button id="btnTestAiKeys" type="button" class="btn btn-glass">בדוק את כל המפתחות</button>
-            <button id="btnTestProviderModel" type="button" class="btn btn-xs btn-glass" hidden>בדיקת מענה מהמודל</button>
           </div>
-          <p id="apiTestHint" class="muted-text"></p>
-          <div id="apiTestOut" role="status" aria-live="polite" class="muted-text" style="line-height:1.7;"></div>
         </div>
         <!-- Site Full CMS Entry Card inside Account -->
         <div id="accountCmsCard" class="glass panel-box full-span hidden" style="border-color:var(--border-gold);">
@@ -828,10 +851,15 @@
       window.addEventListener('error', e => { if (e.target?.id === 'tasteLabScript') showFallback(); }, true);
       setTimeout(showFallback, 8500);
       if ('serviceWorker' in navigator) {
+        let hadController = Boolean(navigator.serviceWorker.controller);
+        navigator.serviceWorker.addEventListener('controllerchange', () => {
+          if (hadController) document.getElementById('siteUpdateNotice').hidden = false;
+          hadController = true;
+        });
         navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).catch(() => {});
       }
     })();
   </script>
-  <script type="module" src="./app-r13.js" id="tasteLabScript"></script>
+  <script type="module" src="./app-r15.js" id="tasteLabScript"></script>
 </body>
 </html>
