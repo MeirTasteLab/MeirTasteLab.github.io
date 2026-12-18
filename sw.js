@@ -1,10 +1,10 @@
-const RELEASE = 'r15';
+const RELEASE = 'r16';
 const SCOPE = new URL(self.registration.scope);
 const PREFIX = `tastelab-shell:${self.registration.scope}:`;
 const CACHE = PREFIX + '2026-12-17-orange-' + RELEASE;
 const SHELL = new URL('index.html', SCOPE).href;
 const VERSION_MARKER = `<meta name="tastelab-release" content="${RELEASE}" />`;
-const CORE = ['index.html', 'app-r15.js', 'styles-r15.css', 'recovery.html', 'manifest.json', 'icon.png', 'icon-192.png', 'recipe-placeholder.svg'];
+const CORE = ['index.html', 'app-r16.js', 'styles-r16.css', 'recovery.html', 'manifest.json', 'icon.png', 'icon-192.png', 'recipe-placeholder.svg'];
 const ASSETS = new Map(CORE.map(file => {
   const url = new URL(file, SCOPE);
   return [url.pathname, url.href];
@@ -18,7 +18,7 @@ self.addEventListener('install', event => {
     if (!shell.ok || !(await shell.clone().text()).includes(VERSION_MARKER)) throw Error('Waiting for matching TasteLab release');
     await cache.addAll([...ASSETS.values()].filter(url => url !== SHELL).map(url => new Request(url, options)));
     await cache.put(SHELL, shell);
-    // Existing tabs stay on the document they already loaded. The next navigation sees r15.
+    // Existing tabs stay on the document they already loaded. The next navigation sees r16.
     await self.skipWaiting();
   })());
 });

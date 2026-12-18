@@ -3,14 +3,14 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="tastelab-release" content="r15" />
+  <meta name="tastelab-release" content="r16" />
   <meta name="theme-color" content="#090d16" />
   <meta name="author" content="מאיר חדד (Meir Hadad)" />
   <title>MEIR TASTE LAB — המטבח החכם</title>
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/png" href="./icon.png" />
   <link rel="apple-touch-icon" href="./icon-192.png" />
-  <link rel="stylesheet" href="./styles-r15.css" />
+  <link rel="stylesheet" href="./styles-r16.css" />
 </head>
 <body>
   <aside id="bootFallback" class="boot-fallback" hidden role="status">
@@ -92,6 +92,7 @@
             <button id="btnGoogleSignIn" class="btn btn-sm btn-accent">התחבר עם Google</button>
             <button id="btnGoogleSignOut" class="btn btn-xs btn-glass hidden">התנתק מ־Google</button>
             <button id="btnRecheckPersonalCloud" type="button" class="btn btn-xs btn-glass" hidden>נסה שוב</button>
+            <button id="btnRetryPendingCloud" type="button" class="btn btn-xs btn-glass" hidden>נסו לסנכרן שוב</button>
             <button id="btnDownloadPersonalDrafts" type="button" class="btn btn-xs btn-glass" hidden>עותק טיוטות ממתינות</button>
           </div>
           <details class="compact-cloud-advanced"><summary>פרטי חיבור</summary>
@@ -118,17 +119,27 @@
  <!-- TAB 0 (MAIN HOME): TINDER-STYLE INFINITE RECIPE SWIPE -->
     <section id="view-swipe" class="view active">
       <div class="swipe-controls-top">
-        <div class="swipe-filter-pills" id="swipeCategoryPills">
-          <button class="pill active" data-swipe-cat="all">✨ הכל</button>
-          <button class="pill" data-swipe-cat="Seafood">🐟 דגים</button>
-          <button class="pill" data-swipe-cat="Chicken">🍗 עוף</button>
-          <button class="pill" data-swipe-cat="Beef">🥩 בשר</button>
-          <button class="pill" data-swipe-cat="Pasta">🍝 פסטה</button>
-          <button class="pill" data-swipe-cat="Soup">🍲 מרקים</button>
-          <button class="pill" data-swipe-cat="Vegetarian">🥗 צמחוני</button>
-          <button class="pill" data-swipe-cat="Dessert">🍰 קינוחים</button>
+        <div class="swipe-filter-pills" id="swipeCategoryPills" role="group" aria-label="סוגי מתכונים בגלה">
+          <button type="button" class="pill active" aria-pressed="true" data-swipe-cat="all">✨ הכל</button>
+          <button type="button" class="pill" aria-pressed="false" data-swipe-cat="Seafood">🐟 דגים</button>
+          <button type="button" class="pill" aria-pressed="false" data-swipe-cat="Chicken">🍗 עוף</button>
+          <button type="button" class="pill" aria-pressed="false" data-swipe-cat="Beef">🥩 בשר</button>
+          <button type="button" class="pill" aria-pressed="false" data-swipe-cat="Pasta">🍝 פסטה</button>
+          <button type="button" class="pill" aria-pressed="false" data-swipe-cat="Dessert">🍰 קינוחים</button>
+          <button type="button" class="pill" aria-pressed="false" data-swipe-cat="Drinks">🥤 שתייה</button>
+          <button type="button" class="pill" aria-pressed="false" data-swipe-cat="Salad">🥗 סלטים</button>
+          <button type="button" class="pill" aria-pressed="false" data-swipe-cat="Soup">🍲 מרקים</button>
+          <button type="button" class="pill" aria-pressed="false" data-swipe-cat="Vegetarian">🥕 צמחוני</button>
+          <button type="button" class="pill" aria-pressed="false" data-swipe-cat="Breakfast">🍳 ארוחת בוקר</button>
+          <button type="button" class="pill" aria-pressed="false" data-swipe-cat="Vegan">🌱 טבעוני</button>
+          <button type="button" class="pill" aria-pressed="false" data-swipe-cat="Side">🍚 תוספות</button>
+          <button type="button" class="pill" aria-pressed="false" data-swipe-cat="Starter">🍽️ מנות ראשונות</button>
         </div>
-        <button id="btnUndoSwipe" class="btn btn-xs btn-glass" disabled title="בטל החלקה אחרונה">↩️ <span>חזור</span></button>
+        <div class="swipe-type-tools">
+          <button id="btnMoreSwipeCategories" type="button" class="btn btn-xs btn-glass" aria-controls="swipeCategoryPills" aria-expanded="false">סוגים</button>
+          <button id="btnUndoSwipe" class="btn btn-xs btn-glass" disabled title="בטל החלקה אחרונה">↩️ <span>חזור</span></button>
+        </div>
+        <span id="swipeTypeStatus" class="visually-hidden" role="status"></span>
       </div>
 
       <div id="swipeStage" class="swipe-stage">
@@ -152,19 +163,19 @@
       <div class="swipe-actions">
         <button class="action-fab fab-nope" data-swipe-action="nope" title="לא בשבילי (שמאלה)">
           <span class="fab-icon">✕</span>
-          <span class="fab-label">NOPE</span>
+          <span class="fab-label">לא בשבילי</span>
         </button>
         <button class="action-fab fab-hide" data-swipe-action="hide" title="הסתר (למטה)">
           <span class="fab-icon">🚫</span>
-          <span class="fab-label">HIDE</span>
+          <span class="fab-label">הסתר</span>
         </button>
         <button class="action-fab fab-cooked" data-swipe-action="cooked" title="הכנתי ואהבתי (למעלה)">
           <span class="fab-icon">👨‍🍳</span>
-          <span class="fab-label">COOKED</span>
+          <span class="fab-label">הכנתי</span>
         </button>
         <button class="action-fab fab-like" data-swipe-action="like" title="אהבתי (ימינה)">
           <span class="fab-icon">♥</span>
-          <span class="fab-label">LIKE</span>
+          <span class="fab-label">אהבתי</span>
         </button>
       </div>
       <div id="swipeHints" class="swipe-hints">ימינה: אהבתי • שמאלה: לא בשבילי • למעלה: הכנתי • למטה: הסתר • לחיצה: מתכון מלא</div>
@@ -441,7 +452,7 @@
     <section id="view-account" class="view">
       <div class="section-header">
         <h2>⚙️ הגדרות</h2>
-        <p class="muted-text">TasteLab r15</p>
+        <p class="muted-text">TasteLab r16</p>
       </div>
 
       <div class="settings-grid">
@@ -860,6 +871,6 @@
       }
     })();
   </script>
-  <script type="module" src="./app-r15.js" id="tasteLabScript"></script>
+  <script type="module" src="./app-r16.js" id="tasteLabScript"></script>
 </body>
 </html>
