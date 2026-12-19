@@ -1625,6 +1625,15 @@ function fixCommonCulinaryHebrew(text = "") {
 }
 
 const REVIEWED_HE_RECIPE_TEXT = new Map(Object.entries({
+  "Tahini Lentils": "עדשים בטחינה",
+  "In a jug, mix the tahini with the zest and juice of the lemon and 50ml of cold water to make a runny dressing. Season to taste, then set aside.": "ערבבו בקנקן את הטחינה עם גרידת הלימון, מיץ הלימון ו־50 מ״ל מים קרים לקבלת רוטב נוזלי. תבלו לפי הטעם והניחו בצד.",
+  "Heat the oil in a wok or large frying pan over a medium-high heat. Add the red onion, along with a pinch of salt, and fry for 2 mins until starting to soften and colour. Add the garlic, pepper, green beans and courgette and fry for 5 min, stirring frequently.": "חממו את השמן בווק או במחבת גדולה על אש בינונית־גבוהה. הוסיפו את הבצל הסגול וקורט מלח וטגנו 2 דקות עד שהבצל מתחיל להתרכך ולקבל צבע. הוסיפו את השום, הפלפל, השעועית הירוקה והקישוא וטגנו 5 דקות, תוך ערבוב תכוף.",
+  "Tip in the kale, lentils and the tahini dressing. Keep the pan on the heat for a couple of mins, stirring everything together until the kale is wilted and it’s all coated in the creamy dressing.": "הוסיפו את הקייל, העדשים ורוטב הטחינה. השאירו את המחבת על האש עוד כשתי דקות וערבבו עד שהקייל מתרכך והרוטב הקרמי מצפה את כל המרכיבים.",
+  "Falafel Pita Sandwich with Tahini Sauce": "פיתה עם פלאפל ורוטב טחינה",
+  "Preheat the oven to 450 degrees F (230 degrees C). Place falafel on a baking sheet.": "חממו את התנור ל־230 מעלות צלזיוס (450 מעלות פרנהייט). סדרו את כדורי הפלאפל על תבנית אפייה.",
+  "Bake in the preheated oven until heated through, 8 to 10 minutes.": "אפו בתנור שחומם מראש 8 עד 10 דקות, עד שכדורי הפלאפל חמים גם במרכז.",
+  "While falafel bake, whisk tahini, water, lemon juice, garlic, and paprika together in a bowl.": "בזמן שכדורי הפלאפל נאפים, טרפו בקערה טחינה, מים, מיץ לימון, שום ופפריקה.",
+  "Cut about 1 inch from the top of each pita to form a pocket. Add 2 falafel to each pita with equal amounts lettuce, tomato, cucumber, pickle, and red onion. Drizzle each with about 1 tablespoon tahini sauce and some harissa.": "חתכו כ־1 אינץ׳ מהקצה העליון של כל פיתה כדי לפתוח כיס. הכניסו לכל פיתה 2 כדורי פלאפל וכמות שווה של חסה, עגבנייה, מלפפון, מלפפון חמוץ ובצל סגול. זלפו לכל פיתה כ־1 כף רוטב טחינה ומעט אריסה.",
   "Egg Drop Soup": "מרק ביצים סיני",
   "Apple Slice Pancakes": "פנקייקים עם פרוסות תפוח",
   "Bolita di Keshi": "בוליטה די קשי (כדורי גבינה)",
@@ -1654,7 +1663,7 @@ const CULINARY_HE = new Map(Object.entries({
   "fennel":"שומר", "medium":"בינוניים", "tbs chopped":"כפות, קצוצה", "juice of 1":"מיץ מלימון 1", "cherry tomatoes":"עגבניות שרי", "salmon":"סלמון", "black olives":"זיתים שחורים", "to serve":"להגשה", "ginger garlic paste":"משחת ג׳ינג׳ר ושום", "cayenne pepper":"פלפל קאיין", "curry powder":"אבקת קארי", "garam masala":"גראם מסאלה", "ground turmeric":"כורכום טחון", "ground cumin":"כמון טחון", "red potatoes":"תפוחי אדמה אדומים", "large":"גדולים", "cilantro":"כוסברה",
   "egg plants":"חצילים", "eggplant":"חציל", "eggplants":"חצילים", "aubergine":"חציל", "callaloo":"עלי קאללו", "pumpkin":"דלעת", "saltfish":"דג מומלח", "salt fish":"דג מומלח", "chopped spinach":"תרד קצוץ", "prepare and measure all ingredients before heating the stove.":"הכינו ומדדו את כל הרכיבים לפני הדלקת הכיריים.", "prepare all ingredients in order before cooking.":"הכינו את כל הרכיבים לפי הסדר לפני הבישול.", "small":"קטנים", "leaves":"עלים", "diced":"חתוך לקוביות", "chopped":"קצוץ", "cloves chopped":"שיניים קצוצות",
   "portuguese prego with green piri-piri":"כריך פרגו פורטוגלי עם פירי־פירי ירוק", "beef fillet":"פילה בקר", "vinegar":"חומץ", "sherry vinegar":"חומץ שרי", "parsley":"פטרוזיליה", "ciabatta":"ג׳בטה", "rocket":"עלי רוקט", "basil leaves":"עלי בזיליקום", "jalapeno":"פלפל חלפיניו", "spring onions":"בצל ירוק", "caster sugar":"סוכר דק", "small bunch":"צרור קטן", "handfulls":"חופנים", "tbs":"כפות",
-  "biss jaggery modak": "מודק עם סוכר ג׳אגרי", "coconut flakes": "פתיתי קוקוס", "brown sugar": "סוכר חום", "dried fruit": "פירות מיובשים",
+  "tblsp":"כפות", "paprika":"פפריקה", "lettuce":"חסה", "cucumber":"מלפפון", "tahini":"טחינה", "zest and juice of 1":"גרידה ומיץ של 1 לימון", "red onions":"בצל סגול", "clove peeled crushed":"שן קלופה וכתושה", "yellow pepper":"פלפל צהוב", "thinly sliced":"פרוס דק", "green beans":"שעועית ירוקה", "courgettes":"קישואים", "sliced":"פרוס", "kale":"קייל", "g shredded":"גרם, קצוץ לרצועות", "lentils":"עדשים", "g pack":"גרם בחבילה", "falafel":"כדורי פלאפל", "pita bread":"פיתות", "dill pickles":"מלפפונים חמוצים בשמיר", "harissa spice":"תבלין אריסה", "handfulls":"חופנים", "small bunch":"צרור קטן", "large":"גדולים", "small":"קטנים", "chopped":"קצוצים", "diced":"חתוכים לקוביות", "leaves":"עלים", "caster sugar":"סוכר דק", "biss jaggery modak": "מודק עם סוכר ג׳אגרי", "coconut flakes": "פתיתי קוקוס", "brown sugar": "סוכר חום", "dried fruit": "פירות מיובשים",
   "sugar": "סוכר", "white sugar": "סוכר לבן", "powdered sugar": "אבקת סוכר", "jaggery": "סוכר ג׳אגרי", "coconut": "קוקוס", "desiccated coconut": "קוקוס טחון", "cardamom": "הל", "cardamom powder": "הל טחון", "cinnamon": "קינמון", "vanilla": "וניל", "vanilla extract": "תמצית וניל", "flour": "קמח", "rice flour": "קמח אורז", "water": "מים", "salt": "מלח", "black pepper": "פלפל שחור", "pepper": "פלפל", "olive oil": "שמן זית", "vegetable oil": "שמן צמחי", "butter": "חמאה", "ghee": "גהי (חמאה מזוקקת)", "milk": "חלב", "cream": "שמנת", "yogurt": "יוגורט", "eggs": "ביצים", "egg": "ביצה", "chicken": "עוף", "chicken breast": "חזה עוף", "beef": "בקר", "rice": "אורז", "garlic": "שום", "onion": "בצל", "onions": "בצלים", "ginger": "ג׳ינג׳ר", "lemon": "לימון", "lemon juice": "מיץ לימון", "carrot": "גזר", "tomatoes": "עגבניות", "tomato": "עגבנייה", "potatoes": "תפוחי אדמה", "soy sauce": "רוטב סויה", "peanuts": "בוטנים", "shrimp": "שרימפס", "pork": "חזיר"
 }));
 const SWIPE_LABELS_HE = { like:"אהבתי", cooked:"הכנתי", hide:"הסתר", nope:"לא בשבילי" };
@@ -1732,7 +1741,7 @@ async function translateRecipeSlots(slots, lang, {strict=false,maxIndividual=Inf
   // A few compact requests first; if a provider drops delimiters, validate and retry each missing field.
   for (let i = 0; i < chunks.length; i += 2) await Promise.all(chunks.slice(i,i+2).map(async group => {
     const joined = group.map(s => s.source.replace(/\s+/g," ")).join(sep);
-    if (scope!==workspace) return;
+    if (scope!==workspace || Date.now()<trRetryAfter) return;
     const result = group.length > 1 ? (await requestTranslation(joined,lang)).split(/\s*§§§\s*/) : [];
     for (let j=0; j<group.length && scope===workspace; j+=4) await Promise.all(group.slice(j,j+4).map(async (s,index) => {
       const maybe = result.length === group.length ? localRecipeText(result[j+index],lang) : "";
@@ -2378,6 +2387,7 @@ function populateEditorForm(rec) {
   document.getElementById("edIngredients").value = (rec.ingredients || []).map(i => `${i.amount || ""} | ${i.unit || ""} | ${i.name || ""}`).join("\n");
   document.getElementById("edSteps").value = (rec.steps || []).map(s => `${s.text || ""}${s.videoUrl ? " | " + s.videoUrl : ""}`).join("\n");
   document.getElementById("edTips").value = rec.tips || "";
+  renderSyncOverview();
   form.scrollIntoView({ behavior: "smooth" });
 }
 
@@ -2916,13 +2926,16 @@ async function readRecipeSource(url,signal,kind='json',timeout=6500) {
     });
   } catch {return null;}
 }
-async function nextOpenRecipeBatch(open,{signal,current,hasId=()=>false,need=6,allowRemote=true,onPhotoRecipe}) {
+async function nextOpenRecipeBatch(open,{signal,current,hasId=()=>false,skipTitle=()=>false,need=6,allowRemote=true,onPhotoRecipe,onRead}) {
   const plans=open.plans.filter(x=>allowRemote||OPEN_PACK_PROVIDERS.includes(x.provider));
   if(!plans.length) return [];
-  const read=(url,kind)=>readRecipeSource(url,signal,kind);
-  for(let probe=0;probe<plans.length&&current();probe++){
+  const read=(url,kind)=>{onRead?.();return readRecipeSource(url,signal,kind);};
+  const limit=onPhotoRecipe ? Math.min(2,plans.length) : plans.length;
+  // Count active plans, not exhausted ones, toward the photographed feed's per-slice limit.
+  for(let probe=0,active=0;probe<plans.length&&active<limit&&current();probe++){
     const plan=plans[open.turn++%plans.length];
     if(open.errors.has(plan.key)||open.states.get(plan.key)?.done) continue;
+    active++;
     const cursor=open.states.get(plan.key)||{offset:0,buffer:[],done:false,pageEnd:false};
     open.states.set(plan.key,cursor);
     if(OPEN_PACK_PROVIDERS.includes(plan.provider)) {
@@ -2966,7 +2979,7 @@ async function nextOpenRecipeBatch(open,{signal,current,hasId=()=>false,need=6,a
       if(cursor.buffer.length)pending.unshift(...cursor.buffer.splice(0,Math.min(4,need)));
     } else {
       while(cursor.buffer.length && pending.length<Math.min(3,need)) {
-        const item=cursor.buffer.shift();if(!hasId('usp_'+item.slug))pending.push(item);
+        const item=cursor.buffer.shift();if(!hasId('usp_'+item.slug)&&!skipTitle(item.name))pending.push(item);
       }
     }
     const rows=await Promise.all(pending.map(async item=>{
@@ -3062,7 +3075,7 @@ function rememberSource(map,key,value,limit) {
 function getSwipeSearchRun(selected) {
   const keys=selectedSourceKeys(selected.length?selected:MEAL_DEFAULT_TYPES);
   const signature=JSON.stringify([workspace,state.settings.lang,selected,state.settings.kosherMode,state.settings.noFishDairy,state.settings.allergies,state.settings.customExclusions,state.customExclusionsEn,getVerifiedTabDiet(),keys,navigator.onLine]);
-  if (swipeSearchRun?.signature!==signature) swipeSearchRun={signature,keys,sources:new Map(),attempted:new Set(),bad:new Map(),turn:0,auto:0,emptySince:0,emptyBatches:0,resumeTried:false,haveCatalog:false,open:initOpenRun(selected,"","",navigator.onLine,true),reserve:[],photoHeld:new Map()};
+  if (swipeSearchRun?.signature!==signature) swipeSearchRun={signature,keys,sources:new Map(),attempted:new Set(),bad:new Map(),turn:0,auto:0,emptySince:0,emptyBatches:0,mealReads:0,openReads:0,reviewedTried:false,resumeTried:false,haveCatalog:false,open:initOpenRun(selected,"","",navigator.onLine,true),reserve:[],photoHeld:new Map()};
   return swipeSearchRun;
 }
 function stageSourcePaths(key) {
@@ -3091,7 +3104,7 @@ function moreSwipeCandidates(run) {
   return run.keys.some(k=>!run.sources.has(k) && !run.bad.has(`list:${k}`)) || [...run.sources.values()].some(src=>src.offset<src.rows.length);
 }
 let mealDbRetryAt=0;
-async function scanSwipeSources({run,selected,read,current,addBatch}) {
+async function scanSwipeSources({run,selected,read,current,addBatch,skipTitle}) {
   const started=performance.now();
   const want=state.deck.length?8:5;
   for(let round=0; round<2 && current() && Date.now()>=mealDbRetryAt && performance.now()-started<8200;round++) {
@@ -3106,7 +3119,7 @@ async function scanSwipeSources({run,selected,read,current,addBatch}) {
         if (!src || src.offset>=src.rows.length) {skipped++;continue;}
         skipped=0;
         const item=src.rows[src.offset++], own=`mdb_${item.id}`;
-        if (run.attempted.has(item.id) || state.savedRecipes[own] || state.seenIds.has(own) || state.deck.some(r=>r.id===own)) continue;
+        if (run.attempted.has(item.id) || state.savedRecipes[own] || state.seenIds.has(own) || state.deck.some(r=>r.id===own) || skipTitle(item.title)) continue;
         run.attempted.add(item.id); fresh.push(item);
       }
       slots-=fresh.length;
@@ -3143,7 +3156,7 @@ function retrySwipeSourceFailures(run) {
     retry.rows.push(problem.item);run.sources.set("retry",retry);run.attempted.delete(problem.item.id);
     if(!run.keys.includes("retry"))run.keys.push("retry");
   }
-  run.bad.clear(); retryOpenSources(run.open); run.auto=0; run.emptySince=0; run.emptyBatches=0; run.resumeTried=false;
+  run.bad.clear(); retryOpenSources(run.open); run.auto=0; run.emptySince=0; run.emptyBatches=0; run.mealReads=0; run.openReads=0; run.resumeTried=false; run.reviewedTried=false;
 }
 const SPOON_FEED_TYPES={Seafood:["fish","main course"],Chicken:["chicken","main course"],Beef:["beef","main course"],Pasta:["pasta","main course"],Soup:["","soup"],Salad:["","salad"],Dessert:["","dessert"],Drinks:["non-alcoholic","beverage"],Vegetarian:["","main course","vegetarian"],Vegan:["","main course","vegan"],Starter:["","appetizer"],Side:["","side dish"],Breakfast:["","breakfast"]};
 function parseSpoonFeed(row,type) {
@@ -3168,7 +3181,17 @@ function parseSpoonFeed(row,type) {
 function cancelSwipeContinuation(){clearTimeout(swipeContinueTimer);swipeContinueTimer=null;}
 let swipeTerminal = "", swipeWaitTimer = null, swipeWaitExpired = false;
 const SWIPE_WAIT_LIMIT = 4500;
-const FIRST_CARD_AUTO_MS = 26000, FIRST_CARD_AUTO_BATCHES = 8;
+// Per visible search window. Cursors and the filters survive the cap and manual continuation.
+const FIRST_CARD_AUTO_MS = 95000, FIRST_CARD_AUTO_BATCHES = 24;
+const FIRST_CARD_MEAL_READS = 96, FIRST_CARD_OPEN_READS = 52;
+const REVIEWED_MEAL_IDS = Object.freeze({53042:['Beef'],52959:['Seafood'],53453:['Chicken'],52869:['Vegetarian'],53091:['Vegetarian']});
+function canContinueSwipeRun(run) {
+  return run.emptyBatches < FIRST_CARD_AUTO_BATCHES && (!run.emptySince || performance.now()-run.emptySince < FIRST_CARD_AUTO_MS) &&
+    ((run.mealReads < FIRST_CARD_MEAL_READS && moreSwipeCandidates(run)) || (run.openReads < FIRST_CARD_OPEN_READS && moreOpenCandidates(run.open)) || run.reserve.length > 0);
+}
+function swipeContextPending() {
+  return dietaryProfilePending() || (navigator.onLine && isAccountWorkspace() && !state.cloudLoaded);
+}
 const swipeTranslationWaiters=[];
 let swipeTranslating=0;
 async function withSwipeTranslationSlot(work) {
@@ -3188,7 +3211,7 @@ function visibleSwipeCard() {
 function clearSwipeWait() { clearTimeout(swipeWaitTimer);swipeWaitTimer=null;swipeWaitExpired=false; }
 function updateSwipeStage() {
   if(state.activeView!=="swipe") {clearSwipeWait();return;}
-  const empty = !visibleSwipeCard(), pending=dietaryProfilePending();
+  const empty = !visibleSwipeCard(), pending=swipeContextPending();
   const busy = empty && (pending || state.isLoadingDeck || !!swipeContinueTimer || !!state.deck.length);
   if (!busy) clearSwipeWait();
   else if (!swipeWaitTimer && !swipeWaitExpired) swipeWaitTimer=setTimeout(()=>{
@@ -3247,13 +3270,15 @@ function patchSwipeTranslation(recipe) {
 }
 
 async function refillSwipeDeck({manual=false}={}) {
-  if (dietaryProfilePending()) {updateSwipeStage();return;}
+  if (swipeContextPending() || (!manual && document.hidden)) {updateSwipeStage();return;}
   if (manual && state.isLoadingDeck) {
     // The current bounded lookup is still active. Do not abort useful image/translation work and start it over.
     updateSwipeStage();return;
   }
   if (manual) clearSwipeWait();
   if (state.isLoadingDeck || state.deck.length >= 6 || (swipeContinueTimer && !manual)) {updateSwipeStage();return;}
+  const run=getSwipeSearchRun(state.deckCats);
+  if (!manual && !state.deck.length && run.emptyBatches && !canContinueSwipeRun(run)) {updateSwipeStage();return;}
   cancelSwipeContinuation();
   state.isLoadingDeck = true;
   swipeTerminal = "";
@@ -3261,7 +3286,6 @@ async function refillSwipeDeck({manual=false}={}) {
   state.deckAbortCtrl?.abort(); const ctrl=state.deckAbortCtrl=new AbortController();
   const current=()=>reqSeq===state.deckReqSeq && selected===state.deckCats && lang===state.settings.lang && !ctrl.signal.aborted;
   updateSwipeStage();
-  const run=getSwipeSearchRun(selected);
   if(manual) {
     retrySwipeSourceFailures(run);
     for(const r of run.photoHeld.values()){const src=recommendationPhoto(r);badRecipePhotos.delete(src);readyRecipePhotos.delete(src);}
@@ -3269,6 +3293,7 @@ async function refillSwipeDeck({manual=false}={}) {
   let networkFailed = false;
   const profile = buildRecipeTasteProfile(), queued = new Set(state.deck.map(d => d.id));
   const aliases=existingRecipeAliases([...state.deck,...Object.values(state.savedRecipes).filter(r=>r?.isMine!==true)]);
+  const skipTitle = title => {const alias=recipeTextKey(title);return Boolean(alias && (aliases.has(alias)||currentShownSwipeTitles().has(alias)));};
   const publish = r => {
     if (!current() || !isRecipeAllowedForFeed(r) || !matchesSwipeTypes(r,selected) || !canShowRecipePhoto(r)) return;
     if (state.savedRecipes[r.id] || state.seenIds.has(r.id) || state.deck.some(x=>x.id===r.id)) return;
@@ -3281,6 +3306,7 @@ async function refillSwipeDeck({manual=false}={}) {
     }
     if (alias) aliases.add(alias);
     if (state.deck.length>=12) { if (run.reserve.length<12) run.reserve.push(r); return; }
+    if (!state.deck.length) { run.auto=0; run.emptySince=0; run.emptyBatches=0; run.mealReads=0; run.openReads=0; }
     state.deck.push(r); // Never replace the card being read when a slower provider finishes.
     resumeSwipeId="";
     if (state.activeView==="swipe") renderSwipeDeck();
@@ -3331,7 +3357,8 @@ async function refillSwipeDeck({manual=false}={}) {
   };
   const fJson = url => {
     if (Date.now()<mealDbRetryAt) {networkFailed=true;return Promise.resolve(null);}
-    return fetchWithTimeout(url,{signal:ctrl.signal},5000,async r=>{
+    run.mealReads++;
+    return fetchWithTimeout(url,{signal:ctrl.signal,credentials:"omit",referrerPolicy:"no-referrer"},5000,async r=>{
       if (r.status===429) {
         const value=r.headers.get("Retry-After"), seconds=value && Number(value);
         const delay=Number.isFinite(seconds) ? seconds*1000 : value ? Date.parse(value)-Date.now() : NaN;
@@ -3363,6 +3390,26 @@ async function refillSwipeDeck({manual=false}={}) {
     }
     const tasks=[];
     if (!state.deck.length) { run.emptySince ||= performance.now(); run.emptyBatches++; }
+    // Try up to five reviewed Hebrew recipes in parallel with ordinary discovery.
+    // These are only IDs. The live detail and photo, dietary checks, and language gate are still required.
+    if (lang === 'he' && !run.reviewedTried && navigator.onLine && !state.deck.length) {
+      run.reviewedTried = true;
+      const enabled = selected.length ? selected : MEAL_DEFAULT_TYPES;
+      for (const [id,types] of Object.entries(REVIEWED_MEAL_IDS)) {
+        if (id===resumeMeal || !types.some(type=>enabled.includes(type) && selectedSourceKeys([type]).length) ||
+            state.savedRecipes[`mdb_${id}`] || state.seenIds.has(`mdb_${id}`) || run.attempted.has(id)) continue;
+        run.attempted.add(id);
+        tasks.push((async()=>{
+          const cached = swipeFullMeals.get(id);
+          const data = mealSourceCacheFresh(cached) ? null : await fJson(`${PUBLIC_MEALS}lookup.php?i=${id}`);
+          if (!current()) return;
+          const meal = mealSourceCacheFresh(cached) ? cached.meal : coherentMeal(data?.meals?.find(row=>String(row?.idMeal)===id));
+          if (!meal) { run.attempted.delete(id); return; }
+          rememberSource(swipeFullMeals,id,{meal,ts:Date.now()},220);
+          await addBatch([giveSwipePhotoProof(parseMealDbRecipe(meal),mealDbPhoto(meal.strMealThumb),swipeDetailsForSource(meal,'themealdb'))]);
+        })());
+      }
+    }
     // Re-verify the last TheMealDB card directly on a warm return, without blocking fresh sources.
     if (resumeMeal && navigator.onLine && current() && !state.deck.length && !state.savedRecipes[`mdb_${resumeMeal}`] && !state.seenIds.has(`mdb_${resumeMeal}`)) {
       run.resumeTried = true;
@@ -3379,12 +3426,12 @@ async function refillSwipeDeck({manual=false}={}) {
         }
       })());
     }
-    if (current() && state.deck.length<9 && moreOpenCandidates(run.open)) tasks.push((async()=>{
-      const rows=await nextOpenRecipeBatch(run.open,{signal:ctrl.signal,current,hasId:id=>queued.has(id)||state.savedRecipes[id]||state.seenIds.has(id),need:5,allowRemote:navigator.onLine,onPhotoRecipe:r=>addBatch(many([r]))});
+    if (current() && state.deck.length<9 && run.openReads<FIRST_CARD_OPEN_READS && moreOpenCandidates(run.open)) tasks.push((async()=>{
+      const rows=await nextOpenRecipeBatch(run.open,{signal:ctrl.signal,current,hasId:id=>queued.has(id)||state.savedRecipes[id]||state.seenIds.has(id),need:5,allowRemote:navigator.onLine,onPhotoRecipe:r=>addBatch(many([r])),skipTitle,onRead:()=>{run.openReads++;}});
       if (rows.length) await addBatch(many(rows));
     })());
-    if (navigator.onLine && current() && state.deck.length<9 && moreSwipeCandidates(run) && Date.now()>=mealDbRetryAt) {
-      tasks.push(scanSwipeSources({run,selected,read:fJson,current,addBatch:r=>addBatch(many(r))}));
+    if (navigator.onLine && current() && state.deck.length<9 && run.mealReads<FIRST_CARD_MEAL_READS && moreSwipeCandidates(run) && Date.now()>=mealDbRetryAt) {
+      tasks.push(scanSwipeSources({run,selected,read:fJson,current,addBatch:r=>addBatch(many(r)),skipTitle}));
     }
     const results=await Promise.allSettled(tasks);
     if (results.some(x=>x.status==="rejected")) networkFailed=true;
@@ -3398,14 +3445,13 @@ async function refillSwipeDeck({manual=false}={}) {
       const dietaryBlock=selected.length>0 && selected.every(k=>["Chicken","Beef"].includes(k)) && !selectedSourceKeys(selected).length;
       const more=Boolean(run.reserve.length)||moreOpenCandidates(run.open)||(navigator.onLine&&Date.now()>=mealDbRetryAt&&moreSwipeCandidates(run));
       if (dietaryBlock) swipeTerminal="blocked";
-      else if (more) swipeTerminal="more";
       else if (!navigator.onLine) swipeTerminal="offline";
+      else if (more) swipeTerminal="more";
       else if (run.bad.size || run.open.errors.size || networkFailed || Date.now()<mealDbRetryAt) swipeTerminal="network";
       else if (run.photoHeld.size) swipeTerminal="photos";
       else if (run.held?.size && lang==="he") swipeTerminal="hebrew";
       else swipeTerminal=selected.length===1 && selected[0]==="Drinks" ? "drinks" : "filtered";
-      if (state.deck.length) { run.emptySince=0; run.emptyBatches=0; }
-      const stillSeekingFirst = !state.deck.length && run.emptyBatches<FIRST_CARD_AUTO_BATCHES && performance.now()-run.emptySince<FIRST_CARD_AUTO_MS;
+      const stillSeekingFirst = !state.deck.length && canContinueSwipeRun(run);
       if (more && navigator.onLine && state.deck.length<4 && state.activeView==="swipe" && !document.hidden && (stillSeekingFirst || (state.deck.length && run.auto<3))) {
         const stamp=++run.auto;
         swipeContinueTimer=setTimeout(()=>{
@@ -3770,7 +3816,7 @@ function renderSwipeDeck() {
   const stack = document.getElementById("cardStack");
   if (!stack) return;
   document.getElementById("btnUndoSwipe").disabled = state.swipeHistory.length === 0 || dietaryProfilePending();
-  if (dietaryProfilePending()) {
+  if (swipeContextPending()) {
     stack.replaceChildren(); // Keep data in memory; do not display before current preferences are known.
     updateSwipeStage();
     return;
@@ -5001,6 +5047,7 @@ function getFbCfg() {
 let cloudAccessState = "checking", cloudAccessError = "", cloudAccessSource = "", cloudDataError = "";
 let stopPersonalReads = () => {}, refreshAccess = () => {};
 let accessTimer, personalTimer, personalEpoch = 0, profileReady = false, recipesReady = false, profileOnline = false, recipesOnline = false;
+let profileSnapPending = false, recipesSnapPending = false;
 let remoteProfile = null, remoteRecipes = new Map(), personalPending = new Map();
 const conflictingDrafts = new Set();
 const CLOUD_RETRY_MS = [1500,5000];
@@ -5014,6 +5061,7 @@ const PROVIDER_KEY_READY = 'tasteLabProviderKeySetupV1';
 const PROVIDER_KEY_COLLECTION = 'tasteLabProviderKeysV1';
 const BACKED_UP_PROVIDER_KEYS = ['openrouterKey','spoonacularKey'];
 const KEY_INPUTS_BY_NAME = {geminiKey:'inpGeminiKey',groqKey:'inpGroqKey',openrouterKey:'inpOpenRouterKey',spoonacularKey:'inpSpoonacularKey',youtubeKey:'inpYoutubeKey'};
+let keySyncProblem = '';
 let keyStoreStatus = 'idle', legacyKeyStatus = 'idle', providerReadEpoch = 0, keyFieldScope = '', keyInputBaseline = {}, keySaveNotice = '';
 const localBookSettingsKey = () => `tastelab:v2:local:${KEYS.SETTINGS}`;
 const oldAccountSettingsKey = () => `tastelab:v2:${cloudProject}:${workspace}:${KEYS.SETTINGS}`;
@@ -5069,49 +5117,84 @@ function stopKeySync({forget = false} = {}) {
   keyFeed = null;
   previous?.unsub?.(); previous?.unsubConfig?.();
   clearTimeout(previous?.timer);
+  clearTimeout(previous?.receiptTimer);
   keyQueueBusy = false;
   keyConflict = '';
   keyEnrollBusy = false;
   if (forget) { keyConfirmed = null; keyConfirmedScope = ''; keyDraftBase = {}; }
   keyStoreStatus = 'idle';
+  keySyncProblem = '';
+}
+function keyFeedFresh(feed = keyFeed) {
+  return Boolean(feed?.configFresh && feed?.docFresh && feed.uid === workspace && feed.scope === keyScope() && keyAuthenticated());
+}
+function expectKeyReceipt(feed, matches) {
+  if (keyFeed !== feed || (keyFeedFresh(feed) && matches(keyConfirmedHere()))) return;
+  clearTimeout(feed.receiptTimer);
+  feed.receipt = matches;
+  feed.receiptTimer = setTimeout(() => {
+    if (keyFeed !== feed || !feed.receipt) return;
+    keyStoreStatus = 'sync-error'; keySyncProblem = 'receipt-timeout';
+    if (booted) renderProviderKeyCloud();
+  }, 15000);
 }
 function startKeySync() {
   if (!navigator.onLine || !keyAuthenticated() || keyFeed) return;
-  const feed = { uid:workspace, scope:keyScope(), ref:doc(state.db,KEY_SYNC_COLLECTION,workspace), ready:false };
+  const feed = { uid:workspace, scope:keyScope(), ref:doc(state.db,KEY_SYNC_COLLECTION,workspace), ready:false, configFresh:false, docFresh:false };
   keyFeed = feed;
   keyStoreStatus = 'checking';
   const current = () => keyFeed === feed && keyAuthenticated() && workspace === feed.uid && keyScope() === feed.scope;
-  const failed = () => {
+  const failed = reason => {
     if (!current()) return;
-    stopKeySync(); keyStoreStatus = 'sync-error';
+    stopKeySync(); keyStoreStatus = 'sync-error'; keySyncProblem = reason;
     if (booted) renderProviderKeyCloud();
     if (!keyConfirmedHere()) void restoreExistingProviderKeys();
   };
-  feed.timer = setTimeout(failed, 15000);
+  const failRead = (kind, err) => failed(err?.code === 'permission-denied' || err?.code === 'unauthenticated' ? `${kind}-denied` : `${kind}-unavailable`);
+  feed.timer = setTimeout(() => failed(feed.unsub ? 'keys-timeout' : 'config-timeout'), 15000);
   const subscribeKeys = () => onSnapshot(feed.ref, {includeMetadataChanges:true}, snap => {
-    if (!current() || snap.metadata.hasPendingWrites || snap.metadata.fromCache) return;
+    if (!current()) return;
+    feed.docFresh = !snap.metadata.hasPendingWrites && !snap.metadata.fromCache;
+    feed.docPending = snap.metadata.hasPendingWrites;
+    if (!feed.docFresh) { if (booted) renderProviderKeyCloud(); return; }
     clearTimeout(feed.timer);
     const wasReady = feed.ready;
     const wasEnrolled = Boolean(keyConfirmedHere());
-    try { keyConfirmed = readKeySyncDoc(snap); } catch { failed(); return; }
+    try { keyConfirmed = readKeySyncDoc(snap); } catch { failed('keys-invalid'); return; }
     keyConfirmedScope = feed.scope;
     feed.ready = true;
+    if (keyFeedFresh(feed) && feed.receipt?.(keyConfirmed)) {
+      clearTimeout(feed.receiptTimer); feed.receipt = null;
+      if (keySyncProblem === 'receipt-timeout') keySyncProblem = '';
+    }
     if (!keyConfirmed && (!wasReady || wasEnrolled)) void restoreExistingProviderKeys();
-    if (keyConfirmed) keyStoreStatus = 'active';
-    else if (keyStoreStatus === 'checking' || wasEnrolled) keyStoreStatus = 'available';
+    if (keySyncProblem !== 'receipt-timeout' && keyStoreStatus !== 'write-error') {
+      keyStoreStatus = keyConfirmed ? 'active' : 'available';
+    }
     if (booted) refreshProviderKeyFields();
-    if (keyConfirmed && keyPending().length && !keyConflict && !keyQueueBusy) void flushKeyQueue();
-  }, failed);
+    if (keyConfirmed && keyPending().length && !keyConflict && !keyQueueBusy && keyStoreStatus !== 'write-error') void flushKeyQueue();
+  }, err => failRead('keys', err));
   feed.unsubConfig = onSnapshot(doc(state.db,KEY_SYNC_CONFIG,'ready'), {includeMetadataChanges:true}, snap => {
-    if (!current() || snap.metadata.fromCache || snap.metadata.hasPendingWrites) return;
-    if (!(snap.exists() && snap.data()?.schemaVersion === 2 && snap.data()?.enabled === true)) { failed(); return; }
-    if (!feed.unsub) { feed.unsub = subscribeKeys(); }
-  }, failed);
+    if (!current()) return;
+    feed.configFresh = !snap.metadata.fromCache && !snap.metadata.hasPendingWrites;
+    feed.configPending = snap.metadata.hasPendingWrites;
+    if (!feed.configFresh) { if (booted) renderProviderKeyCloud(); return; }
+    if (!snap.exists()) { failed('config-missing'); return; }
+    const data = snap.data();
+    if (data?.schemaVersion !== 2 || typeof data?.enabled !== 'boolean') { failed('config-invalid'); return; }
+    if (!data.enabled) { failed('config-disabled'); return; }
+    if (!feed.unsub) feed.unsub = subscribeKeys();
+    if (feed.receipt?.(keyConfirmedHere()) && keyFeedFresh(feed)) {
+      clearTimeout(feed.receiptTimer); feed.receipt = null;
+      if (keySyncProblem === 'receipt-timeout') { keySyncProblem = ''; keyStoreStatus = 'active'; }
+    }
+    if (booted) renderProviderKeyCloud();
+  }, err => failRead('config', err));
   if (booted) renderProviderKeyCloud();
 }
 async function enrollKeySync() {
   const feed = keyFeed;
-  if (!feed?.ready || !navigator.onLine || !keyAuthenticated() || keyConfirmedHere() || keyEnrollBusy || legacyKeyStatus === 'checking' || Object.keys(keyDrafts()).length || keyPending().length) return;
+  if (!keyFeedFresh(feed) || feed.receipt || !navigator.onLine || !keyAuthenticated() || keyConfirmedHere() || keyEnrollBusy || legacyKeyStatus === 'checking' || Object.keys(keyDrafts()).length || keyPending().length) return;
   const visible = localKeyOverlay(keyScope(), oldAccountSettingsKey());
   const record = readDeviceKeyRecord();
   const seed = Object.fromEntries(keyNames.filter(k => visible[k] || (keyOwn(record,k) && record[k] === '')).map(k => [k,visible[k] || '']));
@@ -5119,6 +5202,7 @@ async function enrollKeySync() {
   if (!batch) return;
   const current = () => keyFeed === feed && keyAuthenticated() && navigator.onLine;
   keyEnrollBusy = true;
+  keySyncProblem = '';
   renderProviderKeyCloud();
   try {
     await runTransaction(state.db, async tx => {
@@ -5128,8 +5212,12 @@ async function enrollKeySync() {
       if (readKeySyncDoc(snap)) return; // Another device already enrolled. Never overwrite it.
       tx.set(feed.ref, {schemaVersion:2, consentedAt:serverTimestamp(), providers:seed, revisions:Object.fromEntries(Object.keys(seed).map(k => [k,batch]))});
     });
-  } catch {
-    if (current()) showToast(langText('הפעלת סנכרון המפתחות לא אושרה בענן. המפתחות בדפדפן נשארו ללא שינוי.', 'Cloud sync could not be confirmed. Keys in this browser were not changed.'));
+    if (current()) expectKeyReceipt(feed, data => Boolean(data));
+  } catch (err) {
+    if (current()) {
+      keySyncProblem = err?.code === 'permission-denied' ? 'enroll-denied' : 'enroll-error';
+      showToast(langText('הפעלת סנכרון המפתחות לא אושרה בענן. המפתחות בדפדפן נשארו ללא שינוי.', 'Cloud sync could not be confirmed. Keys in this browser were not changed.'));
+    }
   } finally { if (keyFeed === feed) { keyEnrollBusy = false; renderProviderKeyCloud(); } }
 }
 function queueKeyChanges(changes) {
@@ -5162,7 +5250,10 @@ async function flushKeyQueue() {
       if (changed.some(k => (prior.revisions[k] || null) !== op.base[k])) throw conflict;
       tx.update(feed.ref, {providers:{...prior.providers,...op.changes}, revisions:{...prior.revisions,...Object.fromEntries(changed.map(k => [k,op.id]))}});
     });
-    if (current()) { localStorage.removeItem(keyPendingPrefix(feed.scope)+op.id); keySaveNotice = 'synced'; }
+    if (current()) {
+      expectKeyReceipt(feed, data => Object.keys(op.changes).every(k => data?.revisions?.[k] === op.id));
+      localStorage.removeItem(keyPendingPrefix(feed.scope)+op.id); keySaveNotice = 'synced';
+    }
   } catch (error) {
     if (current()) {
       if (error === conflict) keyConflict = op.id;
@@ -5254,20 +5345,18 @@ function renderProviderKeyCloud() {
   const count = keyNames.filter(k => state.settings[k]).length;
   const synced = keyConfirmedHere(), pending = keyPending(), dirty = Object.keys(keyDrafts()).length;
   const canUse = canReadKeysLocally(), canEnroll = keyFeed?.ready && keyAuthenticated() && !synced;
+  const keyState = accountKeySyncInfo();
   const countText = langText(`${count} מתוך 5 מפתחות שמורים`, `${count} of 5 keys saved`);
   const detail = !isAccountWorkspace() ? langText('שמירה בדפדפן הזה בלבד. סנכרון מפתחות זמין רק לאחר הפעלה בחשבון Google.', 'Saved in this browser only. Key sync requires enabling it in your Google account.')
     : !canUse ? langText('מפתחות החשבון אינם זמינים עד לאימות החשבון.', 'Account keys are unavailable until the account is verified.')
-    : !navigator.onLine ? langText('אין חיבור. שינויים שממתינים לענן יישלחו אחרי שהחיבור יחזור.', 'Offline. Pending edits will sync after the connection returns.')
-    : keyStoreStatus === 'sync-error' ? langText('שירות סנכרון המפתחות לא זמין. ייתכן שצריך לפרסם את כללי Firestore המתאימים.', 'Key sync is unavailable. The matching Firestore rules may need to be published.')
-    : keyStoreStatus === 'write-error' ? langText('הענן לא אישר את השמירה. השינויים ממתינים בדפדפן; אפשר לנסות שוב.', 'Cloud save was not confirmed. Your edits are pending in this browser; you can retry.')
-    : keyStoreStatus === 'checking' || keyEnrollBusy ? langText('בודק סנכרון מפתחות בענן…', 'Checking cloud key sync…')
-    : synced ? langText('הסנכרון מופעל למכשירים שנכנסים לאותו חשבון Google.', 'Sync is enabled for devices signed in to the same Google account.')
+    : keyState.code !== 'off' ? keyState.detail
     : langText('לפני ההפעלה, שמירת מפתחות חדשים היא בדפדפן בלבד. הפעלה חד־פעמית תסנכרן את המפתחות השמורים בספר החשבון הזה ואת השינויים הבאים. מפתחות מספר מקומי לא יועלו בלי שתבחרו לשחזר ולשמור אותם.', 'Before activation, new key saves stay in this browser. One-time activation syncs the saved keys in this account cookbook and future edits. Keys from the local cookbook will not upload unless you choose to restore and save them.');
   const legacy = !synced && legacyKeyStatus === 'restored' ? langText(' מפתחות חסרים שוחזרו מגיבוי פרטי קודם.', ' Missing keys were restored from an older private backup.') : '';
   status.textContent = `${countText}. ${detail}${legacy}`;
-  ui('keySyncSignInNotice').textContent = ui('keySyncSignInNoticeCompact').textContent = langText('מפתחות API מסונכרנים רק אחרי הפעלה בחשבון. לאחר ההפעלה, מכשירים שנכנסים עם אותו חשבון Google יקבלו אותם אוטומטית.', 'API keys sync only after you enable it for your account. Once enabled, devices signed in with the same Google account receive them automatically.');
+  ui('keySyncSignInNotice').textContent = langText('מפתחות API מסונכרנים רק אחרי הפעלה בחשבון. לאחר ההפעלה, מכשירים שנכנסים עם אותו חשבון Google יקבלו אותם אוטומטית.', 'API keys sync only after you enable it for your account. Once enabled, devices signed in with the same Google account receive them automatically.');
   enroll.hidden = !canEnroll;
-  enroll.disabled = keyEnrollBusy || legacyKeyStatus === 'checking' || dirty > 0 || pending.length > 0 || !navigator.onLine;
+  enroll.disabled = !keyFeedFresh() || keyEnrollBusy || Boolean(keyFeed?.receipt) || legacyKeyStatus === 'checking' || dirty > 0 || pending.length > 0 || !navigator.onLine;
+  save.disabled = keyEnrollBusy || Boolean(keyFeed?.receipt);
   enroll.textContent = langText('הפעל סנכרון מפתחות בחשבון', 'Enable key sync for this account');
   recheck.hidden = !(canUse && isAccountWorkspace() && navigator.onLine && !keyQueueBusy && (keyStoreStatus === 'sync-error' || keyStoreStatus === 'write-error'));
   recheck.textContent = langText('בדוק שוב את הסנכרון', 'Retry key sync');
@@ -5284,8 +5373,9 @@ function renderProviderKeyCloud() {
   feedback.textContent = keyConflict && pending.some(op => op.id === keyConflict) ? langText('מפתח נערך במכשיר אחר. השינויים שלכם נשמרו בנפרד; הענן לא נדרס.', 'A key changed on another device. Your edits are kept separately; nothing was overwritten in the cloud.')
     : pending.length ? langText('השינויים שמורים בדפדפן ומחכים לאישור מהענן.', 'Edits are saved in this browser and waiting for cloud confirmation.')
     : dirty ? langText('יש שינויים שלא נשמרו. לחצו על שמירת המפתחות לפני סגירה.', 'Unsaved key edits. Save the keys before closing.')
-    : keySaveNotice === 'synced' ? langText('השינויים אושרו בענן.', 'Your edits were confirmed in the cloud.')
+    : keySaveNotice === 'synced' && !keyFeed?.receipt ? langText('השינויים אושרו בענן.', 'Your edits were confirmed in the cloud.')
     : keySaveNotice === 'saved' ? langText('המפתחות נשמרו בדפדפן. לא נשלחו לענן.', 'Keys saved in this browser. Nothing was uploaded.') : '';
+  renderSyncOverview(keyState);
 }
 function otherDeviceKeyCandidates() {
   const synced = keyConfirmedHere();
@@ -5307,7 +5397,7 @@ function writeLocalProviderKeys(changes) {
 }
 function storeProviderKeyInputs() {
   const changes = keyDrafts();
-  if (!canReadKeysLocally()) return false;
+  if (!canReadKeysLocally() || keyEnrollBusy || keyFeed?.receipt) return false;
   if (!Object.values(changes).every(validSavedKey)) {
     showToast(langText('אחד המפתחות ארוך מדי או מכיל תו לא תקין. דבר לא נשמר.','A key is too long or contains an invalid character. Nothing was saved.'));
     return false;
@@ -5962,7 +6052,7 @@ function startCloudListeners(uid) {
     state.cloudLoaded = profileReady && recipesReady;
     if (state.cloudLoaded) { clearTimeout(personalTimer); cloudDataError = ""; }
     if (changed || first) updatePersonalView({firstProfile});
-    else if (booted && reconnected) renderAccountUI();
+    else if (booted) renderSyncOverview();
     if (state.cloudLoaded && (first || reconnected)) void flushPersonalChanges({ retry: cloudIssue === "retry" });
   };
   const failed = (side, err) => {
@@ -5979,8 +6069,9 @@ function startCloudListeners(uid) {
   }, 6500);
   state.unsubUser = onSnapshot(doc(state.db, "users", uid), { includeMetadataChanges: true }, snap => {
     if (!current()) return;
+    profileSnapPending = snap.metadata.hasPendingWrites;
     if (snap.metadata.fromCache) { profileOnline = false; if (booted) renderAccountUI(); return; }
-    if (snap.metadata.hasPendingWrites) return;
+    if (profileSnapPending) { if (booted) renderSyncOverview(); return; }
     const data = snap.exists() ? snap.data() : null;
     const firstProfile = !profileReady;
     const changed = firstProfile || !equalData(data, remoteProfile), reconnected = !profileOnline;
@@ -5990,8 +6081,9 @@ function startCloudListeners(uid) {
   }, err => failed("profile", err));
   state.unsubRecipes = onSnapshot(collection(state.db, "users", uid, "recipes"), { includeMetadataChanges: true }, snap => {
     if (!current()) return;
+    recipesSnapPending = snap.metadata.hasPendingWrites;
     if (snap.metadata.fromCache) { recipesOnline = false; if (booted) renderAccountUI(); return; }
-    if (snap.metadata.hasPendingWrites) return;
+    if (recipesSnapPending) { if (booted) renderSyncOverview(); return; }
     const data = new Map(snap.docs.filter(d => validRecipeId(d.id)).map(d => [d.id, d.data()]));
     const changed = !recipesReady || data.size !== remoteRecipes.size || [...data].some(([id, item]) => !equalData(item, remoteRecipes.get(id))), reconnected = !recipesOnline;
     remoteRecipes = data;
@@ -6004,7 +6096,7 @@ stopPersonalReads = () => {
   clearTimeout(personalTimer);
   clearTimeout(cloudRetryTimer); cloudRetryTimer = null; cloudRetryCount = 0;
   for (const key of ["unsubUser", "unsubRecipes"]) { state[key]?.(); state[key] = null; }
-  state.cloudLoaded = profileReady = recipesReady = profileOnline = recipesOnline = cloudSaveBusy = false;
+  state.cloudLoaded = profileReady = recipesReady = profileOnline = recipesOnline = profileSnapPending = recipesSnapPending = cloudSaveBusy = false;
 };
 
 function bindCloudAccessAdmin() {
@@ -6084,26 +6176,110 @@ function downloadPersonalCopy(name, payload) {
   setTimeout(() => URL.revokeObjectURL(a.href), 30000);
 }
 
-function cloudBadgeInfo() {
-  if (!navigator.onLine) return [langText("● מקומי · ללא אינטרנט", "● Local · offline"), "pending"];
-  if (cloudAccessState === "suspended" || cloudAccessState === "no-approval") return [langText("● אין גישה לענן", "● No cloud access"), "error"];
-  if (cloudAccessState === "check-failed" || cloudAccessState === "unverified" || cloudDataError) return [langText("● הענן לא אומת", "● Cloud not verified"), "error"];
-  if (isAccountWorkspace()) {
-    if (!state.cloudLoaded) return [langText("● טוען ספר מהענן", "● Loading cloud cookbook"), "pending"];
-    if (!profileOnline || !recipesOnline) return [langText("● החיבור לענן נעצר", "● Cloud connection paused"), "error"];
-    if (cloudIssue === "retry" && cloudRetryTimer && !conflictingDrafts.size) return [langText("● ממתין לסנכרון", "● Changes pending"), "pending"];
-    if (cloudIssue) return [langText("● השינויים לא סונכרנו", "● Changes not synced"), "error"];
-    if (personalPending.size || cloudSaveBusy) return [langText("● ממתין לסנכרון", "● Changes pending"), "pending"];
-    if (cloudCanWrite()) return [langText("● הספר מסונכרן", "● Cookbook synced"), "synced"];
-    return [langText("● בודק סנכרון", "● Checking cloud sync"), "pending"];
+const syncDraftFields = '#manualShopInput, #settingCustomExclusions, #settingAdFreeVideo, #settingLang, #settingAiTranslate, #settingKosherMode, #settingNoFishDairy, #settingFilterSaved';
+function hasPersonalInputDraft() {
+  const el = id => document.getElementById(id);
+  const recipeEditor = el('recipeEditorForm');
+  return Boolean(recipeEditor && !recipeEditor.hidden && !recipeEditor.classList.contains('hidden') || el('manualShopInput')?.value.trim() ||
+    el('settingCustomExclusions')?.value.trim() !== (state.settings.customExclusions || '') ||
+    el('settingAdFreeVideo')?.checked !== (state.settings.adFreeVideo !== false));
+}
+const syncInfo = (code, tone, he, en, detailHe = he, detailEn = en) => ({code, tone, label:langText(he,en), detail:langText(detailHe,detailEn)});
+function accountDataSyncInfo() {
+  if (!navigator.onLine) return syncInfo('offline','pending','ללא חיבור','Offline');
+  if (cloudAccessState === 'no-approval' || cloudAccessState === 'suspended') return syncInfo('denied','error','אין גישה לענן','No cloud access');
+  if (['unverified','check-failed'].includes(cloudAccessState)) return syncInfo('access-error','error','הגישה לענן לא אומתה','Cloud access not verified');
+  if (!isAccountWorkspace()) {
+    if (state.user && authEligible) {
+      if (autoSwitchSuppressed) return syncInfo('switch-error','error','המעבר לענן לא הושלם','Cloud switch incomplete');
+      return automaticSwitchPending ? syncInfo('opening','pending','פתיחת הענן אחרי העריכה','Cloud opens after editing') : syncInfo('opening','pending','פותח את ספר החשבון','Opening account cookbook');
+    }
+    if (cloudAccessState === 'checking') return syncInfo('checking','pending','בודק חיבור לענן','Checking cloud connection');
+    return syncInfo('local','','שמירה מקומית','Local only');
   }
-  if (state.user && authEligible) return autoSwitchSuppressed
-    ? [langText("● המעבר לענן לא הושלם", "● Cloud switch incomplete"), "error"]
-    : automaticSwitchPending
-      ? [langText("● בענן אחרי סיום העריכה", "● Cloud after editing"), "pending"]
-      : [langText("● פותח את הענן", "● Opening cloud cookbook"), "pending"];
-  if (state.user && cloudAccessState === "checking") return [langText("● בודק גישה לענן", "● Checking cloud access"), "pending"];
-  return [langText("● התחברות Google", "● Google sign-in"), ""];
+  if (!canSync() || cloudAccessState !== 'approved') return syncInfo('checking','pending','בודק את חשבון Google','Verifying Google account');
+  if (cloudDataError) return syncInfo('unavailable','error','נתוני החשבון לא אומתו','Account data not verified');
+  if (cloudIssue && !(cloudIssue === 'retry' && cloudRetryTimer && !conflictingDrafts.size)) return syncInfo('save-error','error','שינויים בחשבון לא סונכרנו','Account changes not synced');
+  if (!state.cloudLoaded) return syncInfo('checking','pending','בודק את נתוני החשבון','Checking account data');
+  if (!profileOnline || !recipesOnline) return syncInfo('paused','pending','החיבור לנתוני החשבון נעצר','Account sync paused');
+  if (personalPending.size || cloudSaveBusy || profileSnapPending || recipesSnapPending) return syncInfo('pending','pending','שינויי החשבון ממתינים','Account changes pending');
+  if (hasPersonalInputDraft()) return syncInfo('draft','pending','טיוטה בחשבון טרם נשמרה','Unsaved account draft');
+  return syncInfo('synced','synced','נתוני החשבון מסונכרנים','Account data synced');
+}
+function keyServiceProblemText() {
+  const copy = {
+    'config-missing':['מסמך ההפעלה של סנכרון המפתחות לא נמצא ב־Firebase.','The key sync setup document is missing in Firebase.'],
+    'config-disabled':['סנכרון המפתחות כבוי בפרויקט Firebase.','Key sync is turned off in this Firebase project.'],
+    'config-invalid':['הגדרת ההפעלה של סנכרון המפתחות ב־Firebase אינה תקינה.','The Firebase key sync setup document has an invalid format.'],
+    'config-denied':['Firebase לא התיר לקרוא את הגדרת סנכרון המפתחות. בדקו את הכללים ואת החשבון המחובר.','Firebase denied reading the key sync setup document. Check the rules and signed-in account.'],
+    'keys-denied':['Firebase לא התיר לקרוא את מסמך המפתחות של החשבון הזה. בדקו את הכללים ואת הגישה בחשבון.','Firebase denied reading this account’s key document. Check the rules and the account’s access.'],
+    'config-timeout':['לא התקבל אישור מהשרת להגדרת סנכרון המפתחות בזמן.','The server did not confirm the key sync setup in time.'],
+    'keys-timeout':['לא התקבל אישור מהשרת למפתחות החשבון בזמן.','The server did not confirm the account keys in time.'],
+    'config-unavailable':['לא ניתן להגיע להגדרת סנכרון המפתחות ב־Firebase כרגע.','The Firebase key sync setup could not be reached.'],
+    'keys-unavailable':['לא ניתן לקרוא את מפתחות החשבון מ־Firebase כרגע.','The account keys could not be read from Firebase.'],
+    'receipt-timeout':['השמירה התקבלה, אך העותק המעודכן עדיין לא אומת. בדקו שוב את הסנכרון.','The save was accepted, but the updated cloud copy has not been verified. Retry sync.'],
+    'keys-invalid':['Firebase החזיר מסמך מפתחות בפורמט לא תקין.','Firebase returned an invalid key document.'],
+    'enroll-denied':['Firebase חסם את הפעלת הסנכרון בחשבון. המפתחות הקיימים נשארו ללא שינוי.','Firebase blocked enabling key sync for this account. Existing keys were not changed.'],
+    'enroll-error':['הפעלת סנכרון המפתחות לא אושרה. המפתחות הקיימים נשארו ללא שינוי.','Key sync activation was not confirmed. Existing keys were not changed.']
+  }[keySyncProblem] || ['שירות סנכרון המפתחות אינו זמין כרגע.','The key sync service is currently unavailable.'];
+  return langText(...copy);
+}
+function accountKeySyncInfo() {
+  if (!navigator.onLine) return syncInfo('offline','pending','ללא חיבור','Offline','אין חיבור. לא ניתן לאמת כרגע את המפתחות מול הענן.','Offline. Keys cannot currently be verified with the server.');
+  if (!isAccountWorkspace()) return syncInfo('local','','שמירה בדפדפן בלבד','Browser only');
+  if (!keyAuthenticated() || cloudAccessState !== 'approved') return syncInfo('checking','pending','ממתין לאימות החשבון','Waiting for account verification');
+  if (keyStoreStatus === 'sync-error' || keySyncProblem.startsWith('enroll-')) {
+    const status = syncInfo('unavailable','error','סנכרון מפתחות לא זמין','Key sync unavailable');
+    return {...status, detail:keyServiceProblemText()};
+  }
+  if (keyConflict) return syncInfo('conflict','error','התנגשות במפתחות','Key edits conflict','מפתח נערך במכשיר אחר. השינויים בדפדפן ממתינים לבדיקה.','A key changed on another device. Your browser edits need review.');
+  if (keyStoreStatus === 'write-error') return syncInfo('save-error','error','שמירת מפתחות לא אושרה','Key save not confirmed','הענן לא אישר את השמירה. השינויים ממתינים בדפדפן; אפשר לנסות שוב.','Cloud save was not confirmed. Your edits are pending in this browser; you can retry.');
+  if (keyEnrollBusy) return syncInfo('enrolling','pending','מפעיל סנכרון מפתחות','Enabling key sync');
+  if (keyQueueBusy || keyPending().length || keyFeed?.receipt || keyFeed?.docPending || keyFeed?.configPending) return syncInfo('pending','pending','שינויי מפתחות ממתינים','Key edits pending','השינויים במפתחות ממתינים לאימות מול הענן.','Key changes are waiting for cloud confirmation.');
+  if (Object.keys(keyDrafts()).length) return syncInfo('draft','pending','שינויי מפתחות טרם נשמרו','Unsaved key edits');
+  if (!keyFeedFresh()) return keyFeed?.ready
+    ? syncInfo('paused','pending','החיבור למפתחות נעצר','Key sync paused')
+    : syncInfo('checking','pending','בודק סנכרון מפתחות','Checking key sync');
+  const synced = keyConfirmedHere();
+  if (!synced) return syncInfo('off','pending','סנכרון מפתחות כבוי','Key sync off','סנכרון המפתחות עדיין לא הופעל בחשבון; הם נשמרים בדפדפן בלבד.','Key sync has not been enabled for this account; keys stay in this browser.');
+  const count = keyNames.filter(k => Boolean(synced.providers[k]?.trim())).length;
+  if (!count) return syncInfo('empty','','אין מפתחות API בענן','No API keys in cloud','סנכרון המפתחות פעיל, אך עדיין אין מפתחות בחשבון בענן.','Key sync is on, but there are no API keys in the cloud account yet.');
+  return syncInfo('synced','synced','המפתחות שהוגדרו מסונכרנים','Configured keys synced',
+    `${count} מתוך ${keyNames.length} מפתחות אפשריים מוגדרים ואושרו בשרת עבור חשבון Google הזה. אין חובה להגדיר את כולם.`,
+    `${count} of ${keyNames.length} optional keys are configured and confirmed with the server for this Google account.`);
+}
+function renderSyncOverview(keys = accountKeySyncInfo()) {
+  const badge = document.getElementById('syncBadge');
+  if (!badge) return;
+  const account = accountDataSyncInfo();
+  const summary = account.code === 'synced'
+    ? keys.code === 'synced' ? syncInfo('synced','synced','החשבון והמפתחות מסונכרנים','Account and keys synced') : keys
+    : isAccountWorkspace() && account.tone === 'pending' && keys.tone === 'error'
+      ? syncInfo('partial','error','הסנכרון לא הושלם','Sync incomplete') : account;
+  renderAccountConnectionCard(summary.label,summary.tone);
+  const label = `● ${summary.label}`;
+  if (badge.textContent !== label) badge.textContent = label;
+  badge.dataset.syncState = summary.code;
+  for (const name of ['synced','pending','error']) badge.classList.toggle(name,summary.tone === name);
+  badge.title = langText('פתחו את פרטי הסנכרון','Open sync details');
+  badge.setAttribute('aria-label', `${label}. ${badge.title}`);
+  badge.classList.toggle('hidden', state.cms?.visibility?.showSyncBadge === false && summary.code === 'synced');
+  const text = (id,value) => {const node = document.getElementById(id); if (node.textContent !== value) node.textContent = value;};
+  const setRow = (id,status) => { text(id,status.detail); document.getElementById(id).dataset.tone = status.tone || 'neutral'; };
+  text('syncOverviewTitle', langText('סנכרון החשבון','Account sync'));
+  text('syncAccountLabel', langText('נתוני החשבון','Account data'));
+  text('syncKeysLabel', langText('מפתחות API','API keys'));
+  setRow('syncAccountValue',account);
+  setRow('syncKeysValue',keys);
+  text('syncOverviewScope',langText('נתוני החשבון כוללים מתכונים, בחירות, רשימת קניות והעדפות. ספר מקומי ונתונים שנשמרים רק במכשיר אינם כלולים.', 'Account data covers recipes, choices, shopping list and preferences. The local cookbook and device-only data are not included.'));
+  text('btnOpenProviderKeyStatus',langText('הגדרות מפתחות','Key settings'));
+  const popover = document.getElementById('cloudStatusPopover');
+  popover.setAttribute('aria-label',langText('מצב סנכרון החשבון','Account sync status'));
+  if (!popover.hidden) positionSyncOverview(popover);
+}
+function positionSyncOverview(popover) {
+  const header = document.querySelector('.top-header');
+  popover.style.setProperty('--sync-popover-top', `${Math.max(8,Math.ceil(header.getBoundingClientRect().bottom)+6)}px`);
 }
 
 function renderAccountConnectionCard(headerLabel, badgeState) {
@@ -6120,16 +6296,13 @@ function renderAccountConnectionCard(headerLabel, badgeState) {
   if (!photo) { avatar.removeAttribute("src"); avatar.hidden = true; }
   fallback.hidden = !avatar.hidden;
   card.dataset.state = badgeState || "neutral";
-  const label = badgeState === "synced" ? langText("מחובר ומאושר לסנכרון ענן", "Connected and approved for cloud sync")
-    : !signedIn && !badgeState ? (cloudAccessState === "checking" ? langText("בודק חיבור ל־Google…", "Checking Google connection…") : langText("לא מחובר ל־Google", "Not signed in to Google"))
-    : headerLabel.replace(/^●\s*/, "");
+  const label = headerLabel;
   if (status.textContent !== label) status.textContent = label;
   button.textContent = langText("פרטי חיבור", "Connection details");
 }
 
 function renderAccountUI() {
   const isHe = state.settings.lang !== "en";
-  const badge = document.getElementById("syncBadge");
   const av = document.getElementById("headerAvatarImg");
   const fb = document.getElementById("headerAvatarFallback");
   const open = document.getElementById("btnOpenAccountWorkspace");
@@ -6141,13 +6314,6 @@ function renderAccountUI() {
   const last = Math.max(lastVerifiedCloud, Date.parse(lastCloudSave) || 0);
   verified.hidden = !isAccountWorkspace() || !last;
   verified.textContent = verified.hidden ? "" : langText("אימות אחרון מול השרת: ", "Last confirmed with server: ") + new Date(last).toLocaleTimeString(isHe ? "he" : "en", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-  const [headerLabel, badgeState] = cloudBadgeInfo();
-  renderAccountConnectionCard(headerLabel, badgeState);
-  badge.textContent = headerLabel;
-  for (const name of ["synced", "pending", "error"]) badge.classList.toggle(name, badgeState === name);
-  badge.title = langText("פרטי סנכרון", "Sync details");
-  badge.classList.toggle("hidden", state.cms?.visibility?.showSyncBadge === false && Boolean(state.user) && badgeState === "synced");
-  badge.setAttribute("aria-label", `${headerLabel}. ${badge.title}`);
   const check = document.getElementById("btnRecheckPersonalCloud");
   check.hidden = !navigator.onLine || (!state.user && cloudAccessState !== "check-failed") || (isAccountWorkspace() && cloudCanWrite()) || (!isAccountWorkspace() && authEligible && !autoSwitchSuppressed);
   check.textContent = langText("בדקו שוב את הענן", "Check cloud again");
@@ -6548,7 +6714,7 @@ function switchView(name, { preserveScroll = false, skipSave = false, fromBack =
   document.getElementById("btnHeaderAccount")?.classList.toggle("active-nav", name === "account");
   if (preserveScroll) tryApplyPendingScroll();
   else window.scrollTo({ top: 0, behavior: "instant" });
-  if (name === "swipe") { renderSwipeDeck(); refillSwipeDeck(); } else clearSwipeWait();
+  if (name === "swipe") { renderSwipeDeck(); refillSwipeDeck(); } else { cancelSwipeContinuation(); clearSwipeWait(); }
   if (name === "discover" && !state.discoverAbortCtrl) fetchGlobalRecipes({ query: document.getElementById("globalSearchInput")?.value || "", category: state.activeDiscoverCat, area: document.getElementById("globalAreaSelect")?.value || "" });
   if (name === "favorites") renderFavoritesGrid();
   if (name === "shopping") renderShoppingList();
@@ -6610,7 +6776,7 @@ function bindAccessibleDialogs() {
 
 // Only a worker that finished installing a verified, complete shell can request a refresh.
 let newestSiteRelease = window.tasteLabActiveRelease || '', siteUpdateTimer = null, siteUpdateDismissed = false, siteReloadStarted = false;
-const APP_RELEASE = 'r25';
+const APP_RELEASE = 'r26';
 const lastSiteUpdateJump = 'tastelab:last-update-jump';
 function hasUpdateSensitiveWork() {
   if (hasOpenBookWork() || signInBusy || keyEnrollBusy || keyQueueBusy || cloudSaveBusy || providerTestBusy || swipeStageBusy || state.timerEndAt > Date.now()) return true;
@@ -6684,11 +6850,27 @@ function bindEvents() {
   };
   let connectionTrigger = syncChip;
   const showCompactCloud = (show, trigger = connectionTrigger) => {
-    if (show) connectionTrigger = trigger;
+    if (show) {
+      connectionTrigger = trigger; renderSyncOverview();
+      positionSyncOverview(statusPopover);
+    }
     statusPopover.hidden = !show;
     for (const button of [syncChip, accountDetails]) button.setAttribute("aria-expanded", String(show && button === connectionTrigger));
   };
-  syncChip.onclick = () => showCompactCloud(statusPopover.hidden || connectionTrigger !== syncChip, syncChip);
+  syncChip.onclick = () => {
+    showCompactCloud(statusPopover.hidden || connectionTrigger !== syncChip, syncChip);
+    if (!statusPopover.hidden) statusPopover.focus({preventScroll:true});
+  };
+  document.getElementById("btnOpenProviderKeyStatus").onclick = () => {
+    showCompactCloud(false);
+    switchView("account");
+    const panel = document.getElementById("providerKeyPanel");
+    panel.focus({preventScroll:true});
+    panel.scrollIntoView({block:"start"});
+  };
+  for (const event of ["input", "change"]) document.addEventListener(event, e => {
+    if (e.target?.matches?.(syncDraftFields)) renderSyncOverview();
+  });
   accountDetails.onclick = () => {
     showCompactCloud(statusPopover.hidden || connectionTrigger !== accountDetails, accountDetails);
     if (!statusPopover.hidden) statusPopover.focus({preventScroll:true});
@@ -6888,7 +7070,7 @@ function bindEvents() {
   };
   document.getElementById("btnAiStructureRecipe").onclick = handleAiStructureUpload;
   document.getElementById("btnManualBlankRecipe").onclick = () => populateEditorForm({ id: `mine_${Date.now()}`, servings: 4, prepTime: 15, cookTime: 25, image: state.pendingUploadImage });
-  document.getElementById("btnCancelEdit").onclick = () => document.getElementById("recipeEditorForm").classList.add("hidden");
+  document.getElementById("btnCancelEdit").onclick = () => { document.getElementById("recipeEditorForm").classList.add("hidden"); renderSyncOverview(); };
 
   document.getElementById("recipeEditorForm").onsubmit = async (e) => {
     e.preventDefault();
@@ -6925,6 +7107,7 @@ function bindEvents() {
     };
     if (!await saveRecipeToLibrary(rec)) return;
     document.getElementById("recipeEditorForm").classList.add("hidden");
+    renderSyncOverview();
     showToast("✅ המתכון נשמר בספר המתכונים!");
     switchView("favorites");
     openRecipeModal(rec);
@@ -9066,8 +9249,7 @@ function initFullCmsEngine() {
     if (document.hidden || state.activeView !== "swipe") return;
     queueSwipeCardLanguage();
     if (!state.deck.length && !state.isLoadingDeck && !swipeContinueTimer && (swipeTerminal === "more" || !swipeTerminal)) {
-      if (swipeSearchRun) { swipeSearchRun.emptySince=0; swipeSearchRun.emptyBatches=0; }
-      void refillSwipeDeck();
+      if (!swipeSearchRun || canContinueSwipeRun(swipeSearchRun)) void refillSwipeDeck();
     }
   };
   document.addEventListener("visibilitychange", () => { resumeCloud(); resumeSwipe(); });
