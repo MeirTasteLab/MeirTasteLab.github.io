@@ -1,12 +1,12 @@
 // TasteLab release installer. Versions are cache keys, never repository filenames.
-const RELEASE = "r24";
+const RELEASE = "r25";
 const SCOPE = new URL(self.registration.scope);
 const PREFIX = `tastelab-stable:${SCOPE.href}:`;
 const LEGACY = `tastelab-shell:${SCOPE.href}:`;
 const ENTRIES = {
   "app.js": {
-    "url": "app.js?v=285d69ca35a07de694f8",
-    "integrity": "sha256-KF1pyjWgfeaU+Hsv7Pq5U0A11TJrRmGqNL9sO7MGRhc="
+    "url": "app.js?v=6d455885e9a3004d257e",
+    "integrity": "sha256-bUVYhemjAE0lfopScCl84RVeN16KxtFHRVWA3uHw1tQ="
   },
   "icon-192.png": {
     "url": "icon-192.png",
@@ -22,7 +22,7 @@ const ENTRIES = {
   },
   "index.html": {
     "url": "index.html",
-    "integrity": "sha256-ff6q9CAygtEyQ7BWnlu/LJGlXPDM9YWVDPc7qvkUnd0="
+    "integrity": "sha256-1ldmWlGnPw251KPOixB02Ld3SUdhSG2MlfkTurr8GUw="
   },
   "manifest.json": {
     "url": "manifest.json",
@@ -42,7 +42,7 @@ const ENTRIES = {
   },
   "recovery.html": {
     "url": "recovery.html",
-    "integrity": "sha256-1ccZUv6aHzIgB+v2iyjKX57U5iee5J3I2rCYJoQL0bE="
+    "integrity": "sha256-Q5nbZWuPUzoWjhiDuO+18fns/nmTAcyQqDMadvOOqN8="
   },
   "styles.css": {
     "url": "styles.css?v=7c8c2d8194ba22950d7d",
@@ -53,7 +53,7 @@ const ENTRIES = {
     "integrity": "sha256-e8CJAuc0oGR0VdI80LsrjtTmoMIe4q7k1MCAy4ohrvo="
   }
 };
-const CACHE = PREFIX + RELEASE + ':' + "de9e1d73c91bcd7c6fafef50ec411fb2360b743bf8041cdaaafba6b64483aa20";
+const CACHE = PREFIX + RELEASE + ':' + "b25b35bb9c70d9474a627d8b5c1fada6bea0fd3c56f590f3c8805c7f0336d942";
 const absolute = file => new URL(file, SCOPE).href;
 const SHELL = absolute('index.html');
 const COMPLETE = absolute('__tastelab_ready__');
@@ -79,6 +79,15 @@ self.addEventListener('install', event => {
       await cache.put(COMPLETE, new Response(RELEASE));
     }
     await self.skipWaiting();
+  })());
+});
+
+// Only the active worker for a verified complete release reports its version.
+self.addEventListener('message', event => {
+  if (event.data?.type !== 'TASTELAB_RELEASE' || !event.ports[0]) return;
+  event.waitUntil((async () => {
+    const cache = await caches.open(CACHE);
+    if (await cache.match(COMPLETE)) event.ports[0].postMessage({type:'TASTELAB_RELEASE',release:RELEASE});
   })());
 });
 
