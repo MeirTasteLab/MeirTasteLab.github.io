@@ -3239,9 +3239,60 @@ const REVIEWED_PLATE_HE = Object.freeze({
   ]
 });
 // The feed keeps independent source jobs. A quiet/background tab schedules no new reads.
+// Small licensed snapshots only; each photograph is the one on that recipe page.
+// They are independent of provider quotas, keys, the catalog download, and all user storage.
+const LOCAL_PHOTO_RECIPES = [
+  {
+    slug:'Mint_Tea', revision:4506091, category:'Drinks', types:['Vegetarian','Vegan'], time:'3–10',
+    file:'discover-source-mint.webp', author:'Red-back spider', photo:'Mint_tea_18_30_07_491000.jpeg', photoLicense:['CC BY-SA 4.0','https://creativecommons.org/licenses/by-sa/4.0/'],
+    en:['Mint Tea',['Dried or fresh mint leaves','Water'],['Boil water in a kettle and pour it into a teapot.','Add the mint leaves and let them steep for several minutes.','Pour into a cup. Dilute with more hot water to taste.']],
+    he:['תה נענע',['עלי נענע יבשים או טריים','מים'],['הרתיחו מים בקומקום ושפכו אותם לקנקן תה.','הוסיפו את עלי הנענע והניחו להם להיחלט כמה דקות.','מזגו לכוס. דללו בעוד מים חמים לפי הטעם.']]
+  },
+  {
+    slug:'Hummus_(Greek)', id:'enwb_Hummus_Greek', original:'Hummus (Greek)', revision:4532021, category:'Side', types:['Vegetarian','Vegan'],
+    file:'discover-source-hummus.webp', author:'Donovan Govan', photo:'Hummus.jpg', photoLicense:['CC BY-SA 3.0','https://creativecommons.org/licenses/by-sa/3.0/'],
+    en:['Hummus',['3 cups dried chickpeas, or 7 cups drained canned chickpeas','9 cups water, for cooking the dried chickpeas','1 tablespoon cooking oil, for cooking the dried chickpeas','¾ cup (175 g) tahini (ground sesame seeds)','¾ cup freshly squeezed lemon juice','12 garlic cloves, peeled and roughly chopped','½ cup extra virgin olive oil','1 tablespoon salt','½ teaspoon ground black pepper'],['If using dried chickpeas, soak them overnight and drain. Simmer with the water and cooking oil until very soft, about 3 hours. Save some of the cooking liquid before draining. Rinse and rub the chickpeas to remove the skins. If using canned chickpeas, skip soaking and cooking.','Blend the lemon juice with the tahini. Purée the chickpeas in batches with the tahini mixture, olive oil and enough cooking liquid or water for the texture you want. Blend the garlic with the olive oil.','Mix the blended batches in a bowl. Stir in the salt and pepper.']],
+    he:['חומוס',['3 כוסות חומוס יבש, או 7 כוסות גרגירי חומוס משומרים ומסוננים','9 כוסות מים, לבישול החומוס היבש','1 כף שמן לבישול החומוס היבש','¾ כוס (175 גרם) טחינה גולמית (שומשום טחון)','¾ כוס מיץ לימון סחוט','12 שיני שום קלופות וקצוצות גס','½ כוס שמן זית כתית מעולה','1 כף מלח','½ כפית פלפל שחור טחון'],['אם משתמשים בחומוס יבש, השרו אותו במים למשך הלילה וסננו. בשלו במים ובשמן על אש קטנה עד שהגרגירים רכים מאוד, כ־3 שעות. שמרו מעט ממי הבישול לפני הסינון. שטפו ושפשפו את הגרגירים להסרת הקליפה. אם משתמשים בחומוס משומר, דלגו על ההשריה והבישול.','טחנו את מיץ הלימון עם הטחינה. טחנו את החומוס בכמה סבבים עם תערובת הטחינה, שמן הזית ומעט ממי הבישול או מים לפי המרקם הרצוי. טחנו את השום עם שמן הזית.','אחדו את התערובות בקערה וערבבו פנימה מלח ופלפל.']]
+  },
+  {
+    slug:'French_Toast', revision:4655023, category:'Breakfast', types:['Vegetarian'], time:'~10',
+    file:'discover-source-frenchtoast.webp', author:'jspatchwork', photo:'Frenchtoast.jpg', photoLicense:['CC BY 2.0','https://creativecommons.org/licenses/by/2.0/'],
+    en:['French Toast',['1 egg','About ¼ cup (60 ml) milk','2–3 slices wheat bread','Butter for the pan','Powdered sugar, optional topping'],['Whisk the egg and milk until combined.','Heat a frying pan over medium-low heat and grease it with butter. Dip both sides of each slice in the egg mixture until lightly soaked.','Cook on both sides until browned and cooked through. Serve with powdered sugar if you like.']],
+    he:['פרנץ׳ טוסט',['1 ביצה','כ־¼ כוס (60 מ״ל) חלב','2–3 פרוסות לחם חיטה','חמאה לשימון המחבת','אבקת סוכר להגשה, לא חובה'],['טרפו את הביצה והחלב לתערובת אחידה.','חממו מחבת על אש בינונית־נמוכה ושמנו בחמאה. טבלו כל פרוסה משני הצדדים עד שתספוג מעט מהתערובת.','טגנו משני הצדדים עד השחמה ועד שהפרוסה מוכנה גם באמצע. אפשר להגיש עם אבקת סוכר.']]
+  }
+];
+const localPhotoRecipeId=row=>row.id||'enwb_'+row.slug;
+function localPhotoRecipe(row, lang) {
+  const [original,sourceIngredients,sourceSteps]=row.en;
+  const [title,ingredients,steps]=lang==='he'?row.he:row.en;
+  const sourceUrl=`https://en.wikibooks.org/wiki/Cookbook:${encodeURIComponent(row.slug)}`;
+  const image=new URL('./'+row.file,import.meta.url).href;
+  const r={...commonOpenRecipe(localPhotoRecipeId(row),'wikibooks_en',row.original||original,row.category,sourceUrl),title,
+    image,_sourceLang:lang==='he'?'he':'en',_translatedLang:lang,_hebrewReady:lang==='he'?18:0,_fixedSourceMeasures:true,_openTypes:row.types,
+    _sourceTime:row.time?`${row.time} ${lang==='he'?'דקות':'minutes'}`:'',
+    ingredients:ingredients.map(sourceIngredient),steps:steps.map(sourceStep),
+    _orig:{title:original,ingredients:sourceIngredients.map(sourceIngredient),steps:sourceSteps.map(sourceStep)},
+    _recipeCredit:{name:'Wikibooks Cookbook',author:'Wikibooks contributors',license:'CC BY-SA 4.0',licenseUrl:LICENSE_BY_SA,
+      revision:`https://en.wikibooks.org/w/index.php?oldid=${row.revision}`,history:`https://en.wikibooks.org/w/index.php?title=Cookbook:${encodeURIComponent(row.slug)}&action=history`,
+      changes:lang==='he'?'גרסה מקוצרת בעברית המבוססת על המתכון המקורי; אפשרויות הגשה ובישול נוספות מופיעות במקור.':'Condensed from the original; additional preparation and serving options appear in the source.'}};
+  return giveSwipePhotoProof(r,image,{category:row.category,cuisine:'',description:false,times:row.time?{total:row.time}:{},ingredientNames:sourceIngredients,local:true});
+}
+function localDiscoverPhotoCredit(r) {
+  if (r?.source!=='wikibooks_en' || r.isMine) return '';
+  const row=LOCAL_PHOTO_RECIPES.find(item=>r.id===localPhotoRecipeId(item) && r.image===new URL('./'+item.file,import.meta.url).href);
+  if (!row) return '';
+  const original=`https://commons.wikimedia.org/wiki/File:${encodeURIComponent(row.photo)}`;
+  return `<p class="recipe-photo-credit">${esc(langText('צילום מהמתכון המקורי','Photo from the original recipe'))}: <a href="${esc(original)}" target="_blank" rel="noopener noreferrer">${esc(row.photo)} · ${esc(row.author)}</a> · <a href="${esc(row.photoLicense[1])}" target="_blank" rel="noopener noreferrer">${esc(row.photoLicense[0])}</a> · WebP</p>`;
+}
+
 const SWIPE_QUEUE_GOAL=4;
 const SWIPE_RATE={meal:{minute:16,burst:5,spacing:450},plate:{minute:14,burst:3,spacing:1150,day:80}};
 const swipeRateMemory=new Map(), swipeSourcePaused=new Map();
+const swipePauseStorage=source=>`tastelab:recipe-backoff-v1:${source}`;
+function swipePausedUntil(source) {
+  const saved=readRaw(swipePauseStorage(source),0);
+  return Math.max(swipeSourcePaused.get(source)||0, Number.isFinite(saved)?saved:0);
+}
 function swipeRateEntries(source,now) {
   let saved=[];
   try {const value=readRaw(`tastelab:recipe-read-budget-v1:${source}`,[]);if(Array.isArray(value))saved=value;} catch {}
@@ -3252,7 +3303,7 @@ function swipeRateEntries(source,now) {
 function swipeBudgetAt(source,detail,now=Date.now()) {
   const rules=SWIPE_RATE[source], entries=swipeRateEntries(source,now), minute=entries.filter(x=>x[0]>now-60000);
   const details=rules.day&&detail?entries.filter(x=>x[1]===1):[];
-  return Math.max(now,swipeSourcePaused.get(source)||0,
+  return Math.max(now,swipePausedUntil(source),
     minute.length>=rules.minute ? minute[minute.length-rules.minute][0]+60010:0,
     minute.length>=rules.burst ? minute.at(-1)[0]+rules.spacing:0,
     details.length>=rules.day ? details[details.length-rules.day][0]+86400010:0);
@@ -3271,8 +3322,10 @@ async function swipeApiRead(source,url,detail,signal) {
         const value=r.headers.get('retry-after'), num=value?Number(value):NaN;
         const parsed=Number.isFinite(num)?num*1000:Date.parse(value||'')-Date.now();
         const backoff=Date.now()+(Number.isFinite(parsed)?Math.max(1500,parsed):(r.status===402?86400000:60000));
-        swipeSourcePaused.set(source,Math.max(swipeSourcePaused.get(source)||0,backoff));
-        return {wait:backoff};
+        const until=Math.max(swipePausedUntil(source),backoff);
+        swipeSourcePaused.set(source,until);
+        try {localStorage.setItem(swipePauseStorage(source),JSON.stringify(until));} catch {}
+        return {wait:until};
       }
       if(r.status===404&&detail) return {data:null};
       return r.ok?{data:await r.json()}:{error:true};
@@ -3574,7 +3627,7 @@ function updateSwipeStage() {
       photos:["חלק מתמונות המקור לא נטענו","אפשר לנסות שוב בלי לשנות את הסינון.","Some recipe photos could not load","Retry without changing your filters."],
       seeking:["ממשיכים לחפש מתכונים","החיפוש ממשיך אוטומטית בלי לשנות את הסינון.","Looking for recipes","Search continues automatically without changing your filters."],
       cooldown:["ממתינים למקורות המתכונים","חלק מהמקורות מגבילים בקשות. החיפוש מתחדש כשהם זמינים, בלי לשנות את הסינון. אפשר לפתוח בינתיים את ספר המתכונים.","Waiting for recipe sources","Some sources limit requests. Search resumes when they're available without changing your filters. You can open your cookbook in the meantime."],
-      filtered:["לא נמצאו עוד מתכונים מתאימים עם תמונה מהמקור","מתכונים בלי תמונה מהמקור לא מוצגים כאן. ייתכן שגם צפייה קודמת או הסינון צמצמו את התוצאות. ההגדרות לא שונו.","No more matches with a source image","Recipes without an image from their API are not shown. History and dietary filters can also reduce the results."],
+      filtered:["לא נמצאו עוד מתכונים מתאימים עם תמונה מהמקור","מתכונים בלי תמונה מהמקור לא מוצגים כאן. ייתכן שגם צפייה קודמת או הסינון צמצמו את התוצאות. ההגדרות לא שונו.","No more matches with a source image","Only recipes with a matching image from the original source are shown. History and dietary filters can also reduce the results."],
       hebrew:["מחכים למתכונים עם תרגום מלא לעברית","נמצאו מועמדים, אבל התרגום המלא לא היה זמין. לא מוצגים מתכונים לא מתורגמים ולא שונו הגדרות הסינון. אפשר לנסות שוב או לפתוח את ספר המתכונים.","Full Hebrew recipes aren’t ready yet","Some recipes had no complete Hebrew translation. Your filters and history are unchanged."],
       drinks:["לא נמצאו עוד משקאות מתאימים עם תמונה מהמקור","משקאות שכבר הופיעו, לא התאימו לסינון או שאין להם תמונה מהמקור לא הוצגו.","No more matching drinks with a source image","Missing source images, previously seen recipes and filters can reduce the results."],
       blocked:["הסוגים שנבחרו לא מתאימים לסינון הכשרות","למשל, עוף ובשר לא מוצגים במצב חלבי או פרווה. בחרו סוג נוסף כדי להמשיך בלי לשנות את הכשרות.","The selected types don’t match your kosher filters","For example, chicken and meat don’t appear in dairy or pareve mode. Select another type to keep your kosher settings."],
@@ -3682,6 +3735,26 @@ async function refillSwipeDeck({manual=false}={}) {
         tasks.push((source==='plate'?readSwipePlate:readSwipeMeal)(job,{run,read,current,add,skipTitle}));
       }
     }
+    // Give a responsive live source first pick. If there is still no eligible card,
+    // show the small local source collection while rate-limited jobs keep their schedule.
+    if (!state.deck.length) {
+      const fallback=async()=>{
+        if (!current() || document.hidden || state.activeView!=='swipe' || state.deck.length) return;
+        // Use the exact same photo, dietary, language, category and history gates.
+        const candidates=LOCAL_PHOTO_RECIPES.filter(row=>!row.id || (!state.savedRecipes['enwb_'+row.slug] && !state.seenIds.has('enwb_'+row.slug)));
+        await add(candidates.map(row=>localPhotoRecipe(row,lang)).filter(r=>isRecommendationReady(r,lang)));
+      };
+      if (!tasks.length) tasks.push(fallback());
+      else {
+        const live=Promise.allSettled(tasks);
+        tasks.push((async()=>{
+          let timeout;
+          try {await Promise.race([live,new Promise(resolve=>{timeout=setTimeout(resolve,1400);})]);}
+          finally {clearTimeout(timeout);}
+          await fallback();
+        })());
+      }
+    }
     const results=await Promise.allSettled(tasks);
     if(results.some(x=>x.status==='rejected')) {run.failures=true;run.notBefore=Date.now()+5000;}
   } finally{
@@ -3738,6 +3811,7 @@ function recommendationPhoto(recipe) {
   return proof && proof.workspace===workspace && recipe.id===proof.id && recipe.source===proof.source && !recipe.isMine ? proof.photo : '';
 }
 function recipePhotoCreditHtml(r) {
+  const local=localDiscoverPhotoCredit(r); if(local)return local;
   if((state.activeView==='swipe'?recommendationPhoto(r):myPlateRecipePhoto(r)) && r.source==='myplate') return `<p class="recipe-photo-credit">${langText('התמונה הוחזרה עם המתכון ב־MyPlate.food.','Image supplied with the recipe by MyPlate.food.')}</p>`;
   return '';
 }
@@ -3879,7 +3953,7 @@ function buildSwipeCardHtml(r) {
       <div class="card-gradient-overlay"></div>
       <div class="card-top-bar">
         <span class="badge badge-gold" dir="auto">${esc(type)}</span>
-        ${photo?`<span class="badge source-card-badge" dir="ltr">${r.source==='myplate'?'MyPlate.food':'TheMealDB'}</span>`:""}
+        ${photo?`<span class="badge source-card-badge" dir="ltr">${meta.local?'Wikibooks · '+langText('שמור באתר','offline copy'):r.source==='myplate'?'MyPlate.food':'TheMealDB'}</span>`:""}
         ${r.matchScore ? `<span class="badge badge-match">${t("matchPct", r.matchScore)}</span>` : ""}
       </div>
     </div>
@@ -5322,7 +5396,6 @@ function localKeyOverlay(scope = scopedKey(KEYS.SETTINGS), legacyScope = '') {
 }
 // Private, Google-UID-only channel. Never serialize it with recipes, profile or CMS.
 const KEY_SYNC_COLLECTION = 'tasteLabKeySyncR25';
-const KEY_SYNC_CONFIG = 'tasteLabKeySyncConfigR25';
 const KEY_SYNC_JOURNAL = 'tastelab:provider-key-pending-r25:';
 let keyFeed = null, keyConfirmed = null, keyConfirmedScope = '', keyQueueBusy = false, keyConflict = '', keyEnrollBusy = false;
 let keyDraftBase = {};
@@ -5357,7 +5430,7 @@ function stopKeySync({forget = false} = {}) {
   providerReadEpoch++;
   const previous = keyFeed;
   keyFeed = null;
-  previous?.unsub?.(); previous?.unsubConfig?.();
+  previous?.unsub?.();
   clearTimeout(previous?.timer);
   clearTimeout(previous?.receiptTimer);
   keyQueueBusy = false;
@@ -5368,7 +5441,7 @@ function stopKeySync({forget = false} = {}) {
   keySyncProblem = '';
 }
 function keyFeedFresh(feed = keyFeed) {
-  return Boolean(feed?.configFresh && feed?.docFresh && feed.uid === workspace && feed.scope === keyScope() && keyAuthenticated());
+  return Boolean(feed?.docFresh && feed.uid === workspace && feed.scope === keyScope() && keyAuthenticated());
 }
 function expectKeyReceipt(feed, matches) {
   if (keyFeed !== feed || (keyFeedFresh(feed) && matches(keyConfirmedHere()))) return;
@@ -5382,19 +5455,23 @@ function expectKeyReceipt(feed, matches) {
 }
 function startKeySync() {
   if (!navigator.onLine || !keyAuthenticated() || keyFeed) return;
-  const feed = { uid:workspace, scope:keyScope(), ref:doc(state.db,KEY_SYNC_COLLECTION,workspace), ready:false, configFresh:false, docFresh:false };
+  const feed = { uid:workspace, scope:keyScope(), ref:doc(state.db,KEY_SYNC_COLLECTION,workspace), ready:false, docFresh:false };
   keyFeed = feed;
   keyStoreStatus = 'checking';
   const current = () => keyFeed === feed && keyAuthenticated() && workspace === feed.uid && keyScope() === feed.scope;
   const failed = reason => {
     if (!current()) return;
-    stopKeySync(); keyStoreStatus = 'sync-error'; keySyncProblem = reason;
-    if (booted) renderProviderKeyCloud();
+    const denied = reason === 'keys-denied';
+    stopKeySync({forget:denied}); keyStoreStatus = 'sync-error'; keySyncProblem = reason;
+    if (booted) {
+      if (denied) refreshProviderKeyFields(); else renderProviderKeyCloud();
+    }
     if (!keyConfirmedHere()) void restoreExistingProviderKeys();
   };
-  const failRead = (kind, err) => failed(err?.code === 'permission-denied' || err?.code === 'unauthenticated' ? `${kind}-denied` : `${kind}-unavailable`);
-  feed.timer = setTimeout(() => failed(feed.unsub ? 'keys-timeout' : 'config-timeout'), 15000);
-  const subscribeKeys = () => onSnapshot(feed.ref, {includeMetadataChanges:true}, snap => {
+  feed.timer = setTimeout(() => failed('keys-timeout'), 15000);
+  // A fresh server-authorized read of the private account document is sufficient.
+  // A missing document means this account has not opted in. Never create it here.
+  feed.unsub = onSnapshot(feed.ref, {includeMetadataChanges:true}, snap => {
     if (!current()) return;
     feed.docFresh = !snap.metadata.hasPendingWrites && !snap.metadata.fromCache;
     feed.docPending = snap.metadata.hasPendingWrites;
@@ -5415,23 +5492,7 @@ function startKeySync() {
     }
     if (booted) refreshProviderKeyFields();
     if (keyConfirmed && keyPending().length && !keyConflict && !keyQueueBusy && keyStoreStatus !== 'write-error') void flushKeyQueue();
-  }, err => failRead('keys', err));
-  feed.unsubConfig = onSnapshot(doc(state.db,KEY_SYNC_CONFIG,'ready'), {includeMetadataChanges:true}, snap => {
-    if (!current()) return;
-    feed.configFresh = !snap.metadata.fromCache && !snap.metadata.hasPendingWrites;
-    feed.configPending = snap.metadata.hasPendingWrites;
-    if (!feed.configFresh) { if (booted) renderProviderKeyCloud(); return; }
-    if (!snap.exists()) { failed('config-missing'); return; }
-    const data = snap.data();
-    if (data?.schemaVersion !== 2 || typeof data?.enabled !== 'boolean') { failed('config-invalid'); return; }
-    if (!data.enabled) { failed('config-disabled'); return; }
-    if (!feed.unsub) feed.unsub = subscribeKeys();
-    if (feed.receipt?.(keyConfirmedHere()) && keyFeedFresh(feed)) {
-      clearTimeout(feed.receiptTimer); feed.receipt = null;
-      if (keySyncProblem === 'receipt-timeout') { keySyncProblem = ''; keyStoreStatus = 'active'; }
-    }
-    if (booted) renderProviderKeyCloud();
-  }, err => failRead('config', err));
+  }, err => failed(err?.code === 'permission-denied' || err?.code === 'unauthenticated' ? 'keys-denied' : 'keys-unavailable'));
   if (booted) renderProviderKeyCloud();
 }
 async function enrollKeySync() {
@@ -5442,7 +5503,7 @@ async function enrollKeySync() {
   const seed = Object.fromEntries(keyNames.filter(k => visible[k] || (keyOwn(record,k) && record[k] === '')).map(k => [k,visible[k] || '']));
   const batch = globalThis.crypto?.randomUUID?.();
   if (!batch) return;
-  const current = () => keyFeed === feed && keyAuthenticated() && navigator.onLine;
+  const current = () => keyFeed === feed && keyAuthenticated() && navigator.onLine && workspace === feed.uid && keyScope() === feed.scope;
   keyEnrollBusy = true;
   keySyncProblem = '';
   renderProviderKeyCloud();
@@ -5474,10 +5535,10 @@ function queueKeyChanges(changes) {
 }
 async function flushKeyQueue() {
   const feed = keyFeed;
-  if (!feed?.ready || !keyConfirmedHere() || !navigator.onLine || !keyAuthenticated() || keyQueueBusy || keyConflict) return;
+  if (!keyFeedFresh(feed) || feed.receipt || !keyConfirmedHere() || !navigator.onLine || !keyAuthenticated() || keyQueueBusy || keyConflict) return;
   const op = keyPending()[0];
   if (!op) return;
-  const current = () => keyFeed === feed && keyAuthenticated() && navigator.onLine;
+  const current = () => keyFeed === feed && keyAuthenticated() && navigator.onLine && workspace === feed.uid && keyScope() === feed.scope;
   const conflict = new Error('changed on another device');
   keyQueueBusy = true;
   renderProviderKeyCloud();
@@ -5594,13 +5655,12 @@ function renderProviderKeyCloud() {
   const detail = !isAccountWorkspace() ? langText('שמירה בדפדפן הזה בלבד. סנכרון מפתחות זמין רק לאחר הפעלה בחשבון Google.', 'Saved in this browser only. Key sync requires enabling it in your Google account.')
     : !canUse ? langText('מפתחות החשבון אינם זמינים עד לאימות החשבון.', 'Account keys are unavailable until the account is verified.')
     : keyState.code !== 'off' ? keyState.detail
-    : langText('לפני ההפעלה, שמירת מפתחות חדשים היא בדפדפן בלבד. הפעלה חד־פעמית תסנכרן את המפתחות השמורים בספר החשבון הזה ואת השינויים הבאים. מפתחות מספר מקומי לא יועלו בלי שתבחרו לשחזר ולשמור אותם.', 'Before activation, new key saves stay in this browser. One-time activation syncs the saved keys in this account cookbook and future edits. Keys from the local cookbook will not upload unless you choose to restore and save them.');
+    : langText('לפני ההפעלה, שמירת מפתחות חדשים היא בדפדפן בלבד. הפעלה חד־פעמית תסנכרן את המפתחות השמורים בספר החשבון הזה ואת השינויים הבאים. מפתחות מספר מקומי לא יועלו בלי שתבחרו לשחזר ולשמור אותם. הפעילו רק בדפדפן שאתם סומכים עליו.', 'Before activation, new key saves stay in this browser. One-time activation syncs the saved keys in this account cookbook and future edits. Keys from the local cookbook will not upload unless you choose to restore and save them. Only enable this on a browser you trust.');
   const legacy = !synced && legacyKeyStatus === 'restored' ? langText(' מפתחות חסרים שוחזרו מגיבוי פרטי קודם.', ' Missing keys were restored from an older private backup.') : '';
   status.textContent = `${countText}. ${detail}${legacy}`;
   ui('keySyncSignInNotice').textContent = langText('מפתחות API מסונכרנים רק אחרי הפעלה בחשבון. לאחר ההפעלה, מכשירים שנכנסים עם אותו חשבון Google יקבלו אותם אוטומטית.', 'API keys sync only after you enable it for your account. Once enabled, devices signed in with the same Google account receive them automatically.');
   enroll.hidden = !canEnroll;
   enroll.disabled = !keyFeedFresh() || keyEnrollBusy || Boolean(keyFeed?.receipt) || legacyKeyStatus === 'checking' || dirty > 0 || pending.length > 0 || !navigator.onLine;
-  save.disabled = keyEnrollBusy || Boolean(keyFeed?.receipt);
   enroll.textContent = langText('הפעל סנכרון מפתחות בחשבון', 'Enable key sync for this account');
   recheck.hidden = !(canUse && isAccountWorkspace() && navigator.onLine && !keyQueueBusy && (keyStoreStatus === 'sync-error' || keyStoreStatus === 'write-error'));
   recheck.textContent = langText('בדוק שוב את הסנכרון', 'Retry key sync');
@@ -5609,7 +5669,7 @@ function renderProviderKeyCloud() {
   discard.hidden = !pending.length || keyQueueBusy || !(keyConflict || !navigator.onLine || keyStoreStatus === 'write-error' || keyStoreStatus === 'sync-error' || !synced);
   discard.textContent = langText('בטל את השינויים שממתינים', 'Discard pending edits');
   save.textContent = synced ? langText('שמור וסנכרן מפתחות', 'Save and sync keys') : langText('שמור מפתחות בדפדפן', 'Save keys in this browser');
-  save.disabled = !canUse || pending.length > 0 || keyEnrollBusy;
+  save.disabled = !canUse || pending.length > 0 || keyEnrollBusy || Boolean(keyFeed?.receipt);
   copy.hidden = !canUse || pending.length > 0 || !Object.keys(providerKeyRecoveryCandidates()).length;
   copy.textContent = langText('שחזר מפתחות חסרים מהדפדפן', 'Restore missing keys from this browser');
   review.hidden = !canUse || pending.length > 0 || !Object.keys(otherDeviceKeyCandidates()).length;
@@ -6453,14 +6513,8 @@ function accountDataSyncInfo() {
 }
 function keyServiceProblemText() {
   const copy = {
-    'config-missing':['מסמך ההפעלה של סנכרון המפתחות לא נמצא ב־Firebase.','The key sync setup document is missing in Firebase.'],
-    'config-disabled':['סנכרון המפתחות כבוי בפרויקט Firebase.','Key sync is turned off in this Firebase project.'],
-    'config-invalid':['הגדרת ההפעלה של סנכרון המפתחות ב־Firebase אינה תקינה.','The Firebase key sync setup document has an invalid format.'],
-    'config-denied':['Firebase לא התיר לקרוא את הגדרת סנכרון המפתחות. בדקו את הכללים ואת החשבון המחובר.','Firebase denied reading the key sync setup document. Check the rules and signed-in account.'],
     'keys-denied':['Firebase לא התיר לקרוא את מסמך המפתחות של החשבון הזה. בדקו את הכללים ואת הגישה בחשבון.','Firebase denied reading this account’s key document. Check the rules and the account’s access.'],
-    'config-timeout':['לא התקבל אישור מהשרת להגדרת סנכרון המפתחות בזמן.','The server did not confirm the key sync setup in time.'],
     'keys-timeout':['לא התקבל אישור מהשרת למפתחות החשבון בזמן.','The server did not confirm the account keys in time.'],
-    'config-unavailable':['לא ניתן להגיע להגדרת סנכרון המפתחות ב־Firebase כרגע.','The Firebase key sync setup could not be reached.'],
     'keys-unavailable':['לא ניתן לקרוא את מפתחות החשבון מ־Firebase כרגע.','The account keys could not be read from Firebase.'],
     'receipt-timeout':['השמירה התקבלה, אך העותק המעודכן עדיין לא אומת. בדקו שוב את הסנכרון.','The save was accepted, but the updated cloud copy has not been verified. Retry sync.'],
     'keys-invalid':['Firebase החזיר מסמך מפתחות בפורמט לא תקין.','Firebase returned an invalid key document.'],
@@ -6480,7 +6534,7 @@ function accountKeySyncInfo() {
   if (keyConflict) return syncInfo('conflict','error','התנגשות במפתחות','Key edits conflict','מפתח נערך במכשיר אחר. השינויים בדפדפן ממתינים לבדיקה.','A key changed on another device. Your browser edits need review.');
   if (keyStoreStatus === 'write-error') return syncInfo('save-error','error','שמירת מפתחות לא אושרה','Key save not confirmed','הענן לא אישר את השמירה. השינויים ממתינים בדפדפן; אפשר לנסות שוב.','Cloud save was not confirmed. Your edits are pending in this browser; you can retry.');
   if (keyEnrollBusy) return syncInfo('enrolling','pending','מפעיל סנכרון מפתחות','Enabling key sync');
-  if (keyQueueBusy || keyPending().length || keyFeed?.receipt || keyFeed?.docPending || keyFeed?.configPending) return syncInfo('pending','pending','שינויי מפתחות ממתינים','Key edits pending','השינויים במפתחות ממתינים לאימות מול הענן.','Key changes are waiting for cloud confirmation.');
+  if (keyQueueBusy || keyPending().length || keyFeed?.receipt || keyFeed?.docPending) return syncInfo('pending','pending','שינויי מפתחות ממתינים','Key edits pending','השינויים במפתחות ממתינים לאימות מול הענן.','Key changes are waiting for cloud confirmation.');
   if (Object.keys(keyDrafts()).length) return syncInfo('draft','pending','שינויי מפתחות טרם נשמרו','Unsaved key edits');
   if (!keyFeedFresh()) return keyFeed?.ready
     ? syncInfo('paused','pending','החיבור למפתחות נעצר','Key sync paused')
@@ -7021,7 +7075,7 @@ function bindAccessibleDialogs() {
 
 // Only a worker that finished installing a verified, complete shell can request a refresh.
 let newestSiteRelease = window.tasteLabActiveRelease || '', siteUpdateTimer = null, siteUpdateDismissed = false, siteReloadStarted = false;
-const APP_RELEASE = 'r27';
+const APP_RELEASE = 'r28';
 const lastSiteUpdateJump = 'tastelab:last-update-jump';
 function hasUpdateSensitiveWork() {
   if (hasOpenBookWork() || signInBusy || keyEnrollBusy || keyQueueBusy || cloudSaveBusy || providerTestBusy || swipeStageBusy || state.timerEndAt > Date.now()) return true;
@@ -7860,7 +7914,7 @@ async function randomPublicCandidates() {
   const ctrl=new AbortController();
   const count=hasActiveDietaryFilters()?5:3;
   const local=loadOpenPack(url=>readRecipeSource(url,ctrl.signal));
-  const network=navigator.onLine?Promise.all(Array.from({length:2},()=>readRecipeSource(PUBLIC_MEALS+'random.php',ctrl.signal).then(j=>coherentMeal(j?.meals?.[0])))):[];
+  const network=navigator.onLine&&swipePausedUntil('meal')<=Date.now()?Promise.all(Array.from({length:2},()=>readRecipeSource(PUBLIC_MEALS+'random.php',ctrl.signal).then(j=>coherentMeal(j?.meals?.[0])))):[];
   const [pack,meals]=await Promise.all([local,network]);
   const rows=meals.filter(Boolean).map(parseMealDbRecipe);
   if(pack)for(const provider of OPEN_PACK_PROVIDERS){
