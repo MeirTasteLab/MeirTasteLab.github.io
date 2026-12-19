@@ -3,14 +3,14 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="tastelab-release" content="r17" />
+  <meta name="tastelab-release" content="r19" />
   <meta name="theme-color" content="#090d16" />
   <meta name="author" content="מאיר חדד (Meir Hadad)" />
   <title>MEIR TASTE LAB — המטבח החכם</title>
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/png" href="./icon.png" />
   <link rel="apple-touch-icon" href="./icon-192.png" />
-  <link rel="stylesheet" href="./styles-r17.css" />
+  <link rel="stylesheet" href="./styles-r19.css" />
 </head>
 <body>
   <aside id="bootFallback" class="boot-fallback" hidden role="status">
@@ -227,11 +227,18 @@
         <button class="cat-tab" data-cat="Soup">🍲 מרקים ותבשילים</button>
         <button class="cat-tab" data-cat="Vegetarian">🥗 צמחוני ובריאות</button>
         <button class="cat-tab" data-cat="Breakfast">🍳 בוקר ומהיר</button>
+        <button class="cat-tab" data-cat="Drinks">🥤 שתייה</button>
         <button class="cat-tab" data-cat="Dessert">🍰 קינוחים ומאפים</button>
       </div>
 
       <div id="discoverStatus" role="status" aria-live="polite" class="muted-text" style="margin-bottom:10px;"></div>
       <div id="discoverGrid" class="recipe-grid"></div>
+      <div class="source-more-wrap"><button type="button" id="btnCatalogMore" class="btn btn-glass" hidden>חפש עוד</button></div>
+      <section id="catalogSpoonLive" class="panel-box glass" hidden>
+        <h3 class="spoon-live-title"></h3><p class="muted-text spoon-live-hint"></p>
+        <button id="btnLoadSpoonLive" type="button" class="btn btn-glass"></button>
+        <p class="spoon-live-status muted-text" role="status"></p><ul class="spoon-live-results"></ul>
+      </section>
     </section>
 
     <!-- TAB 2: AI SMART CHEF -->
@@ -452,7 +459,7 @@
     <section id="view-account" class="view">
       <div class="section-header">
         <h2>⚙️ הגדרות</h2>
-        <p class="muted-text">TasteLab r17</p>
+        <p class="muted-text">TasteLab r19</p>
       </div>
 
       <div class="settings-grid">
@@ -627,7 +634,7 @@
                 </div>
                 <a href="https://spoonacular.com/food-api/console#Profile" target="_blank" rel="noopener noreferrer" class="api-link-pill">השג חינם ↗</a>
               </div>
-              <p class="api-card-desc">מרחיב את מאגר החיפוש העולמי בעוד מאות אלפי מתכונים, תזונה וסינון דיאטות.</p>
+              <p class="api-card-desc">אופציונלי. במצב אנגלית מאפשר חיפוש קישורים חיים במאגר, לפי מכסת המפתח. המקורות הפתוחים באתר לא דורשים מפתח.</p>
               <div class="api-input-wrap">
                 <input id="inpSpoonacularKey" aria-label="מפתח Spoonacular" type="password" dir="ltr" class="input-glass" placeholder="Spoonacular API key..." autocomplete="off" autocapitalize="off" spellcheck="false" autocorrect="off" />
                 <button type="button" class="api-eye-btn" data-toggle-vis="inpSpoonacularKey" title="הצג/הסתר">👁️</button>
@@ -676,7 +683,10 @@
 
           <div class="btn-row api-save-row">
             <button id="btnSaveSettings" class="btn btn-primary">💾 שמור הגדרות</button>
+            <button id="btnSaveApiKeysOnly" type="button" class="btn btn-glass">שמור מפתחות API</button>
+            <button id="btnCopyDeviceKeys" type="button" class="btn btn-glass" hidden>טען מפתחות מהספר המקומי</button>
           </div>
+          <p id="providerKeyCloudStatus" class="muted-text" role="status"></p>
         </div>
         <!-- Site Full CMS Entry Card inside Account -->
         <div id="accountCmsCard" class="glass panel-box full-span hidden" style="border-color:var(--border-gold);">
@@ -871,6 +881,6 @@
       }
     })();
   </script>
-  <script type="module" src="./app-r17.js" id="tasteLabScript"></script>
+  <script type="module" src="./app-r19.js" id="tasteLabScript"></script>
 </body>
 </html>
