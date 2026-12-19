@@ -599,7 +599,17 @@ function saveLocal(key, val) {
   }
   const needsTrack = !navigator.onLine && !isAccountWorkspace() && !localRestoreInProgress && [KEYS.SHOPPING, KEYS.SETTINGS, KEYS.SWIPE_MEM].includes(key);
   const original = needsTrack ? readRaw(scopedKey(key), null) : null;
-  try { localStorage.setItem(scopedKey(key), JSON.stringify(val)); }
+  try {
+    const path = scopedKey(key);
+    if (key === KEYS.SETTINGS) {
+      const prior = readRaw(path,{});
+      val = {...val};
+      for (const k of Object.keys(KEY_INPUTS_BY_NAME)) {
+        if (Object.hasOwn(prior,k)) val[k] = prior[k]; else delete val[k];
+      }
+    }
+    localStorage.setItem(path, JSON.stringify(val));
+  }
   catch {
     if (!storageNotice && booted) { storageNotice = true; showToast(langText("לא ניתן לשמור במכשיר. ייצאו גיבוי לפני סגירה.", "Device storage is unavailable. Export a backup before closing.")); }
     return false;
@@ -618,11 +628,11 @@ function loadSettings() {
     allergies: Array.isArray(raw.allergies) ? raw.allergies : [],
     customExclusions: typeof raw.customExclusions === "string" ? raw.customExclusions : "",
     filterSaved: raw.filterSaved !== false,
-    geminiKey: raw.geminiKey || "",
-    groqKey: raw.groqKey || "",
-    openrouterKey: raw.openrouterKey || "",
-    spoonacularKey: raw.spoonacularKey || "",
-    youtubeKey: raw.youtubeKey || "",
+    geminiKey: typeof raw?.geminiKey === "string" ? raw.geminiKey.trim() : "",
+    groqKey: typeof raw?.groqKey === "string" ? raw.groqKey.trim() : "",
+    openrouterKey: typeof raw?.openrouterKey === "string" ? raw.openrouterKey.trim() : "",
+    spoonacularKey: typeof raw?.spoonacularKey === "string" ? raw.spoonacularKey.trim() : "",
+    youtubeKey: typeof raw?.youtubeKey === "string" ? raw.youtubeKey.trim() : "",
     firebaseConfig: raw.firebaseConfig || null,
     updatedAt: raw.updatedAt || ""
   };
@@ -676,11 +686,11 @@ const I18N = {
     accLangDesc: "מתרגם אוטומטית את כל הממשק, הרכיבים, יחידות המידה ושלבי ההכנה לשפה שבחרת (מסונכרן לענן).",
     accAiTransLbl: "✨ תרגום קולינרי מקצועי עם AI (כשמוזן מפתח AI — מדויק בהרבה מתרגום מילולי)",
     signOutBtn: "🚪 התנתק מ-Google", syncNowBtn: "🔄 סנכרן עכשיו",
-    backupH3: "📦 גיבוי ושחזור מלא (כולל מפתחות והגדרות)",
-    backupDesc: "מייצא את כל המתכונים, המועדפים, רשימת הקניות, ההגדרות ומפתחות ה-API.",
+    backupH3: "📦 גיבוי ושחזור",
+    backupDesc: "גיבוי הספר לא כולל מפתחות API.",
     exportJsonBtn: "⬇️ גיבוי מלא (JSON)", exportTxtBtn: "📄 ייצוא טקסט (TXT)", importBackupBtn: "⬆️ ייבוא גיבוי",
     apiH3: "🔑 מפתחות API",
-    apiDesc: "המפתחות נשמרים בדפדפן. רק OpenRouter ו־Spoonacular יכולים להסתנכרן לאחר הפעלת מאגר נפרד בחשבון; בדקו את הסטטוס למטה. אל תזינו מפתחות במכשיר משותף.",
+    apiDesc: "המפתחות נשלחים לספק המתאים רק בעת שימוש או בדיקה. אל תזינו אותם במכשיר משותף.",
     saveSettingsBtn: "💾 שמור הגדרות", testAiBtn: "🧪 בדוק חיבור AI",
     adminH3: "👑 ניהול ואישור משתמשים (אדמין בלבד)",
     adminPh: "אשר מראש כתובת Gmail...", adminAddBtn: "✅ הוסף ואשר",
@@ -721,7 +731,7 @@ const I18N = {
     legalLink: "תנאי שימוש וזכויות יוצרים ⚖️",
     legalTitle: "⚖️ זכויות יוצרים ותנאי שימוש",
     legalBody1: "כל הזכויות ב-MEIR TASTE LAB, בעיצוב ובקוד שמורות למאיר חדד. אין להעתיק או להפיץ ללא אישור מראש.",
-    legalBody2: "הספר המקומי נשמר בדפדפן. ספר החשבון מסונכרן בנפרד. מפתחות API נשמרים בדפדפן. אם מאגר מפתחות נפרד הופעל, מפתחות נתמכים נשמרים בחשבון בנפרד, ובעלי הרשאות תשתית עשויים לקרוא אותם. לא מומלץ להזין מפתחות במכשיר משותף.",
+    legalBody2: "הספר המקומי נשמר בדפדפן. ספר החשבון מסונכרן בנפרד. גיבוי הספר לא כולל מפתחות API. אם כבר קיים מאגר פרטי פעיל, אפשר לשחזר ממנו מפתחות נתמכים בלבד.",
     legalAccept: "✅ הבנתי ומאשר",
     timerTitle: "טיימר בישול", addMin: "+1 דק׳", undo: "↩️ בטל"
   },
@@ -772,11 +782,11 @@ const I18N = {
     accLangDesc: "Automatically translates the entire interface, ingredients, culinary units, and steps to your chosen language (cloud synced).",
     accAiTransLbl: "✨ Chef-grade AI culinary translation (when an AI key is set — far more accurate than literal translation)",
     signOutBtn: "🚪 Sign out of Google", syncNowBtn: "🔄 Sync Now",
-    backupH3: "📦 Full Backup & Restore (Includes Keys & Settings)",
-    backupDesc: "Exports all saved recipes, favorites, shopping list, preferences, and API keys.",
+    backupH3: "📦 Backup and restore",
+    backupDesc: "Cookbook backups do not include API keys.",
     exportJsonBtn: "⬇️ Full Backup (JSON)", exportTxtBtn: "📄 Export Text (TXT)", importBackupBtn: "⬆️ Import Backup",
     apiH3: "🔑 API keys",
-    apiDesc: "Keys are stored in this browser. OpenRouter and Spoonacular can sync once the separate account store is set up. See the status below. Avoid entering keys on shared devices.",
+    apiDesc: "Keys are sent only to the matching provider when used or tested. Do not enter them on a shared device.",
     saveSettingsBtn: "💾 Save settings", testAiBtn: "🧪 Test AI Connection",
     adminH3: "👑 User Management & Approval (Admin Only)",
     adminPh: "Pre-approve Gmail address...", adminAddBtn: "✅ Add & Approve",
@@ -817,7 +827,7 @@ const I18N = {
     legalLink: "Terms & Copyright ⚖️",
     legalTitle: "⚖️ Copyright & Terms of Use",
     legalBody1: "All rights to MEIR TASTE LAB, its design, and code belong exclusively to Meir Hadad. Copying or redistribution without permission is prohibited.",
-    legalBody2: "Your personal recipes, favorites, and API keys are strictly private and secured under your Google account.",
+    legalBody2: "The local cookbook stays in the browser and the account cookbook syncs separately. Cookbook backups do not contain API keys. If an existing private backup is active, only supported keys can be restored from it.",
     legalAccept: "✅ Understood & Agree",
     timerTitle: "Cooking Timer", addMin: "+1 min", undo: "↩️ Undo"
   }
@@ -4848,7 +4858,7 @@ function renderFavoritesGridNow() {
           ${(r.ingredients || []).length ? `<span>🧺 ${r.ingredients.length}</span>` : ""}
         </div>
         <div class="recipe-card-actions">
-          <select class="input-glass" style="padding:4px 6px;font-size:0.75rem;flex:1;" data-move-tag="${esc(r.id)}">
+          <select class="input-glass" style="padding:4px 6px;font-size:0.75rem;flex:1;" data-move-tag="${esc(r.id)}" aria-label="${langText('שינוי מצב המתכון','Change recipe status')}">
             <option value="like" ${tag === "like" ? "selected" : ""}>💚 ${isHe ? "אהבתי" : "Liked"}</option>
             <option value="cooked" ${tag === "cooked" ? "selected" : ""}>👨‍🍳 ${isHe ? "הכנתי" : "Cooked"}</option>
             <option value="nope" ${tag === "nope" ? "selected" : ""}>❌ ${isHe ? "לא בשבילי" : "Nope"}</option>
@@ -4856,7 +4866,7 @@ function renderFavoritesGridNow() {
           </select>
           <button class="btn btn-xs btn-glass" data-dl-rec="${esc(r.id)}" title="${t("downloadSingleTxtBtn")}" style="flex:0 0 auto;">📄</button>
           <button class="btn btn-xs btn-primary" data-open-rec="${esc(r.id)}" style="flex:0 0 auto;">${t("openShort")}</button>
-          <button class="btn btn-xs btn-danger" data-del-rec="${esc(r.id)}" style="flex:0 0 auto;">🗑️</button>
+          <button class="btn btn-xs btn-danger" data-del-rec="${esc(r.id)}" aria-label="${langText('הסר מתכון','Remove recipe')}" style="flex:0 0 auto;">🗑️</button>
         </div>
       </div>
     </article>`;
@@ -4977,154 +4987,181 @@ let cloudIssue = "", lastCloudSave = "", lastVerifiedCloud = 0, cloudSaveBusy = 
 let shownProfile = null;
 const preferenceNames = ["lang", "aiTranslate", "adFreeVideo", "kosherMode", "noFishDairy", "allergies", "customExclusions", "filterSaved"];
 const deviceSettingsFields = ["geminiKey", "groqKey", "openrouterKey", "spoonacularKey", "youtubeKey", "firebaseConfig"];
-// Credentials are never in the cookbook/profile database or its exports. Until the project owner
-// provisions this independently locked database, the server-side readiness document is absent.
+// API credentials stay in the active browser and cookbook scope. r24 can read an
+// existing, enabled private store for these two providers; it never writes to it.
 const PROVIDER_KEY_READY = 'tasteLabProviderKeySetupV1';
 const PROVIDER_KEY_COLLECTION = 'tasteLabProviderKeysV1';
-const SYNCABLE_PROVIDER_KEYS = ['openrouterKey','spoonacularKey'];
-const KEY_INPUTS_BY_NAME={geminiKey:'inpGeminiKey',groqKey:'inpGroqKey',openrouterKey:'inpOpenRouterKey',spoonacularKey:'inpSpoonacularKey',youtubeKey:'inpYoutubeKey'};
-let keySyncStatus='local', keySyncBusy=false, keySyncAgain=false, keySyncEpoch=0;
-const providerKeyMetaPath=()=>`tastelab:provider-key-v1:${cloudProject}:${workspace}`;
-function blankProviderKeyMeta() {return {dirty:{},known:{}};}
-function readProviderKeyMeta(path=providerKeyMetaPath()) {
-  const m=readRaw(path,{});
-  return {dirty:Object.fromEntries(SYNCABLE_PROVIDER_KEYS.filter(k=>typeof m?.dirty?.[k]==='string').map(k=>[k,m.dirty[k]])),
-    known:Object.fromEntries(SYNCABLE_PROVIDER_KEYS.filter(k=>m?.known?.[k]===true).map(k=>[k,true]))};
+const BACKED_UP_PROVIDER_KEYS = ['openrouterKey','spoonacularKey'];
+const KEY_INPUTS_BY_NAME = {geminiKey:'inpGeminiKey',groqKey:'inpGroqKey',openrouterKey:'inpOpenRouterKey',spoonacularKey:'inpSpoonacularKey',youtubeKey:'inpYoutubeKey'};
+let keyStoreStatus = 'idle', providerReadEpoch = 0, keyFieldScope = '', keyInputBaseline = {}, keySaveNotice = '';
+const localBookSettingsKey = () => `tastelab:v2:local:${KEYS.SETTINGS}`;
+const oldAccountSettingsKey = () => `tastelab:v2:${cloudProject}:${workspace}:${KEYS.SETTINGS}`;
+const deviceKeyPath = (scope = scopedKey(KEYS.SETTINGS)) => `tastelab:provider-key-device-v1:${scope}`;
+const validSavedKey = value => typeof value === 'string' && value.length <= 2048 && !/[\u0000-\u001f\u007f]/.test(value);
+const cleanSavedKey = value => validSavedKey(value) ? value.trim() : '';
+const verifiedKeyAccount = () => Boolean(authEligible && canSync() && state.user?.emailVerified && state.fbApp);
+const canReadKeysLocally = () => !isAccountWorkspace() || Boolean(state.user?.uid === workspace && state.auth?.currentUser?.uid === workspace && state.user.emailVerified);
+function readDeviceKeyRecord(scope = scopedKey(KEYS.SETTINGS)) {
+  return readRaw(deviceKeyPath(scope), {});
 }
-function writeProviderKeyMeta(path,meta) {try{localStorage.setItem(path,JSON.stringify(meta));return true;}catch{return false;}}
-function validSavedKey(value){return typeof value==='string'&&value.length<=2048&&!/[\u0000-\u001f\u007f]/.test(value);}
-function keysFromSettingsInputs() {return Object.fromEntries(Object.entries(KEY_INPUTS_BY_NAME).map(([k,id])=>[k,(document.getElementById(id)?.value||'').trim()]));}
-function deviceKeyScopeVerified() {return !!(canSync()&&state.user?.emailVerified&&state.fbApp);}
-function renderProviderKeyCloud() {
-  const status=document.getElementById('providerKeyCloudStatus'),copy=document.getElementById('btnCopyDeviceKeys');
-  if(!status)return;
-  const texts={
-    local:['מפתחות נשמרים בדפדפן הזה בלבד. חשבון Google והמכשיר לא חולקים מפתחות בלי גיבוי מפתחות פעיל.','Keys stay in this browser until a separate private key store is enabled in the existing Firebase project.'],
-    unavailable:['מפתחות API: שמורים במכשיר בלבד. גיבוי המפתחות לענן אינו זמין.','API keys: saved on this device only. Cloud key backup is not available.'],
-    checking:['בודק גיבוי מפתחות בחשבון…','Checking the private key store…'],
-    synced:['גיבוי OpenRouter ו־Spoonacular אושר בחשבון. Gemini, Groq ו־YouTube נשארים במכשיר.','OpenRouter and Spoonacular were confirmed in your private key store. Gemini, Groq and YouTube remain on this device.'],
-    offline:['נשמר במכשיר. השינויים שזכאים לסנכרון יישלחו אחרי החיבור ואימות החשבון.','Saved on this device. Eligible changes wait for reconnection and account verification.'],
-    error:['הגיבוי לא אושר. המפתחות במכשיר לא נמחקו.','Cloud backup was not confirmed. Device keys were not removed.'],
-    conflict:['יש מפתחות שונים במכשיר ובחשבון. כדי לשמור את מה שמוצג כאן בחשבון, השתמשו ב״שמור מפתחות API״.','Some keys differ between this device and the account. Use “Save API keys” to make the displayed values the account copy.'],
-  };
-  const [he,en]=texts[keySyncStatus]||texts.local;status.textContent=langText(he,en);
-  const save=document.getElementById('btnSaveApiKeysOnly');
-  if(save)save.textContent=langText('שמור מפתחות API','Save API keys');
-  if(copy){copy.hidden=!deviceKeyScopeVerified();copy.textContent=langText('טען מפתחות מהספר המקומי','Load device-only keys');}
+function localKeyOverlay(scope = scopedKey(KEYS.SETTINGS), legacyScope = '') {
+  const saved = readDeviceKeyRecord(scope), recent = readRaw(scope, {}), previous = legacyScope ? readRaw(legacyScope, {}) : {};
+  return Object.fromEntries(Object.keys(KEY_INPUTS_BY_NAME).map(k => [k,
+    cleanSavedKey([saved, recent, previous].find(c => Object.hasOwn(c, k) && validSavedKey(c[k]))?.[k])]));
 }
-function stageProviderKeyEdits(before,after,{explicit=false}={}) {
-  if(!deviceKeyScopeVerified())return;
-  const path=providerKeyMetaPath(),meta=readProviderKeyMeta(path);
-  for(const key of SYNCABLE_PROVIDER_KEYS) {
-    if(before[key]!==after[key]||(explicit&&(after[key]||meta.known[key]||Object.hasOwn(meta.dirty,key)))) meta.dirty[key]=crypto.randomUUID();
+function keyDrafts() {
+  if (keyFieldScope !== scopedKey(KEYS.SETTINGS)) return {};
+  return Object.fromEntries(Object.entries(KEY_INPUTS_BY_NAME).flatMap(([key,id]) => {
+    const input = document.getElementById(id);
+    return input && input.value.trim() !== (keyInputBaseline[key] || '') ? [[key,input.value.trim()]] : [];
+  }));
+}
+function maskProviderInputs() {
+  for (const id of Object.values(KEY_INPUTS_BY_NAME)) {
+    const field = document.getElementById(id), toggle = document.querySelector(`[data-toggle-vis="${id}"]`);
+    if (field) field.type = 'password';
+    if (toggle) { toggle.textContent = '👁️'; toggle.setAttribute('aria-pressed','false'); }
   }
-  if(!writeProviderKeyMeta(path,meta)){keySyncStatus='error';renderProviderKeyCloud();return;}
-  if(!navigator.onLine){keySyncStatus='offline';renderProviderKeyCloud();return;}
-  if(Object.keys(meta.dirty).length) void syncProviderKeys();
 }
-function storeProviderKeyInputs(explicit=false) {
-  const before=Object.fromEntries(Object.keys(KEY_INPUTS_BY_NAME).map(k=>[k,state.settings[k]||'']));
-  const next=keysFromSettingsInputs();
-  if(!Object.values(next).every(validSavedKey)){
-    showToast(langText('לא נשמר: אחד המפתחות ארוך מדי או מכיל תו לא תקין.','Not saved: a key is too long or contains an invalid character.'));return false;
+function refreshProviderKeyFields() {
+  const scope = scopedKey(KEYS.SETTINGS);
+  const drafts = keyDrafts();
+  if (scope !== keyFieldScope || !canReadKeysLocally()) { maskProviderInputs(); keySaveNotice = ''; }
+  const keys = canReadKeysLocally() ? localKeyOverlay(scope, isAccountWorkspace() ? oldAccountSettingsKey() : '') : {};
+  for (const [key,id] of Object.entries(KEY_INPUTS_BY_NAME)) {
+    const input = document.getElementById(id), stored = keys[key] || '';
+    const next = canReadKeysLocally() && Object.hasOwn(drafts,key) ? drafts[key] : stored;
+    state.settings[key] = stored;
+    if (input && input.value !== next) {
+      input.value = next;
+      const provider = Object.keys(providerChecks).find(p => providerChecks[p].input === id);
+      if (provider) clearProviderTest(provider);
+    }
   }
-  if(!saveLocal(KEYS.SETTINGS,{...state.settings,...next}))return false;
-  Object.assign(state.settings,next);
+  keyFieldScope = scope;
+  keyInputBaseline = keys;
+  renderProviderCheckUI();
   updateApiKeyStatusDots();
-  stageProviderKeyEdits(before,next,{explicit});
+  renderProviderKeyCloud();
+}
+function providerKeyRecoveryCandidates() {
+  const previous = readRaw(isAccountWorkspace() ? oldAccountSettingsKey() : KEYS.SETTINGS, {});
+  const local = isAccountWorkspace() ? localKeyOverlay(localBookSettingsKey()) : {};
+  const drafts = keyDrafts();
+  return Object.fromEntries(Object.keys(KEY_INPUTS_BY_NAME).flatMap(k => {
+    const value = cleanSavedKey(previous[k]) || local[k] || '';
+    return !state.settings[k] && !Object.hasOwn(drafts,k) && value ? [[k,value]] : [];
+  }));
+}
+function renderProviderKeyCloud() {
+  const status = document.getElementById('providerKeyCloudStatus');
+  if (!status) return;
+  const copy = document.getElementById('btnCopyDeviceKeys'), save = document.getElementById('btnSaveApiKeysOnly'), feedback = document.getElementById('providerKeySaveStatus');
+  const keys = Object.keys(KEY_INPUTS_BY_NAME).filter(k => state.settings[k]).length;
+  const scopeText = isAccountWorkspace()
+    ? langText('ספר חשבון Google בדפדפן הזה', 'Google account cookbook in this browser')
+    : langText('הספר המקומי בדפדפן הזה', 'Local cookbook in this browser');
+  const countText = keys ? langText(`${keys} מתוך 5 מפתחות שמורים`, `${keys} of 5 keys saved`) : langText('לא נמצאו מפתחות בשמירה הזו', 'No keys found in this storage');
+  const detail = {
+    checking:langText('בודק גיבוי מפתחות קיים…','Checking for an existing key backup…'),
+    found:langText('גיבוי קיים זמין ל־OpenRouter ול־Spoonacular בלבד. לא נשלחו מפתחות לענן.','Existing backup can restore OpenRouter and Spoonacular only. No keys were uploaded.'),
+    restored:langText('המפתחות החסרים שוחזרו מגיבוי פרטי קיים ונשמרו בדפדפן.','Missing keys were restored from an existing private backup and saved in this browser.'),
+    unavailable:langText('לא נמצא גיבוי מפתחות פרטי זמין לחשבון הזה.','No private key backup is available for this account.'),
+    error:langText('לא ניתן היה לבדוק או לשמור את הגיבוי הקיים. המפתחות המקומיים לא הוחלפו.','Could not check or save from the existing backup. Local keys were not replaced.'),
+  };
+  const hint = !navigator.onLine ? langText('אין חיבור. מפתחות מקומיים זמינים; גיבוי ענן נבדק רק בחיבור.','Offline. Device keys are available; cloud backup is checked only online.')
+    : detail[keyStoreStatus] || langText('כניסה ל־Google לבדה לא מעבירה מפתחות בין מכשירים.','Signing in to Google alone does not move keys between devices.');
+  status.textContent = `${scopeText}: ${countText}. ${hint}`;
+  save.textContent = langText('שמור מפתחות בדפדפן', 'Save keys in this browser');
+  save.disabled = !canReadKeysLocally();
+  copy.hidden = !canReadKeysLocally() || !Object.keys(providerKeyRecoveryCandidates()).length;
+  copy.textContent = langText('שחזר מפתחות חסרים מהדפדפן', 'Restore missing keys from this browser');
+  const dirty = Object.keys(keyDrafts()).length;
+  feedback.textContent = dirty ? langText('יש שינויים שלא נשמרו. לחצו על שמירת המפתחות לפני סגירה.','Unsaved key edits. Save the keys before closing.')
+    : keySaveNotice === 'saved' ? langText('המפתחות נשמרו בדפדפן. לא נשלחו לענן.','Keys saved in this browser. Nothing was uploaded.') : '';
+}
+function writeLocalProviderKeys(changes) {
+  if (!canReadKeysLocally()) return false;
+  try {
+    const p = deviceKeyPath();
+    localStorage.setItem(p, JSON.stringify({...readDeviceKeyRecord(),...changes}));
+    return true;
+  } catch { return false; }
+}
+function storeProviderKeyInputs() {
+  const changes = keyDrafts();
+  if (!canReadKeysLocally()) return false;
+  if (!Object.values(changes).every(validSavedKey)) {
+    showToast(langText('אחד המפתחות ארוך מדי או מכיל תו לא תקין. דבר לא נשמר.','A key is too long or contains an invalid character. Nothing was saved.'));
+    return false;
+  }
+  // Persist only fields edited in this tab. Blank edits are intentional clears,
+  // which must not be revived automatically by an older backup.
+  if (Object.keys(changes).length && !writeLocalProviderKeys(changes)) {
+    showToast(langText('הדפדפן לא אפשר לשמור. השינויים עדיין בשדות; אל תסגרו את המסך.','Browser storage blocked saving. Your edits are still in the fields; keep this screen open.'));
+    return false;
+  }
+  keyInputBaseline = {...keyInputBaseline,...changes};
+  keySaveNotice = 'saved';
+  maskProviderInputs();
+  refreshProviderKeyFields();
   return true;
 }
 function bindProviderKeyCloud() {
-  document.getElementById('btnSaveApiKeysOnly').onclick=()=>{
-    if(storeProviderKeyInputs(true))showToast(langText('המפתחות נשמרו במכשיר. בדקו למטה מה אושר בענן.','Keys saved on this device. The status below shows what the cloud confirmed.'));
+  document.getElementById('btnSaveApiKeysOnly').onclick = () => {
+    if (storeProviderKeyInputs()) showToast(langText('המפתחות נשמרו בדפדפן.','Keys saved in this browser.'));
   };
-  document.getElementById('btnCopyDeviceKeys').onclick=()=>{
-    if(!deviceKeyScopeVerified())return;
-    const own=readRaw(`tastelab:v2:local:${KEYS.SETTINGS}`,{});
-    const imported=Object.entries(KEY_INPUTS_BY_NAME).filter(([k])=>validSavedKey(own?.[k])&&own[k]);
-    if(!imported.length){showToast(langText('לא נמצאו מפתחות בספר המקומי.','No keys were found in the local cookbook.'));return;}
-    if(!confirm(langText('לטעון מפתחות מהספר המקומי לשדות של החשבון הפתוח? דבר לא יישמר עד שתבחרו ״שמור מפתחות API״.','Fill the open account’s fields using keys from this browser’s local cookbook? Nothing is saved until you select “Save API keys”.')))return;
-    for(const [key,id] of imported) if(!document.getElementById(id).value) document.getElementById(id).value=own[key];
+  document.getElementById('btnCopyDeviceKeys').onclick = () => {
+    if (!canReadKeysLocally()) return;
+    const imported = providerKeyRecoveryCandidates();
+    if (!Object.keys(imported).length) return;
+    if (!confirm(langText('למלא רק שדות חסרים ממפתחות קודמים שנמצאו בדפדפן הזה? הם יישמרו בספר הפתוח רק לאחר לחיצה על שמירת המפתחות.', 'Fill only missing fields with previous keys found in this browser? They will be saved to this cookbook only after you save the keys.'))) return;
+    for (const [key,value] of Object.entries(imported)) {
+      const field = document.getElementById(KEY_INPUTS_BY_NAME[key]);
+      field.value = value;
+      field.dispatchEvent(new Event('input'));
+    }
   };
+  document.addEventListener('visibilitychange', () => { if (document.hidden) maskProviderInputs(); });
 }
-async function syncProviderKeys() {
-  if(!deviceKeyScopeVerified())return;
-  if(!navigator.onLine){keySyncStatus='offline';renderProviderKeyCloud();return;}
-  if(keySyncBusy){keySyncAgain=true;return;}
-  const uid=workspace,project=cloudProject,epoch=keySyncEpoch,path=providerKeyMetaPath();
-  const current=()=>epoch===keySyncEpoch&&workspace===uid&&cloudProject===project&&deviceKeyScopeVerified()&&navigator.onLine;
-  keySyncBusy=true;keySyncStatus='checking';renderProviderKeyCloud();
-  let enabled=false;
+async function restoreExistingProviderKeys() {
+  if (!navigator.onLine || !verifiedKeyAccount() || keyStoreStatus === 'checking') return;
+  const uid = workspace, project = cloudProject, epoch = ++providerReadEpoch, db = state.db;
+  const current = () => epoch === providerReadEpoch && workspace === uid && cloudProject === project && verifiedKeyAccount() && navigator.onLine;
+  const read = async (ref) => {
+    let timer;
+    try { return await Promise.race([getDocFromServer(ref),new Promise((_,reject) => {timer = setTimeout(() => reject(new Error('timeout')), 5500);})]); }
+    finally { clearTimeout(timer); }
+  };
+  keyStoreStatus = 'checking'; renderProviderKeyCloud();
+  let enabled = false;
   try {
-    // Same Firebase project and sign-in. The separate collection never inherits cookbook access.
-    const providerKeyDb=state.db;
-    const setup=await getDocFromServer(doc(providerKeyDb,PROVIDER_KEY_READY,'ready'));
-    if(!current())return;
-    enabled=setup.exists()&&setup.data()?.schemaVersion===1&&setup.data()?.enabled===true;
-    if(!enabled){keySyncStatus='unavailable';return;}
-    const keyDoc=doc(providerKeyDb,PROVIDER_KEY_COLLECTION,uid);
-    const snapshot=await getDocFromServer(keyDoc);
-    if(!current())return;
-    const data=snapshot.data();
-    const clean=Object.fromEntries(SYNCABLE_PROVIDER_KEYS.filter(k=>validSavedKey(data?.providers?.[k])).map(k=>[k,data.providers[k]]));
-    const device=loadLocal(KEYS.SETTINGS,{})||{},meta=readProviderKeyMeta(path);
-    let differs=false,changed=false;
-    for(const field of SYNCABLE_PROVIDER_KEYS) {
-      const local=validSavedKey(device[field])?device[field]:(state.settings[field]||'');
-      if(meta.dirty[field])continue;
-      if(!Object.hasOwn(clean,field)&&!meta.known[field]) {
-        // Some older TasteLab builds wrote all preferences under this same authenticated UID.
-        // Migrate only supported, nonempty values, never across UIDs and never over a new value.
-        const legacy=remoteProfile?.settings?.[field];
-        if(local||validSavedKey(legacy)&&legacy) {
-          if(!local){
-            const input=document.getElementById(KEY_INPUTS_BY_NAME[field]);
-            if(input&&input.value===(state.settings[field]||''))input.value=legacy;
-            device[field]=state.settings[field]=legacy;changed=true;
-          }
-          meta.dirty[field]=crypto.randomUUID();continue;
-        }
-      }
-      if(Object.hasOwn(clean,field)) {
-        if(local && local!==clean[field]&&!meta.known[field]) {differs=true;continue;}
-        if(local!==clean[field]||state.settings[field]!==clean[field]) {
-          const input=document.getElementById(KEY_INPUTS_BY_NAME[field]);
-          const isDraft=input&&input.value!==(state.settings[field]||'');
-          device[field]=clean[field];state.settings[field]=clean[field];
-          if(input&&!isDraft)input.value=clean[field];
-          changed=true;
-        }
-        meta.known[field]=true;
-      }
+    const setup = await read(doc(db,PROVIDER_KEY_READY,'ready'));
+    if (!current()) return;
+    enabled = setup.exists() && setup.data()?.schemaVersion === 1 && setup.data()?.enabled === true;
+    if (!enabled) { keyStoreStatus = 'unavailable'; return; }
+    const snapshot = await read(doc(db,PROVIDER_KEY_COLLECTION,uid));
+    if (!current()) return;
+    const data = snapshot.exists() ? snapshot.data() : null;
+    const existing = localKeyOverlay(scopedKey(KEYS.SETTINGS),oldAccountSettingsKey());
+    const record = readDeviceKeyRecord(), drafts = keyDrafts();
+    const oldMeta = readRaw(`tastelab:provider-key-v1:${project}:${uid}`,{});
+    const available = BACKED_UP_PROVIDER_KEYS.flatMap(k => {
+      const value = data?.schemaVersion === 1 ? cleanSavedKey(data.providers?.[k]) : '';
+      return value ? [[k,value]] : [];
+    });
+    if (!available.length) { keyStoreStatus = 'unavailable'; return; }
+    const adds = Object.fromEntries(available.filter(([k]) => !existing[k] && !Object.hasOwn(record,k) && !Object.hasOwn(drafts,k) && !Object.hasOwn(oldMeta.dirty || {},k)
+      && !(oldMeta.known?.[k] && readRaw(scopedKey(KEYS.SETTINGS),{})[k] === '')));
+    keyStoreStatus = 'found';
+    if (Object.keys(adds).length) {
+      if (!writeLocalProviderKeys(adds)) { keyStoreStatus = 'error'; return; }
+      keyStoreStatus = 'restored';
+      refreshProviderKeyFields();
     }
-    if(changed&&!saveLocal(KEYS.SETTINGS,{...state.settings,...device})){keySyncStatus='error';return;}
-    if(!writeProviderKeyMeta(path,meta)){keySyncStatus='error';return;}
-    if(changed)updateApiKeyStatusDots();
-    const pending=Object.fromEntries(Object.entries(meta.dirty).filter(([field])=>validSavedKey(device[field]??state.settings[field])));
-    if(Object.keys(pending).length) {
-      const updates=Object.fromEntries(Object.keys(pending).map(k=>[k,device[k]??state.settings[k]]));
-      await runTransaction(providerKeyDb,async tx=>{
-        const found=await tx.get(keyDoc);
-        if(!current())throw Error('Provider key account changed');
-        const prior=found.data()?.providers||{};
-        const merged=Object.fromEntries(SYNCABLE_PROVIDER_KEYS.filter(k=>validSavedKey(prior[k])).map(k=>[k,prior[k]]));
-        tx.set(keyDoc,{schemaVersion:1,providers:{...merged,...updates},updatedAt:serverTimestamp()});
-      });
-      if(!current())return;
-      const finalMeta=readProviderKeyMeta(path);
-      for(const [k,generation] of Object.entries(pending)) {
-        finalMeta.known[k]=true;
-        if(finalMeta.dirty[k]===generation)delete finalMeta.dirty[k];
-      }
-      if(!writeProviderKeyMeta(path,finalMeta)){keySyncStatus='error';return;}
-    }
-    keySyncStatus=differs?'conflict':'synced';
-  } catch {if(current())keySyncStatus=enabled?'error':'unavailable';}
-  finally {
-    keySyncBusy=false;
-    if(current())renderProviderKeyCloud();
-    if(keySyncAgain){keySyncAgain=false;if(deviceKeyScopeVerified()&&navigator.onLine)void syncProviderKeys();}
-  }
+  } catch (error) {
+    if (current()) keyStoreStatus = !enabled && error?.code === 'permission-denied' ? 'unavailable' : 'error';
+  } finally { if (current()) renderProviderKeyCloud(); }
 }
 
 const profileFields = [...preferenceNames.map(k => `settings.${k}`), "shoppingList", "seenIds"];
@@ -5260,7 +5297,7 @@ function updatePersonalView({firstProfile=false}={}) {
       } catch {}
     }
     if (booted && !preferenceNames.every(k => equalData(prev[k], state.settings[k]))) {
-      populateSettingsUI({keepKeyEdits:true});
+      populateSettingsUI();
       if (prev.lang !== state.settings.lang) applyLanguage();
       renderActiveDietaryBanner();
       const changedFilter = ["lang", "kosherMode", "noFishDairy", "allergies", "customExclusions"].some(k => !equalData(prev[k], state.settings[k]));
@@ -5484,16 +5521,12 @@ async function flushPersonalChanges({ retry = false, retryConflicts = false } = 
 // mid-edit or spin through reloads if the next navigation cannot reverify it.
 let loginAttempt = 0, signInBusy = false, autoSwitchTimer = null, autoSwitchSuppressed = false, automaticSwitchPending = false;
 let restoreDeferred = false;
-const API_KEY_FIELDS = { inpGeminiKey: "geminiKey", inpGroqKey: "groqKey", inpOpenRouterKey: "openrouterKey", inpSpoonacularKey: "spoonacularKey", inpYoutubeKey: "youtubeKey" };
 function hasOpenBookWork() {
   if (state.liveEditMode || state.cmsStudioDirty || ["cmsStudioModal", "recipeEditorForm", "recipeModalOverlay", "cookingModeOverlay", "legalModalOverlay"]
     .some(id => { const node = document.getElementById(id); return node && !node.hidden && !node.classList.contains("hidden"); })) return true;
   if (["manualShopInput", "uploadRecipeTextInput", "aiChefInput"].some(id => document.getElementById(id)?.value?.trim())) return true;
   if (document.getElementById("uploadRecipeImgInput")?.files?.length) return true;
-  return Object.entries(API_KEY_FIELDS).some(([id, key]) => {
-    const field = document.getElementById(id);
-    return Boolean(field && field.value.trim() !== (state.settings[key] || ""));
-  });
+  return Object.keys(keyDrafts()).length > 0;
 }
 function openVerifiedAccount(uid) {
   if (!navigator.onLine || isAccountWorkspace() || !authEligible || cloudAccessState !== "approved"
@@ -5569,6 +5602,8 @@ function initFirebase() {
         authEligible = false;
         state.isAdmin = false;
         state.isApproved = false;
+        providerReadEpoch++; keyStoreStatus = 'idle';
+        if (booted && isAccountWorkspace()) refreshProviderKeyFields();
         roleReadState = "checking";
         stopPersonalReads();
         cloudAccessError = ""; cloudAccessSource = "";
@@ -5604,9 +5639,17 @@ function initFirebase() {
           state.isAdmin = admin && authEligible;
           const wasActive = state.isApproved;
           state.isApproved = isAccountWorkspace() && authEligible;
-          if (wasActive && !state.isApproved) {stopPersonalReads();if (booted && state.activeView==="swipe")renderSwipeDeck();}
+          if (wasActive && !state.isApproved) {
+            providerReadEpoch++; keyStoreStatus = 'idle';
+            if (booted) refreshProviderKeyFields();
+            stopPersonalReads();if (booted && state.activeView==="swipe")renderSwipeDeck();
+          }
           if (isAccountWorkspace() && ["suspended", "no-approval"].includes(status)) { leaveCloudWorkspace(); resolve(false); return; }
-          if (state.isApproved && !wasActive) startCloudListeners(u.uid);
+          if (state.isApproved && !wasActive) {
+            startCloudListeners(u.uid);
+            if (booted) refreshProviderKeyFields();
+            void restoreExistingProviderKeys();
+          }
           if (booted) { renderAccountUI(); updateCmsAdminVisibility(); }
           if (status !== "checking") {
             if (["suspended","no-approval"].includes(status) && restoreDeferred) { restoreDeferred = false; setCloudTab(""); refreshDietarySurfaces(); }
@@ -5650,12 +5693,12 @@ function leaveCloudWorkspace() {
 }
 
 function loadAccountWorkspace(uid) {
-  keySyncEpoch++;keySyncStatus='local';
+  providerReadEpoch++; keyStoreStatus = 'idle';
   workspace = uid;
   const prefix = `tastelab:v2:${cloudProject}:${workspace}:`;
   hasPreviousAccountCopy = [KEYS.SAVED, KEYS.SHOPPING, KEYS.SETTINGS].some(k => hasStoredValue(prefix + k));
   const old = readRaw(prefix + KEYS.SETTINGS, {});
-  const device = loadLocal(KEYS.SETTINGS, old);
+  const device = {...old,...loadLocal(KEYS.SETTINGS,{})};
   state.settings = { ...structuredClone(accountDefaults), ...Object.fromEntries(deviceSettingsFields.map(k => [k, typeof device[k] === "string" ? device[k] : ""])), updatedAt: "" };
   state.savedRecipes = {};
   state.shoppingList = [];
@@ -5664,6 +5707,8 @@ function loadAccountWorkspace(uid) {
   loadPending();
   state.isApproved = true;
   startCloudListeners(uid);
+  if (booted) refreshProviderKeyFields();
+  void restoreExistingProviderKeys();
 }
 
 function startCloudListeners(uid) {
@@ -5683,7 +5728,7 @@ function startCloudListeners(uid) {
     if (state.cloudLoaded) { clearTimeout(personalTimer); cloudDataError = ""; }
     if (changed || first) updatePersonalView({firstProfile});
     else if (booted && reconnected) renderAccountUI();
-    if (state.cloudLoaded && (first || reconnected)) {void flushPersonalChanges({ retry: cloudIssue === "retry" });void syncProviderKeys();}
+    if (state.cloudLoaded && (first || reconnected)) void flushPersonalChanges({ retry: cloudIssue === "retry" });
   };
   const failed = (side, err) => {
     if (!current()) return;
@@ -5886,7 +5931,6 @@ function renderAccountUI() {
   previous.textContent = langText("הורדת עותק חשבון קודם מהמכשיר", "Download previous account copy from device");
   document.getElementById("btnForceSync").textContent = langText("בדיקה וסנכרון שינויים ממתינים", "Check and sync pending changes");
   document.getElementById("workspacePrivacyNote").textContent = langText("ספר החשבון והספר המקומי נשמרים בנפרד. מפתחות אינם כלולים בקובצי גיבוי; מצב הגיבוי הנפרד למפתחות מוצג בהגדרות המפתחות.", "Local and account cookbooks are separate. Exported backups exclude keys; the API settings show the separate key store status.");
-  if(!navigator.onLine&&isAccountWorkspace())keySyncStatus="offline";
   renderProviderKeyCloud();
   open.textContent = langText("פתחו את ספר החשבון", "Open account cookbook");
   document.getElementById("btnUseLocalWorkspace").textContent = langText("חזרו לספר המקומי", "Return to local cookbook");
@@ -6066,7 +6110,7 @@ function updateApiKeyStatusDots() {
   });
 }
 
-function populateSettingsUI({keepKeyEdits = false} = {}) {
+function populateSettingsUI() {
   if (document.getElementById("settingLang")) document.getElementById("settingLang").value = state.settings.lang || "he";
   if (document.getElementById("settingAiTranslate")) document.getElementById("settingAiTranslate").checked = state.settings.aiTranslate !== false;
   if (document.getElementById("settingKosherMode")) document.getElementById("settingKosherMode").value = state.settings.kosherMode || "none";
@@ -6079,13 +6123,7 @@ function populateSettingsUI({keepKeyEdits = false} = {}) {
     btn.classList.toggle("active", activeAllergies.has(btn.dataset.allergy));
   });
   renderActiveDietaryBanner();
-  renderProviderKeyCloud();
-  for (const [id, p] of Object.entries(providerChecks)) {
-    const field = document.getElementById(p.input), value = state.settings[p.cfg] || "";
-    if (!keepKeyEdits && field && field.value !== value) { clearProviderTest(id); field.value = value; }
-  }
-  renderProviderCheckUI();
-  updateApiKeyStatusDots();
+  refreshProviderKeyFields();
 }
 
 // =========================================================================
@@ -6280,6 +6318,7 @@ function switchView(name, { preserveScroll = false, skipSave = false, fromBack =
   if (name === "favorites") renderFavoritesGrid();
   if (name === "shopping") renderShoppingList();
   if (name === "account") { populateSettingsUI(); renderAccountUI(); }
+  else maskProviderInputs();
   if (state.liveEditMode) mountVisualTargets();
 }
 
@@ -6791,6 +6830,7 @@ function bindEvents() {
       if (!inp) return;
       inp.type = inp.type === "password" ? "text" : "password";
       btn.textContent = inp.type === "password" ? "👁️" : "🙈";
+      btn.setAttribute('aria-pressed', String(inp.type !== 'password'));
     };
   });
 
@@ -6804,18 +6844,18 @@ function bindEvents() {
     state.settings.customExclusions = (document.getElementById("settingCustomExclusions")?.value || "").trim();
     state.settings.filterSaved = document.getElementById("settingFilterSaved")?.checked !== false;
     state.settings.updatedAt = new Date().toISOString();
-    if(!storeProviderKeyInputs())return;
+    if (!saveLocal(KEYS.SETTINGS, state.settings)) return;
     applyLanguage();
     if (!saveUserProfileToCloud(preferenceNames.map(k => `settings.${k}`))) return;
     refreshDietarySurfaces();
     void refreshCustomExclusionsEn().then(() => { if (state.settings.customExclusions) refreshDietarySurfaces(); });
-    showToast(state.settings.lang === "en" ? "✅ Settings saved. See the separate key backup status below." : "✅ ההגדרות נשמרו. מצב גיבוי המפתחות מופיע למטה.");
+    showToast(langText('✅ ההגדרות נשמרו.','✅ Settings saved.'));
   };
 
   const providerSelect = document.getElementById("apiTestProvider");
   providerSelect.value = "all";
   providerSelect.onchange = renderProviderCheckUI;
-  for (const [id, p] of Object.entries(providerChecks)) document.getElementById(p.input).addEventListener("input", () => { clearProviderTest(id); renderProviderCheckUI(); });
+  for (const [id, p] of Object.entries(providerChecks)) document.getElementById(p.input).addEventListener("input", () => { keySaveNotice = ''; clearProviderTest(id); renderProviderCheckUI(); renderProviderKeyCloud(); });
   document.getElementById("btnTestAiKeys").onclick = () => void runProviderChecks();
   for(const button of document.querySelectorAll("[data-provider-quick]")) button.onclick=()=>void runProviderChecks("key",button.dataset.providerQuick);
   document.getElementById("btnTestProviderModel").onclick = () => void runProviderChecks("model");
@@ -7052,6 +7092,14 @@ function bindEvents() {
   up.onclick = () => window.scrollTo({ top: 0, behavior: "smooth" });
   down.onclick = () => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "smooth" });
   window.addEventListener("scroll", updateDock, { passive: true });
+  const mobileDock = matchMedia('(max-width: 680px)');
+  const setDockPlacement = () => {
+    if (mobileDock.matches) document.querySelector('.bottom-nav').append(dock);
+    else document.body.insertBefore(dock,document.getElementById('timerDock'));
+    updateDock();
+  };
+  mobileDock.addEventListener('change',setDockPlacement);
+  setDockPlacement();
   window.addEventListener("resize", updateDock, { passive: true });
   new ResizeObserver(updateDock).observe(document.querySelector("main"));
   updateDock();
@@ -7414,7 +7462,7 @@ function applyCmsToDom() {
     const order = [...new Set([...(cms.navOrder || []), ...Object.keys(DEFAULT_CMS_CONFIG.navTabs)])];
     order.forEach(k => { const el = tabs.find(btn => btn.dataset.view === k); if (el) navBar.append(el); });
     if (!visibleTabs) { navBar.querySelector('[data-view="swipe"]').hidden = false; visibleTabs = 1; }
-    navBar.style.gridTemplateColumns = `repeat(${visibleTabs}, minmax(0, 1fr))`;
+    navBar.style.setProperty("--visible-tabs", String(visibleTabs));
   }
 
   const v = cms.visibility || {};
@@ -8680,11 +8728,14 @@ function initFullCmsEngine() {
       else refreshAccess(); // require fresh server confirmation before green or writes
     } else {
       profileOnline = recipesOnline = false;
+      providerReadEpoch++; keyStoreStatus = 'idle';
       clearTimeout(autoSwitchTimer); automaticSwitchPending = false;
     }
     if (booted) { renderAccountUI(); updateCmsAdminVisibility(); refreshDietarySurfaces(); }
   }
   window.addEventListener("storage", e => {
+    if (e.key === deviceKeyPath() || e.key === scopedKey(KEYS.SETTINGS) || e.key === null) refreshProviderKeyFields();
+    else if (e.key === deviceKeyPath(localBookSettingsKey()) || e.key === localBookSettingsKey() || e.key === KEYS.SETTINGS) renderProviderKeyCloud();
     if (visualDraft && !visualDraft.cloud && e.key === KEYS.CMS + ":local") updateVisualControls();
     if (!isAccountWorkspace() || !e.key?.startsWith(personalPrefix())) return;
     loadPending(); updatePersonalView();
@@ -8774,7 +8825,7 @@ function initFullCmsEngine() {
   if (!state.isAdmin && state.cms?.legal?.showPopupToGuests !== false && readRaw(KEYS.LEGAL, null) !== 1 && !openOnBoot) {
     document.getElementById("legalModalOverlay").classList.remove("hidden");
   }
-  document.documentElement.dataset.tastelabReady = "r23";
+  document.documentElement.dataset.tastelabReady = "r24";
   document.getElementById("bootFallback").hidden = true;
   if (damagedLocalKeys.size) document.getElementById("localRecoveryNotice").hidden = false;
   const startBackground = () => {
