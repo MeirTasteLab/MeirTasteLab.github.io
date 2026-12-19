@@ -1614,6 +1614,9 @@ function fixCommonCulinaryHebrew(text = "") {
 }
 
 const REVIEWED_HE_RECIPE_TEXT = new Map(Object.entries({
+  "Egg Drop Soup": "מרק ביצים סיני",
+  "Apple Slice Pancakes": "פנקייקים עם פרוסות תפוח",
+  "Bolita di Keshi": "בוליטה די קשי (כדורי גבינה)",
   "Baked salmon with fennel & tomatoes": "סלמון אפוי עם שומר ועגבניות",
   "Heat oven to 180C/fan 160C/gas 4. Trim the fronds from the fennel and set aside. Cut the fennel bulbs in half, then cut each half into 3 wedges. Cook in boiling salted water for 10 mins, then drain well. Chop the fennel fronds roughly, then mix with the parsley and lemon zest.": "חממו תנור ל־180 מעלות צלזיוס, ל־160 מעלות צלזיוס בטורבו או לדרגה 4 בתנור גז. הסירו את עלי השומר ושמרו אותם בצד. חצו את פקעות השומר, ואז חתכו כל חצי ל־3 פלחים. בשלו במים רותחים מומלחים 10 דקות וסננו היטב. קצצו גס את עלי השומר וערבבו אותם עם הפטרוזיליה וגרידת הלימון.",
   "Spread the drained fennel over a shallow ovenproof dish, then add the tomatoes. Drizzle with olive oil, then bake for 10 mins. Nestle the salmon among the veg, sprinkle with lemon juice, then bake 15 mins more until the fish is just cooked. Scatter over the parsley and serve.": "פזרו את השומר המסונן בתבנית שטוחה שמתאימה לתנור והוסיפו את העגבניות. הזליפו שמן זית ואפו 10 דקות. הניחו את הסלמון בין הירקות, הזליפו עליו מיץ לימון ואפו עוד 15 דקות, עד שהדג עשוי. פזרו את הפטרוזיליה והגישו.",
@@ -1901,7 +1904,7 @@ function parseMealDbRecipe(m) {
     .map(s => s.replace(/^(STEP\s*\d+|^\d+[\.\)])\s*/i, "").trim())
     .filter(s => s.length > 8);
 
-  return {
+  const result = {
     id: `mdb_${m.idMeal}`,
     source: "themealdb",
     category: m.strCategory || "Beef",
@@ -1925,6 +1928,8 @@ function parseMealDbRecipe(m) {
     _recipeCredit:{name:"TheMealDB",author:VALID_TEXT(m.strSource)?new URL(publicHttps(m.strSource)||"https://www.themealdb.com").hostname:""},
     _sourceLang: "en", _catalogIssue:String(m.idMeal)==="53430"?"antiguan-source-gap":""
   };
+  if (mealDbStockConflict(result)) result.description=langText("מתכון מהמאגר · ","Recipe from the catalog · ")+catLabel(displayedRecipeCategory(result));
+  return result;
 }
 
 function renderStageLoaderHtml(title, sub = "") {
@@ -1963,12 +1968,13 @@ async function nextGlobalMealBatch(run,signal,current,need=5) {
     }
     if(!fresh.length)continue;
     const rows=await Promise.all(fresh.map(async item=>{
-      const raw=coherentMeal(item)||swipeFullMeals.get(String(item.idMeal));
+      const cached=swipeFullMeals.get(String(item.idMeal));
+      const raw=coherentMeal(item)||(mealSourceCacheFresh(cached)?cached.meal:null);
       if(raw)return raw;
       const response=await read(PUBLIC_MEALS+'lookup.php?i='+encodeURIComponent(item.idMeal));
       if(!current())return null;
       if(!response||!Object.hasOwn(response,'meals')||(response.meals!==null&&!Array.isArray(response.meals))){src.failed.push(item);src.error=true;return null;}
-      const meal=coherentMeal(response.meals?.[0]);if(meal)rememberSource(swipeFullMeals,String(item.idMeal),meal,220);
+      const meal=coherentMeal(response.meals?.[0]);if(meal)rememberSource(swipeFullMeals,String(item.idMeal),{meal,ts:Date.now()},220);
       return meal;
     }));
     return rows.filter(Boolean).filter(r=>!run.area||recipeTextKey(r.strArea)===recipeTextKey(run.area)).map(parseMealDbRecipe);
@@ -2095,7 +2101,7 @@ async function ensureFullRecipeLoaded(recipe, { forceAi = false, onProgress = nu
   if (!forceAi && r._bundledDrink && !r.isMine) return bundledDrinkLanguage(r,targetLang);
   if (!forceAi && targetLang==="he" && r._hebrewReady===18 && isRecommendationReady(r,"he")) return r;
 
-  if (r.needsFetchFull && r.idMeal) {
+  if (r.needsFetchFull && r.idMeal && canAutoTranslateCard(r)) {
     onProgress?.(isHe ? "📥 טוען את מלוא הרכיבים והשלבים..." : "📥 Loading full ingredients & steps...");
     setBusy(true);
     try {
@@ -2899,7 +2905,7 @@ async function readRecipeSource(url,signal,kind='json',timeout=6500) {
     });
   } catch {return null;}
 }
-async function nextOpenRecipeBatch(open,{signal,current,hasId=()=>false,need=6,allowRemote=true}) {
+async function nextOpenRecipeBatch(open,{signal,current,hasId=()=>false,need=6,allowRemote=true,onPhotoRecipe}) {
   const plans=open.plans.filter(x=>allowRemote||OPEN_PACK_PROVIDERS.includes(x.provider));
   if(!plans.length) return [];
   const read=(url,kind)=>readRecipeSource(url,signal,kind);
@@ -2959,18 +2965,35 @@ async function nextOpenRecipeBatch(open,{signal,current,hasId=()=>false,need=6,a
       if(!result){cursor.buffer.push(item);open.errors.add(plan.key);return null;}
       if(plan.provider==='rcpbx') return parseRcpRecipe(item,result);
       const recipe=parseMyPlateRecipe(result,item);
-      return plan.photoOnly ? giveSwipePhotoProof(recipe,recipe?._sourcePhoto) : recipe;
+      if (!plan.photoOnly) return recipe;
+      if (!recipe?._sourcePhoto) return null;
+      giveSwipePhotoProof(recipe,recipe._sourcePhoto,swipeDetailsForSource(result,"myplate",item));
+      if (onPhotoRecipe) {await onPhotoRecipe(recipe);return null;}
+      return recipe;
     }));
     if(!current()) return [];
     cursor.done=!(cursor.buffer.length) && (plan.provider==='rcpbx'?cursor.offset>=cursor.rows.length:cursor.pageEnd);
     const results=rows.filter(Boolean);
-    if(results.length) return results;
+    if(results.length || (plan.photoOnly && onPhotoRecipe && pending.length)) return results;
   }
   return [];
 }
 
 function validSwipeTypes(values) {return [...new Set(values.filter(key=>key!=="all" && Object.hasOwn(SWIPE_TYPES,key)))];}
+// A known meat/fish stock in the ingredient list contradicts the source's vegetarian/vegan tag.
+function mealDbStockConflict(r) {
+  if (r?.source!=="themealdb" || r.isMine || !/^(vegan|vegetarian)$/i.test(r.category||"")) return false;
+  return [r.ingredients,r._orig?.ingredients,r._origCard?.ingredients].filter(Array.isArray).some(items=>items.some(i=>{
+    const name=VALID_TEXT(i?.name);
+    return !/\b(?:vegan|vegetarian|plant[- ]based|flavou?red|style)\b|צמחוני|טבעוני|תחליף/i.test(name) &&
+      /\b(?:chicken|beef|fish|pork|lamb|turkey|bone|seafood)\s+(?:stock|broth)\b|(?:ציר|מרק)\s+(?:עוף|בקר|דגים|עצמות)/i.test(name);
+  }));
+}
+function displayedRecipeCategory(r) {
+  return mealDbStockConflict(r) ? classifyPublicRecipe(r.originalTitle || r.title) : r.category;
+}
 function matchesSwipeType(recipe,type) {
+  if (["Vegetarian","Vegan"].includes(type) && mealDbStockConflict(recipe)) return false;
   const cat=String(recipe?.category||"").toLowerCase().trim();
   if (recipe?._openTypes?.includes(type)&&["Vegetarian","Vegan"].includes(type)) return true;
   if (type==="Seafood" && cat==="seafood") return !testAllergyPattern(getRecipeSearchableDietaryText(recipe),"shellfish");
@@ -3056,41 +3079,50 @@ async function readSwipeSource(run,key,read,current) {
 function moreSwipeCandidates(run) {
   return run.keys.some(k=>!run.sources.has(k) && !run.bad.has(`list:${k}`)) || [...run.sources.values()].some(src=>src.offset<src.rows.length);
 }
+let mealDbRetryAt=0;
 async function scanSwipeSources({run,selected,read,current,addBatch}) {
   const started=performance.now();
   const want=state.deck.length?8:5;
-  for(let round=0; round<2 && current() && performance.now()-started<8200;round++) {
+  for(let round=0; round<2 && current() && Date.now()>=mealDbRetryAt && performance.now()-started<8200;round++) {
     const load=run.keys.filter(k=>!run.sources.has(k)&&!run.bad.has(`list:${k}`)).slice(0, selected.length?4:3);
-    if (load.length) await Promise.all(load.map(k=>readSwipeSource(run,k,read,current)));
-    if (!current()) return;
-    const fresh=[];
-    const total=run.keys.length;
-    let skipped=0;
-    while (total && fresh.length<6 && skipped<total) {
-      const src=run.sources.get(run.keys[run.turn++%total]);
-      if (!src || src.offset>=src.rows.length) {skipped++;continue;}
-      skipped=0;
-      const item=src.rows[src.offset++], own=`mdb_${item.id}`;
-      if (run.attempted.has(item.id) || state.savedRecipes[own] || state.seenIds.has(own) || state.deck.some(r=>r.id===own)) continue;
-      run.attempted.add(item.id); fresh.push(item);
-    }
-    if (fresh.length) {
-      const rows=await Promise.all(fresh.map(async item=>{
-        const found=item.raw || swipeFullMeals.get(item.id);
-        if (found) return found;
-        const result=await read(`${PUBLIC_MEALS}lookup.php?i=${encodeURIComponent(item.id)}`);
-        if (!current()) return null;
-        if (!result || !Object.hasOwn(result,"meals") || (result.meals!==null && !Array.isArray(result.meals))) {run.bad.set(`id:${item.id}`,{kind:"id",item});return null;}
-        const m=coherentMeal(result.meals?.find(row=>String(row?.idMeal)===item.id));
-        if (m) rememberSource(swipeFullMeals,item.id,m,220);
-        return m;
+    let slots=6;
+    const streamReady=(limit=slots)=>{
+      const fresh=[];
+      const total=run.keys.length;
+      let skipped=0;
+      while (current() && Date.now()>=mealDbRetryAt && total && fresh.length<Math.min(slots,limit) && skipped<total) {
+        const src=run.sources.get(run.keys[run.turn++%total]);
+        if (!src || src.offset>=src.rows.length) {skipped++;continue;}
+        skipped=0;
+        const item=src.rows[src.offset++], own=`mdb_${item.id}`;
+        if (run.attempted.has(item.id) || state.savedRecipes[own] || state.seenIds.has(own) || state.deck.some(r=>r.id===own)) continue;
+        run.attempted.add(item.id); fresh.push(item);
+      }
+      slots-=fresh.length;
+      return Promise.all(fresh.map(async item=>{
+        const cached=swipeFullMeals.get(item.id);
+        let meal=item.raw || (mealSourceCacheFresh(cached) ? cached.meal : null);
+        if (!meal) {
+          const result=await read(`${PUBLIC_MEALS}lookup.php?i=${encodeURIComponent(item.id)}`);
+          if (!current()) return;
+          if (!result || !Object.hasOwn(result,"meals") || (result.meals!==null && !Array.isArray(result.meals))) {
+            run.bad.set(`id:${item.id}`,{kind:"id",item});return;
+          }
+          meal=coherentMeal(result.meals?.find(row=>String(row?.idMeal)===item.id));
+          if (meal) rememberSource(swipeFullMeals,item.id,{meal,ts:Date.now()},220);
+        }
+        if (meal && current()) await addBatch([giveSwipePhotoProof(parseMealDbRecipe(meal),mealDbPhoto(meal.strMealThumb),swipeDetailsForSource(meal,"themealdb"))]);
       }));
-      if (!current()) return;
-      await addBatch(rows.filter(Boolean).map(m=>{
-        const recipe=parseMealDbRecipe(m);
-        return giveSwipePhotoProof(recipe,mealDbPhoto(m.strMealThumb));
-      }));
-    }
+    };
+    // Let a responsive category start useful lookups immediately. Slow categories cannot hold that first card.
+    const settle=p=>p.catch(()=>{run.bad.set("stream",{kind:"stream"});});
+    const early=[settle(streamReady(load.length ? 2 : 6))];
+    await Promise.all(load.map(async key=>{
+      await readSwipeSource(run,key,read,current);
+      if (current() && state.deck.length<want) early.push(settle(streamReady(2)));
+    }));
+    if (current() && state.deck.length<want && slots>0) early.push(settle(streamReady()));
+    await Promise.all(early);
     if (state.deck.length>=want || !moreSwipeCandidates(run)) break;
   }
 }
@@ -3124,7 +3156,18 @@ function parseSpoonFeed(row,type) {
 }
 function cancelSwipeContinuation(){clearTimeout(swipeContinueTimer);swipeContinueTimer=null;}
 let swipeTerminal = "", swipeWaitTimer = null, swipeWaitExpired = false;
-const SWIPE_WAIT_LIMIT = 14000;
+const SWIPE_WAIT_LIMIT = 4500;
+const swipeTranslationWaiters=[];
+let swipeTranslating=0;
+async function withSwipeTranslationSlot(work) {
+  if (swipeTranslating>=4) await new Promise(resolve=>swipeTranslationWaiters.push(resolve));
+  else swipeTranslating++;
+  try {return await work();}
+  finally {
+    const next=swipeTranslationWaiters.shift();
+    if(next) next(); else swipeTranslating--;
+  }
+}
 function visibleSwipeCard() {
   const top=state.deck[0], card=document.querySelector('#cardStack .top-card:not(.exiting-card)');
   const poster=card?.querySelector('.card-poster-bg');
@@ -3149,7 +3192,7 @@ function updateSwipeStage() {
   result.hidden = !empty || !status;
   if (!result.hidden) {
     const copy={
-      slow:["החיפוש לוקח יותר זמן מהרגיל","אחד המקורות, התמונה או התרגום עדיין בטעינה. אפשר להתחיל חיפוש מחדש או לפתוח את ספר המתכונים.","Search is taking longer than usual","A source, image or translation is still loading. Retry or open your cookbook."],
+      slow:["עדיין מחפשים מתכון מתאים","אפשר לפתוח את ספר המתכונים בזמן שגלה בודק את המקור, התמונה והתרגום.","Still looking for a matching recipe","You can open your cookbook while Discover checks the source, image and translation."],
       profile:["הגדרות החשבון עדיין לא זמינות","כדי לא להציג מתכון בניגוד להגדרות שלך, החיפוש ממתין. אפשר לבדוק את מצב החיבור בחשבון.","Account settings are not ready","Discover is waiting so it can respect your dietary settings. Check the connection in Account."],
       network:["לא כל המקורות הגיבו","חלק מהמקורות או התמונות לא נטענו. אפשר לנסות שוב או לפתוח את ספר המתכונים.","Some sources did not respond","Some sources or photos did not load. Retry or open your cookbook."],
       photos:["חלק מתמונות המקור לא נטענו","אפשר לנסות שוב בלי לשנות את הסינון.","Some recipe photos could not load","Retry without changing your filters."],
@@ -3164,7 +3207,7 @@ function updateSwipeStage() {
     document.getElementById("swipeEmptyHint").textContent=langText(copy[1],copy[3]);
   }
   const retry=document.getElementById("btnRetrySwipeDeck");
-  retry.hidden=["offline","blocked","profile"].includes(status);
+  retry.hidden=["offline","blocked","profile","slow"].includes(status);
   retry.textContent=status==="more"?langText("המשך חיפוש","Continue search"):langText("טען שוב","Retry");
   const book=document.getElementById("btnSwipeOpenCookbook");
   book.textContent = status==="profile" ? langText("לחשבון","Open Account") : langText("ספר המתכונים", "Cookbook");
@@ -3184,17 +3227,20 @@ function patchSwipeTranslation(recipe) {
   if (english && !subtitle && title) {
     const sub = document.createElement("div"); sub.className = "swipe-en-sub"; sub.dir = "ltr"; sub.textContent = english; title.after(sub);
   } else if (subtitle && english) subtitle.textContent = english;
-  const ing = card.querySelectorAll(".ing-mini-pill");
-  recipe.ingredients?.slice(0, ing.length).forEach((item, i) => { ing[i].textContent = item.name; });
+  for (const el of card.querySelectorAll(".ing-mini-pill")) {
+    const item = recipe.ingredients?.[Number(el.dataset.ingredientIndex)];
+    if (item) el.textContent = item.name;
+  }
   const hint = card.querySelector(".card-language-note"); if (hint) hint.hidden = !hasUntranslatedCardFields(recipe);
 }
 
 async function refillSwipeDeck({manual=false}={}) {
   if (dietaryProfilePending()) {updateSwipeStage();return;}
-  if (manual && swipeWaitExpired) {
-    state.deckAbortCtrl?.abort();state.deckReqSeq++;state.isLoadingDeck=false;swipeSearchRun=null;
-    clearSwipeWait();
+  if (manual && state.isLoadingDeck) {
+    // The current bounded lookup is still active. Do not abort useful image/translation work and start it over.
+    updateSwipeStage();return;
   }
+  if (manual) clearSwipeWait();
   if (state.isLoadingDeck || state.deck.length >= 6 || (swipeContinueTimer && !manual)) {updateSwipeStage();return;}
   cancelSwipeContinuation();
   state.isLoadingDeck = true;
@@ -3211,62 +3257,77 @@ async function refillSwipeDeck({manual=false}={}) {
   let networkFailed = false;
   const profile = buildRecipeTasteProfile(), queued = new Set(state.deck.map(d => d.id));
   const aliases=existingRecipeAliases([...state.deck,...Object.values(state.savedRecipes).filter(r=>r?.isMine!==true)]);
-  const addBatch = async (items) => {
-    if (!current()) return;
-    const additions = [];
-    for (const rec of items) {
-      if (!rec?.id || !canShowRecipePhoto(rec) || queued.has(rec.id) || state.savedRecipes[rec.id] || state.seenIds.has(rec.id)) continue;
-      if (!matchesSwipeTypes(rec,selected)) continue;
-      if (!isRecipeAllowedForFeed(rec)) continue;
-      const alias=sourceTitleKey(rec);
-      if(alias&&(aliases.has(alias)||currentShownSwipeTitles().has(alias))) continue;
-      if(alias) aliases.add(alias);
-      queued.add(rec.id);
-      additions.push(carrySwipePhotoProof(rec,{ ...structuredClone(rec), ...scoreRecipeForUser(rec, profile) }));
+  const publish = r => {
+    if (!current() || !isRecipeAllowedForFeed(r) || !matchesSwipeTypes(r,selected) || !canShowRecipePhoto(r)) return;
+    if (state.savedRecipes[r.id] || state.seenIds.has(r.id) || state.deck.some(x=>x.id===r.id)) return;
+    const alias=sourceTitleKey(r);
+    if (alias && (aliases.has(alias) || currentShownSwipeTitles().has(alias))) return;
+    if (!state.deck.length && resumeSwipeId && r.id!==resumeSwipeId && performance.now()<resumeDeadline) {
+      resumeCandidates.push(r);
+      if (!resumeTimer) resumeTimer=setTimeout(flushResume,Math.max(0,resumeDeadline-performance.now()));
+      return;
     }
-    if(!additions.length)return;
-    const candidates=selected.length<2 ? additions.sort((a,b)=>b.rawScore-a.rawScore) : additions;
-    const prepared=[];
-    for(let i=0;i<candidates.length && current();i+=4) {
-      const batch=candidates.slice(i,i+4);
-      const ready=await Promise.all(batch.map(async r=>{
-        if(!await checkRecipePhoto(r)){rememberSource(run.photoHeld,r.id,r,32);return false;}
-        run.photoHeld.delete(r.id);
-        return lang==="he"?prepareHebrewRecommendation(r).catch(()=>null):bundledDrinkLanguage(r,lang);
-      }));
-      if (!current()) return;
-      for(let index=0;index<batch.length;index++) {
-        const item=ready[index];
-        if (item && isRecipeAllowedForFeed(item)) {run.held?.delete(item.id);prepared.push(carrySwipePhotoProof(batch[index],item));}
-        else if (item===null) {
-          run.held ||= new Map();
-          rememberSource(run.held,batch[index].id,batch[index],180);
-        }
-      }
-    }
-    if (!current()) return;
-    const readyItems=prepared.filter(r=>!state.savedRecipes[r.id]&&!state.seenIds.has(r.id)&&!state.deck.some(x=>x.id===r.id));
-    if(!state.deck.length && resumeSwipeId) {
-      const position=readyItems.findIndex(r=>r.id===resumeSwipeId);
-      if(position>0) readyItems.unshift(...readyItems.splice(position,1));
-    }
-    const fresh=readyItems.splice(0,Math.max(0,12-state.deck.length));
-    run.reserve.push(...readyItems);
-    if (!fresh.length) return;
-    const before = state.deck.length;
-    state.deck.push(...fresh);
-    if (before && navigator.onLine) {
-      const front=state.deck.shift();
-      const priority=r=>r.source==='themealdb'?0:ADDED_PUBLIC.has(r.source)?1:2;
-      state.deck.sort((a,b)=>priority(a)-priority(b));
-      state.deck.unshift(front);
-    }
-    // Never replace a card being read/swiped while an asynchronous provider finishes.
+    if (alias) aliases.add(alias);
+    if (state.deck.length>=12) { if (run.reserve.length<12) run.reserve.push(r); return; }
+    state.deck.push(r); // Never replace the card being read when a slower provider finishes.
+    resumeSwipeId="";
     if (state.activeView==="swipe") renderSwipeDeck();
-    updateSwipeStage();
-    queueSwipeCardLanguage();
+    if (resumeCandidates.length) flushResume();
   };
-  const fJson = (url) => fetchWithTimeout(url, {signal:ctrl.signal}, 5000, r => { if (!r.ok) throw Error("provider unavailable"); return r.json(); }).catch(() => { if (current()) networkFailed = true; return null; });
+  const resumeDeadline=performance.now()+(selected.length ? 750 : 900);
+  const resumeCandidates=[];
+  let resumeTimer=null;
+  function flushResume() {
+    clearTimeout(resumeTimer); resumeTimer=null;
+    const pending=resumeCandidates.splice(0);
+    // If the saved front card arrived, it is already first. Otherwise move on without waiting longer.
+    if (!current() || !pending.length) return;
+    if (!state.deck.length && performance.now()<resumeDeadline) {
+      resumeCandidates.push(...pending);resumeTimer=setTimeout(flushResume,Math.ceil(resumeDeadline-performance.now()));return;
+    }
+    for (const r of pending) publish(r);
+  }
+  const addBatch = async items => {
+    if (!current()) return;
+    const ranked=[];
+    for (const rec of items) {
+      if (!rec?.id || !canShowRecipePhoto(rec) || queued.has(rec.id) || state.savedRecipes[rec.id] || state.seenIds.has(rec.id) || !matchesSwipeTypes(rec,selected) || !isRecipeAllowedForFeed(rec)) continue;
+      const alias=sourceTitleKey(rec);
+      if (alias && (aliases.has(alias) || currentShownSwipeTitles().has(alias))) continue;
+      queued.add(rec.id);
+      ranked.push(carrySwipePhotoProof(rec,{...structuredClone(rec),...scoreRecipeForUser(rec,profile)}));
+    }
+    if (selected.length<2) ranked.sort((a,b)=>b.rawScore-a.rawScore);
+    await Promise.all(ranked.map(async r=>{
+      if (!current()) return;
+      if (!await checkRecipePhoto(r)) {if(current()) rememberSource(run.photoHeld,r.id,r,32);return;}
+      if (!current()) return;
+      run.photoHeld.delete(r.id);
+      const item = lang==="he" && !isRecommendationReady(r,"he")
+        ? await withSwipeTranslationSlot(()=>current()?prepareHebrewRecommendation(r):false).catch(()=>null)
+        : bundledDrinkLanguage(r,lang);
+      if (!current()) return;
+      if (item && isRecipeAllowedForFeed(item)) {
+        run.held?.delete(item.id);
+        publish(carrySwipePhotoProof(r,item));
+      } else if (item===null) {
+        run.held ||= new Map();
+        rememberSource(run.held,r.id,r,180);
+      }
+    }));
+  };
+  const fJson = url => {
+    if (Date.now()<mealDbRetryAt) {networkFailed=true;return Promise.resolve(null);}
+    return fetchWithTimeout(url,{signal:ctrl.signal},5000,async r=>{
+      if (r.status===429) {
+        const value=r.headers.get("Retry-After"), seconds=value && Number(value);
+        const delay=Number.isFinite(seconds) ? seconds*1000 : value ? Date.parse(value)-Date.now() : NaN;
+        mealDbRetryAt=Math.max(mealDbRetryAt,Date.now()+(Number.isFinite(delay)?Math.max(1000,delay):30000));
+      }
+      if (!r.ok) throw Error("provider unavailable");
+      return r.json();
+    }).catch(()=>{if(current()) networkFailed=true;return null;});
+  };
   try {
     const many=items=>{
       if (selected.length<2) return items;
@@ -3287,33 +3348,38 @@ async function refillSwipeDeck({manual=false}={}) {
       const ready=run.reserve.splice(0,Math.max(0,12-state.deck.length));
       await addBatch(ready);
     }
-    if (current() && state.deck.length<9 && moreOpenCandidates(run.open)) {
-      const rows=await nextOpenRecipeBatch(run.open,{signal:ctrl.signal,current,hasId:id=>queued.has(id)||state.savedRecipes[id]||state.seenIds.has(id),need:5,allowRemote:navigator.onLine});
-      await addBatch(many(rows));
+    const tasks=[];
+    if (current() && state.deck.length<9 && moreOpenCandidates(run.open)) tasks.push((async()=>{
+      const rows=await nextOpenRecipeBatch(run.open,{signal:ctrl.signal,current,hasId:id=>queued.has(id)||state.savedRecipes[id]||state.seenIds.has(id),need:5,allowRemote:navigator.onLine,onPhotoRecipe:r=>addBatch(many([r]))});
+      if (rows.length) await addBatch(many(rows));
+    })());
+    if (navigator.onLine && current() && state.deck.length<9 && moreSwipeCandidates(run) && Date.now()>=mealDbRetryAt) {
+      tasks.push(scanSwipeSources({run,selected,read:fJson,current,addBatch:r=>addBatch(many(r))}));
     }
-    if (navigator.onLine && current() && state.deck.length<9 && moreSwipeCandidates(run)) {
-      await scanSwipeSources({run,selected,read:fJson,current,addBatch:r=>addBatch(many(r))});
-    }
+    const results=await Promise.allSettled(tasks);
+    if (results.some(x=>x.status==="rejected")) networkFailed=true;
   } catch {
     networkFailed=true;
   } finally {
+    if (resumeCandidates.length && current()) await new Promise(resolve=>setTimeout(resolve, Math.max(0,Math.ceil(resumeDeadline-performance.now()))));
+    flushResume();
     if (current()) {
       state.isLoadingDeck=false;
       const dietaryBlock=selected.length>0 && selected.every(k=>["Chicken","Beef"].includes(k)) && !selectedSourceKeys(selected).length;
-      const more=Boolean(run.reserve.length)||moreOpenCandidates(run.open)||(navigator.onLine&&moreSwipeCandidates(run));
+      const more=Boolean(run.reserve.length)||moreOpenCandidates(run.open)||(navigator.onLine&&Date.now()>=mealDbRetryAt&&moreSwipeCandidates(run));
       if (dietaryBlock) swipeTerminal="blocked";
       else if (more) swipeTerminal="more";
       else if (!navigator.onLine) swipeTerminal="offline";
-      else if (run.bad.size || run.open.errors.size || networkFailed) swipeTerminal="network";
+      else if (run.bad.size || run.open.errors.size || networkFailed || Date.now()<mealDbRetryAt) swipeTerminal="network";
       else if (run.photoHeld.size) swipeTerminal="photos";
       else if (run.held?.size && lang==="he") swipeTerminal="hebrew";
       else swipeTerminal=selected.length===1 && selected[0]==="Drinks" ? "drinks" : "filtered";
-      if (more && !state.deck.length && state.activeView==="swipe" && run.auto<3) {
+      if (more && state.deck.length<4 && state.activeView==="swipe" && document.visibilityState!=="hidden" && run.auto<3) {
         const stamp=++run.auto;
         swipeContinueTimer=setTimeout(()=>{
           swipeContinueTimer=null;
-          if (current() && !state.deck.length && run.auto===stamp && state.activeView==="swipe") void refillSwipeDeck();
-        },180);
+          if (current() && state.deck.length<4 && run.auto===stamp && state.activeView==="swipe" && document.visibilityState!=="hidden") void refillSwipeDeck();
+        },state.deck.length ? 650 : 180);
       }
       updateSwipeStage();
     }
@@ -3323,8 +3389,8 @@ async function refillSwipeDeck({manual=false}={}) {
 // Discover trusts a photo only after the provider returned it on the matching API record.
 // This proof never lives in local/session storage, CMS, imported recipes or cloud documents.
 const swipePhotoProof = new WeakMap();
-function giveSwipePhotoProof(recipe,photo) {
-  if (recipe && photo) swipePhotoProof.set(recipe,{workspace,id:recipe.id,source:recipe.source,photo});
+function giveSwipePhotoProof(recipe,photo,meta) {
+  if (recipe && photo) swipePhotoProof.set(recipe,{workspace,id:recipe.id,source:recipe.source,photo,meta});
   return recipe;
 }
 function carrySwipePhotoProof(from,to) {
@@ -3355,7 +3421,7 @@ function recipePhotoCreditHtml(r) {
   if((state.activeView==='swipe'?recommendationPhoto(r):myPlateRecipePhoto(r)) && r.source==='myplate') return `<p class="recipe-photo-credit">${langText('התמונה הוחזרה עם המתכון ב־MyPlate.food.','Image supplied with the recipe by MyPlate.food.')}</p>`;
   return '';
 }
-const readyRecipePhotos=new Map(), badRecipePhotos=new Set();
+const readyRecipePhotos=new Map(), preparedSwipeImages=new Map(), badRecipePhotos=new Set();
 function canShowRecipePhoto(r) {const src=recommendationPhoto(r);return Boolean(src&&!badRecipePhotos.has(src));}
 async function checkRecipePhoto(r) {
   const src=recommendationPhoto(r);
@@ -3363,9 +3429,21 @@ async function checkRecipePhoto(r) {
   if (readyRecipePhotos.has(src)) return readyRecipePhotos.get(src);
   const promise=new Promise(resolve=>{
     const image=new Image();image.referrerPolicy='no-referrer';
-    const finish=ok=>{clearTimeout(timer);image.onload=image.onerror=null;if(!ok)badRecipePhotos.add(src);resolve(ok);};
+    let resolved=false;
+    const finish=ok=>{
+      if(resolved) return;
+      resolved=true;
+      clearTimeout(timer);image.onload=image.onerror=null;
+      if(ok) rememberSource(preparedSwipeImages,src,image,14);
+      else badRecipePhotos.add(src);
+      resolve(ok);
+    };
     const timer=setTimeout(()=>finish(false),3600);
-    image.onload=()=>finish(image.naturalWidth>0&&image.naturalHeight>0);
+    image.onload=()=>{
+      if (!image.naturalWidth || !image.naturalHeight) {finish(false);return;}
+      // Keep the loaded element for the first card so no-store image servers need only one request.
+      image.decode().then(()=>finish(true),()=>finish(false));
+    };
     image.onerror=()=>finish(false);image.src=src;
   });
   rememberSource(readyRecipePhotos,src,promise,64);
@@ -3374,42 +3452,129 @@ async function checkRecipePhoto(r) {
 function hasUntranslatedCardFields(recipe) {
   return canAutoTranslateCard(recipe) && [recipe.title,recipe.description,...(recipe.ingredients || []).slice(0,4).map(i=>i.name)].some(s=>needsTranslationTo(s,state.settings.lang));
 }
-function buildSwipeCardHtml(r) {
-  const totalMins = (Number(r.prepTime ?? 15) || 0) + (Number(r.cookTime ?? 25) || 0);
-  const recipePhoto = recommendationPhoto(r);
-  const ingPreview = (r.ingredients || []).slice(0, 4).map(i => `<span class="ing-mini-pill">${esc(i.name)}</span>`).join("");
-  return `
-    ${recipePhoto ? `<img class="card-poster-bg" src="${esc(recipePhoto)}" alt="" decoding="async" referrerpolicy="no-referrer" draggable="false" />` : ""}
-    <div class="card-gradient-overlay"></div>
+// Discover details are display-only. Keep them on the same live record as the verified photo.
+function swipePublishedDuration(value) {
+  const s=value.replace(/\.$/,"");
+  const min=s.match(/^(\d{1,3})(?:\s*[-–]\s*(\d{1,3}))?\s*(?:minutes?|mins?)$/i);
+  if (min) return min[2] ? (Number(min[2])>=Number(min[1]) ? `${Number(min[1])}–${Number(min[2])}` : null) : String(Number(min[1]));
+  const hours=s.match(/^(\d{1,2})\s*(?:hours?|hrs?|h)(?:\s+(\d{1,2})\s*(?:minutes?|mins?))?$/i);
+  return hours && Number(hours[2]||0)<60 ? String(60*Number(hours[1])+Number(hours[2]||0)) : null;
+}
+function swipeDetailsForSource(row, provider, listRow) {
+  const mealDb = provider === "themealdb";
+  const title = VALID_TEXT(mealDb ? row.strMeal : row.name);
+  const text = mealDb ? [row.strInstructions] : [row.description, row.directions, row.notes];
+  const times = {};
+  // Accept explicit source labels, not a timer taken from an individual step or the sum of steps.
+  for (const [key, label] of [["prep", "(?:prep|preparation)(?: time)?"], ["cook", "(?:cook|cooking)(?: time)?"], ["total", "total time"]]) {
+    const lines=text.flatMap(value=>[...VALID_TEXT(value).matchAll(new RegExp(`(?:^|\\n)[ \\t]*${label}[ \\t]*:[ \\t]*([^\\r\\n]+)`,"gi"))].map(m=>m[1].trim()));
+    const values = new Set(lines.map(swipePublishedDuration));
+    if (values.size===1 && !values.has(null)) times[key]=[...values][0];
+  }
+  // A duration in the name is shown as a title claim, never promoted to prep or total time.
+  const titleDuration = !Object.keys(times).length && title.match(/^(\d{1,3})[ -]+minutes?\b/i);
+  if (titleDuration && Number(titleDuration[1]) > 0) times.title = Number(titleDuration[1]);
+  const ingredientNames = mealDb
+    ? Array.from({length:20}, (_, i) => VALID_TEXT(row[`strIngredient${i+1}`])).filter(Boolean)
+    : row.ingredients.map(i => VALID_TEXT(i?.text)).filter(Boolean);
+  return {
+    category: VALID_TEXT(mealDb ? row.strCategory : listRow.category),
+    cuisine: VALID_TEXT(mealDb ? row.strArea : ""),
+    description: !mealDb && Boolean(VALID_TEXT(row.description)),
+    times, ingredientNames
+  };
+}
 
+const SWIPE_SOURCE_TYPES = new Map([
+  ["main dish", ["מנה עיקרית", "Main dish"]], ["main dishes", ["מנה עיקרית", "Main dish"]],
+  ["starter", ["מנה ראשונה", "Starter"]], ["appetizer", ["מנה ראשונה", "Appetizer"]],
+  ["side", ["תוספת", "Side dish"]], ["side dish", ["תוספת", "Side dish"]],
+  ["soup", ["מרק", "Soup"]], ["salad", ["סלט", "Salad"]],
+  ["beverage", ["משקה", "Beverage"]], ["drinks", ["משקה", "Beverage"]],
+  ["breakfast", ["ארוחת בוקר", "Breakfast"]], ["snack", ["חטיף / נשנוש", "Snack"]],
+  ["dessert", ["קינוח", "Dessert"]], ["bread", ["לחם", "Bread"]], ["breads", ["לחם", "Bread"]],
+  ["chicken", ["עוף", "Chicken"]], ["beef", ["בקר", "Beef"]], ["lamb", ["כבש", "Lamb"]],
+  ["goat", ["עז", "Goat"]], ["pork", ["חזיר", "Pork"]], ["pasta", ["פסטה", "Pasta"]],
+  ["seafood", ["דגים ופירות ים", "Seafood"]], ["vegetarian", ["צמחוני", "Vegetarian"]],
+  ["vegan", ["טבעוני", "Vegan"]], ["miscellaneous", ["כללי", "Miscellaneous"]],
+  ["sauce", ["רוטב", "Sauce"]], ["sauces", ["רוטב", "Sauce"]]
+]);
+// Match a short list of identifiable ingredients. This is a shopping heads-up, not a claim of local scarcity.
+const SWIPE_SHOPPING_NOTES = [
+  [/\bfish sauce\b/i, "רוטב דגים", "Fish sauce"], [/\boyster sauce\b/i, "רוטב צדפות", "Oyster sauce"],
+  [/\bgochujang\b/i, "גוצ׳וג׳אנג", "Gochujang"], [/\b(?:miso paste|white miso|red miso|yellow miso|miso)\b/i, "מיסו", "Miso"],
+  [/\b(?:tamarind|tamarind paste)\b/i, "תמרהינדי", "Tamarind"], [/\bgalangal\b/i, "גלנגל", "Galangal"],
+  [/\b(?:lemongrass|lemon grass)\b/i, "עשב לימון", "Lemongrass"], [/\bmakrut lime leaves\b|\bkaffir lime leaves\b/i, "עלי ליים מקרוט", "Makrut lime leaves"],
+  [/\b(?:paneer|panir)\b/i, "גבינת פניר", "Paneer"], [/\b(?:cassava|yuca)\b/i, "קסאווה", "Cassava"],
+  [/\b(?:asafoetida|asafetida)\b/i, "אספטידה", "Asafoetida"], [/\bto(?:u)?garashi\b/i, "טוגראשי", "Togarashi"],
+  [/\b(?:kombu|konbu)\b/i, "אצת קומבו", "Kombu"], [/\bsambal oelek\b/i, "סמבל אולק", "Sambal oelek"],
+  [/\b(?:dashi)\b/i, "דאשי", "Dashi"], [/\bsalted black beans\b|\bfermented black beans\b/i, "שעועית שחורה מותססת", "Fermented black beans"]
+];
+const SWIPE_PANTRY = /^(?:\s*[\d\s./¼½¾⅓⅔]+\s+(?:(?:teaspoons?|tablespoons?|cups?|grams?|tsp\.?|tbsp\.?)\s+(?:of\s+)?)?)?(?:kosher salt|sea salt|table salt|salt|water|ice|black pepper|ground black pepper|white pepper|olive oil|vegetable oil|canola oil)(?:\s+to taste)?\s*$/i;
+function swipeIngredientIndexes(r, names) {
+  // Prefer recipe-name matches, then ingredients other than plain pantry items, then keep source order.
+  const significant = s => recipeTextKey(s).split(" ").filter(w=>w.length>=4 && !["with","fresh","ground","dried","chopped","sliced","recipe","style","minute","minutes"].includes(w));
+  const titleWords = new Set(significant(r.originalTitle || r.title));
+  return (r.ingredients || []).map((_,index)=>{
+    const name = names[index] || "";
+    return {index, rank:SWIPE_PANTRY.test(name) ? 0 : significant(name).some(w=>titleWords.has(w)) ? 2 : 1};
+  }).sort((a,b)=>b.rank-a.rank || a.index-b.index).slice(0,3).map(x=>x.index);
+}
+function swipeMetadataHtml(r, meta) {
+  const times = [
+    ["prep",t("prep")], ["cook",t("cook")], ["total",langText("סה״כ","Total")],
+    ["title",langText("לפי שם המתכון","In the recipe title")]
+  ].filter(([key]) => Object.hasOwn(meta.times,key)).map(([key,label])=>
+    `<span class="swipe-time-detail"><span>${esc(label)}</span> <strong><bdi dir="ltr">${esc(meta.times[key])}</bdi> ${t("mins")}</strong></span>`).join("");
+  const indexes = swipeIngredientIndexes(r,meta.ingredientNames);
+  const flags = SWIPE_SHOPPING_NOTES.filter(([pattern])=>meta.ingredientNames.some(name=>pattern.test(name)));
+  const specialty = flags.slice(0,2).map(([,he,en])=>esc(langText(he,en))).join(" · ");
+  const portions=srcServing(r.servings);
+  const area=Object.hasOwn(AREA_LABELS,meta.cuisine) && meta.cuisine ? areaLabel(meta.cuisine) : "";
+  const more=r.ingredients.length-indexes.length;
+  const video=r.source === "themealdb" && parseAnyVideoUrl(r.videoUrl)?.platform === "YouTube";
+  return `
+    <div class="card-meta-row swipe-data-row">
+      <div class="swipe-data-times"><span aria-hidden="true">⏱</span> ${times || `<span class="swipe-data-unknown">${langText("זמן לא צוין במקור","Time not listed by source")}</span>`}</div>
+      ${portions ? `<span class="swipe-data-extra">${portions} ${portions===1?langText("מנה","serving"):t("servingsLbl")}</span>` : ""}
+      ${area ? `<span class="swipe-data-extra">${esc(area)}</span>` : ""}
+      ${video ? `<span class="swipe-data-extra">${t("videoBadge")}</span>` : ""}
+    </div>
+    ${indexes.length ? `<div class="swipe-ingredient-row"><strong>${langText("רכיבים נבחרים","Selected ingredients")}</strong><div class="card-ing-pills">${indexes.map(i=>`<span class="ing-mini-pill" data-ingredient-index="${i}" dir="auto">${esc(r.ingredients[i].name)}</span>`).join("")}${more ? `<span class="swipe-ingredient-more">${langText(`ועוד ${more}`,`+${more} more`)}</span>` : ""}</div></div>` : ""}
+    ${specialty ? `<div class="swipe-shopping-note"><strong>${langText("כדאי לבדוק שיש","Check you have")}</strong> ${specialty}${flags.length>2?` ${langText(`ועוד ${flags.length-2}`,`+${flags.length-2} more`)}`:""}</div>` : ""}`;
+}
+function buildSwipeCardHtml(r) {
+  const proof = swipePhotoProof.get(r);
+  const meta = proof?.meta || {category:"",cuisine:"",times:{},ingredientNames:[]};
+  const photo = recommendationPhoto(r);
+  const sourceType = recipeTextKey(meta.category);
+  // Provider dietary categories are not reliable enough for an on-card dietary claim.
+  const dietaryType = ["vegan", "vegetarian"].includes(sourceType);
+  const dishType = ["miscellaneous", "vegan", "vegetarian"].includes(sourceType) ? recipeTextKey(classifyPublicRecipe(r.originalTitle)) : sourceType;
+  const category = SWIPE_SOURCE_TYPES.get(dishType) || (!dietaryType ? SWIPE_SOURCE_TYPES.get(sourceType) : null);
+  const type = category ? langText(...category) : meta.category ? (dietaryType ? langText("מתכון","Recipe") : langText("סוג לפי המקור:","Source type:")+" "+meta.category) : langText("סוג לא צוין במקור","Type not listed by source");
+  return `
+    <div class="swipe-card-visual">
+      ${photo ? `<img class="card-poster-bg" alt="" decoding="async" referrerpolicy="no-referrer" draggable="false" />` : ""}
+      <div class="card-gradient-overlay"></div>
+      <div class="card-top-bar">
+        <span class="badge badge-gold" dir="auto">${esc(type)}</span>
+        ${photo?`<span class="badge source-card-badge" dir="ltr">${r.source==='myplate'?'MyPlate.food':'TheMealDB'}</span>`:""}
+        ${r.matchScore ? `<span class="badge badge-match">${t("matchPct", r.matchScore)}</span>` : ""}
+      </div>
+    </div>
     <div class="swipe-stamp stamp-like">${t("stampLike")}</div>
     <div class="swipe-stamp stamp-nope">${t("stampNope")}</div>
     <div class="swipe-stamp stamp-cooked">${t("stampCooked")}</div>
     <div class="swipe-stamp stamp-hide">${t("stampHide")}</div>
-
-    <div class="card-top-bar">
-      <span class="badge badge-gold">${esc(catLabel(r.category))}</span>
-      ${r.matchScore ? `<span class="badge badge-match">${t("matchPct", r.matchScore)}</span>` : ""}
-      ${r.area ? `<span class="badge badge-blue">🌍 ${esc(areaLabel(r.area))}</span>` : ""}
-      ${r.videoUrl ? `<span class="badge">${t("videoBadge")}</span>` : ""}
-      ${recommendationPhoto(r)?`<span class="badge source-card-badge" dir="auto">${r.source==='myplate'?'MyPlate.food':'TheMealDB'}</span>`:""}
-    </div>
-
     <div class="card-bottom-info">
-      <div class="card-big-title">${esc(r.title)}</div>
+      <div class="card-big-title" dir="auto">${esc(r.title)}</div>
       ${getEnglishSubtitle(r) ? `<div class="swipe-en-sub" dir="ltr">${esc(getEnglishSubtitle(r))}</div>` : ""}
-      <div class="card-meta-row">
-        ${r._exactSourceMeta?sourceTimeBadge(r):`<span>⏱️ ${totalMins} ${t("mins")}</span>`}
-        ${sourceServingsHtml(r)}
-        ${r.calories ? `<span>🔥 ~${Number(r.calories) || 0} ${t("kcalPerServing")}</span>` : ""}
-        ${(r.ingredients || []).length ? `<span>🧺 ${r.ingredients.length}</span>` : ""}
-      </div>
-      ${ingPreview ? `<div class="card-ing-pills">${ingPreview}</div>` : ""}
-      ${r.description ? `<p class="card-overview">${esc(r.description)}</p>` : ""}
+      ${swipeMetadataHtml(r,meta)}
+      ${meta.description && r.description ? `<p class="card-overview" dir="auto">${esc(r.description)}</p>` : ""}
       <div class="card-language-note" ${hasUntranslatedCardFields(r) ? "" : "hidden"}>${langText("מציג מקור עד שתרגום זמין", "Original shown until translation is available")}</div>
-      <div class="card-tap-hint">${t("tapCardHint")}</div>
-    </div>
-  `;
+      <div class="card-tap-hint">${langText("למתכון המלא ›", "Full recipe ›")}</div>
+    </div>`;
 }
 
 function createSwipeCardEl(r, isTop) {
@@ -3419,10 +3584,21 @@ function createSwipeCardEl(r, isTop) {
   card.swipeRecipe = r;
   card.swipeLang = state.settings.lang;
   card.innerHTML = buildSwipeCardHtml(r);
-  if (isTop) card.querySelector("img")?.setAttribute("fetchpriority", "high");
-  const poster = card.querySelector("img");
+  const photo=recommendationPhoto(r);
+  let poster=card.querySelector("img");
+  if (poster && photo) {
+    const prepared=preparedSwipeImages.get(photo);
+    if (prepared?.naturalWidth>0 && prepared.currentSrc===photo) {
+      preparedSwipeImages.delete(photo);
+      for (const {name,value} of poster.attributes) prepared.setAttribute(name,value);
+      poster.replaceWith(prepared);poster=prepared;
+    } else {
+      if (isTop) poster.fetchPriority="high";
+      poster.src=photo;
+    }
+  }
   const omitImage=()=>{
-    const photo=recommendationPhoto(r);if(photo)badRecipePhotos.add(photo);
+    if(photo) {badRecipePhotos.add(photo);preparedSwipeImages.delete(photo);}
     if(!card.isConnected) return;
     rememberSource(getSwipeSearchRun(state.deckCats).photoHeld,r.id,r,32);
     state.deck=state.deck.filter(x=>x.id!==r.id);
@@ -3855,7 +4031,7 @@ function renderRecipeModalContent() {
       ` : ""}
       <div>
         <div class="btn-row" style="margin-bottom:8px;">
-          <span class="badge badge-gold">${esc(catLabel(r.category))}</span>
+          <span class="badge badge-gold">${esc(catLabel(displayedRecipeCategory(r)))}</span>
           ${hasActiveDietaryFilters() && dietCheck.allowed ? `<span class="badge badge-green">🛡️ ${isHe ? "לא זוהו רכיבים שסיננת" : "No filtered terms detected"}</span>` : ""}
           ${r.area ? `<span class="badge badge-blue">🌍 ${esc(areaLabel(r.area))}</span>` : ""}
           ${sourceTimeBadge(r,true)}
@@ -4443,14 +4619,13 @@ function renderRecipeCardHtml(r) {
       <div class="recipe-img-wrap" data-open-rec="${esc(r.id)}">
         <img src="${esc(r.image || './icon.png')}" alt="${esc(r.title)}" loading="lazy" />
         <div class="recipe-badges-top">
-          <span class="badge badge-gold">${esc(catLabel(r.category))}</span>
+          <span class="badge badge-gold">${esc(catLabel(displayedRecipeCategory(r)))}</span>
           ${r.videoUrl ? `<span class="badge badge-blue">${t("videoBadge")}</span>` : ""}
           ${r._recipeCredit?.name?`<span class="badge source-card-badge" dir="auto">${esc(r._recipeCredit.name)}</span>`:""}
         </div>
       </div>
       <div class="recipe-body">
         <h3 class="recipe-title" data-open-rec="${esc(r.id)}">${esc(r.title)}</h3>
-        ${getEnglishSubtitle(r) ? `<div class="recipe-en-sub" dir="ltr">${esc(getEnglishSubtitle(r))}</div>` : ""}
         ${getEnglishSubtitle(r) ? `<div class="recipe-en-sub" dir="ltr">${esc(getEnglishSubtitle(r))}</div>` : ""}
         ${r.description ? `<p class="recipe-desc">${esc(r.description)}</p>` : ""}
         <div class="recipe-meta-row">
@@ -4521,54 +4696,37 @@ function getChoiceBadgeMeta(tag, isHe) {
   return map[clean] || { cls: "badge", label: isHe ? "📚 שמור" : "📚 Saved" };
 }
 
-const favoriteTranslations = new Map();
-function favoriteTranslationKey(recipe, lang) {
-  return JSON.stringify([recipe.id, lang, recipe.title, recipe.description]);
+function savedCardPresentation(r) {
+  const lang=state.settings.lang;
+  // Use only translations already available on this device. Never translate saved text over the network.
+  const title=cachedLanguageText(r.title,lang) || r.title;
+  const description=cachedLanguageText(r.description,lang) || r.description;
+  const subtitle=getEnglishSubtitle({...r,title,enTitle:r.enTitle || r.title});
+  return {title,description,subtitle,
+    partial:lang==="he" && [title,description,...(r.ingredients||[]).map(i=>i.name),...(r.steps||[]).map(i=>i.text)].some(hebrewGateNeedsTranslation)};
 }
-let favTranslating = false, favTranslateGen = -1;
-function patchFavoriteCard(r, lang) {
-  const tr = favoriteTranslations.get(favoriteTranslationKey(r, lang));
-  const card = [...document.querySelectorAll("#favoritesGrid [data-fav-id]")].find(el => el.dataset.favId === String(r.id));
-  if (!tr || !card) return;
-  const title = card.querySelector(".recipe-title"); if (title && title.textContent !== tr.title) title.textContent = tr.title;
-  const desc = card.querySelector(".recipe-desc"); if (desc && tr.description && desc.textContent !== tr.description) desc.textContent = tr.description;
-  const img = card.querySelector("img"); if (img) img.alt = tr.title;
+function savedCardPhoto(r) {
+  const photo=VALID_TEXT(r.image);
+  if (photo && !/(?:^|\/)recipe-placeholder\.svg(?:$|[?#])/.test(photo)) return photo;
+  // A saved public MyPlate record may carry its matching original source photo separately.
+  if (r.isMine || r.source!=="myplate" || !String(r.id).startsWith("usp_")) return "";
+  const slug=String(r.id).slice(4);
+  if (!/^[-a-z0-9]+$/.test(slug) || publicHttps(r.sourceUrl,["myplate.food"])!==`https://myplate.food/recipes/${slug}`) return "";
+  const storedPhoto=myPlateRecipePhoto(r);
+  // Older saved copies of this exact public record predate the source photo field.
+  const knownApple=slug==="apple-slice-pancakes" && [r.title,r.originalTitle,r._orig?.title].some(t=>recipeTextKey(t)==="apple slice pancakes");
+  return storedPhoto || (knownApple ? "https://recipe-images.myplate.food/recipe-images/apple-slice-pancakes.jpg" : "");
 }
-async function scheduleFavoriteTranslation(list, lang, gen) {
-  if (favTranslating) { favTranslateGen = gen; favTranslatePending = { list, lang }; return; }
-  favTranslating = true; favTranslateGen = gen;
-  let work = { list, lang };
-  try {
-    while (work) {
-      favTranslatePending = null;
-      if (state.activeView !== "favorites" || state.settings.lang !== work.lang) break;
-      const candidates = work.list.filter(r => (needsTranslationTo(r.title, work.lang) || needsTranslationTo(r.description, work.lang))
-        && !favoriteTranslations.has(favoriteTranslationKey(r, work.lang))).slice(0, 8);
-      if (!candidates.length) break;
-      await Promise.all(candidates.map(async r => {
-        const key = favoriteTranslationKey(r, work.lang);
-        const title=cachedLanguageText(r.title,work.lang), description=cachedLanguageText(r.description,work.lang);
-        favoriteTranslations.set(key, { title: title || r.title, description: description || r.description });
-        patchFavoriteCard(r, work.lang);
-      }));
-      await new Promise(res => setTimeout(res, 250));
-      work = favTranslatePending || { list: work.list, lang: work.lang };
-    }
-  } catch {}
-  favTranslating = false;
-}
-let favTranslatePending = null;
 // r6: Rebuilding the whole cookbook grid is expensive (images, selects, listeners).
 // Calls arriving in a burst (cloud snapshots, translation, filter toggles) are merged:
 // the first runs immediately, later ones inside the window run once at its end.
 const FAV_RENDER_GAP = 160;
-let favRenderLast = 0, favRenderTimer = null, favRenderGen = 0, favVisibleObserver = null;
+let favRenderLast = 0, favRenderTimer = null, favRenderGen = 0;
 function renderFavoritesGrid() {
   if (state.activeView !== "favorites") {
     if (favRenderTimer) clearTimeout(favRenderTimer);
     favRenderTimer = null;
     favRenderLast = 0;
-    favVisibleObserver?.disconnect(); favVisibleObserver = null;
     return;
   }
   const wait = favRenderLast + FAV_RENDER_GAP - performance.now();
@@ -4582,8 +4740,7 @@ function renderFavoritesGrid() {
   favRenderLast = performance.now();
 }
 function renderFavoritesGridNow() {
-  const gen = ++favRenderGen, lang = state.settings.lang;
-  favVisibleObserver?.disconnect(); favVisibleObserver = null;
+  const gen = ++favRenderGen;
   const isHe = state.settings.lang !== "en";
   const all = Object.values(state.savedRecipes);
   const isMineRec = (r) => Boolean(r.isMine || r.source === "mine" || r.source === "ai");
@@ -4660,29 +4817,31 @@ function renderFavoritesGridNow() {
   }
 
   const cardHtml = r => {
-    const presentation = favoriteTranslations.get(favoriteTranslationKey(r, state.settings.lang)) || r;
+    const presentation = savedCardPresentation(r);
+    const photo = savedCardPhoto(r);
     const tag = normalizeChoiceTag(r.favTag);
     const statusBadge = getChoiceBadgeMeta(tag, isHe);
     const totalMins = (Number(r.prepTime) || 0) + (Number(r.cookTime) || 0);
     const dietWarning = hasActiveDietaryFilters() && !isRecipeAllowedByDietary(r);
     return `
     <article class="recipe-card" data-fav-id="${esc(r.id)}">
-      <div class="recipe-img-wrap" data-open-rec="${esc(r.id)}">
-        <img alt="${esc(presentation.title)}" loading="lazy" decoding="async" />
+      <div class="recipe-img-wrap${photo ? "" : " saved-no-photo"}" data-open-rec="${esc(r.id)}">
+        ${photo ? `<img alt="${esc(presentation.title)}" loading="lazy" decoding="async" />` : ""}
+        <span class="saved-photo-note" ${photo ? "hidden" : ""}>${langText("אין תמונה זמינה","No photo available")}</span>
         <div class="recipe-badges-top">
           <div style="display:flex;gap:4px;flex-wrap:wrap;">
             ${r.isFavorite ? `<span class="badge badge-gold">⭐ ${isHe ? "מועדף" : "Fav"}</span>` : ""}
             <span class="badge ${statusBadge.cls}">${statusBadge.label}</span>
             ${dietWarning ? `<span class="badge badge-nope">⚠️ ${isHe ? "חורג מסינון" : "Filter Alert"}</span>` : ""}
           </div>
-          ${r.userRating ? `<span class="badge badge-gold">★ ${Number(r.userRating) || 0}/10</span>` : `<span class="badge">${esc(catLabel(r.category))}</span>`}
+          ${r.userRating ? `<span class="badge badge-gold">★ ${Number(r.userRating) || 0}/10</span>` : `<span class="badge">${esc(catLabel(displayedRecipeCategory(r)))}</span>`}
         </div>
       </div>
       <div class="recipe-body">
         <h3 class="recipe-title" data-open-rec="${esc(r.id)}">${esc(presentation.title)}</h3>
-        ${getEnglishSubtitle(r) ? `<div class="recipe-en-sub" dir="ltr">${esc(getEnglishSubtitle(r))}</div>` : ""}
-        ${getEnglishSubtitle(r) ? `<div class="recipe-en-sub" dir="ltr">${esc(getEnglishSubtitle(r))}</div>` : ""}
-        ${r.description ? `<p class="recipe-desc">${esc(presentation.description)}</p>` : ""}
+        ${presentation.subtitle ? `<div class="recipe-en-sub" dir="ltr">${esc(presentation.subtitle)}</div>` : ""}
+        ${r.description ? `<p class="recipe-desc" dir="auto">${esc(presentation.description)}</p>` : ""}
+        ${presentation.partial ? `<small class="saved-source-language">חלק מהמתכון בשפת המקור</small>` : ""}
         <div class="recipe-meta-row">
           ${totalMins ? `<span>⏱️ ${totalMins} ${t("mins")}</span>` : ""}
             ${sourceServingsHtml(r)}
@@ -4706,19 +4865,6 @@ function renderFavoritesGridNow() {
   if (!filtered.length) {
     grid.innerHTML = `<div class="muted-text" style="padding:20px;">${t("emptyFav")}</div>`;
     return;
-  }
-  const byId = new Map(filtered.map(r => [r.id, r])), visible = new Map();
-  if (typeof IntersectionObserver === "function") {
-    favVisibleObserver = new IntersectionObserver(entries => {
-      if (gen !== favRenderGen || state.activeView !== "favorites" || state.settings.lang !== lang) return;
-      for (const entry of entries) {
-        const r = byId.get(entry.target.dataset.favId);
-        if (!r) continue;
-        if (entry.isIntersecting) visible.set(r.id, r);
-        else visible.delete(r.id);
-      }
-      if (visible.size) void scheduleFavoriteTranslation([...visible.values()], lang, gen);
-    });
   }
   const bindActions = (host, recipes) => {
     bindCardButtons(host, recipes);
@@ -4755,11 +4901,15 @@ function renderFavoritesGridNow() {
       const img = card.querySelector("img");
       if (img) {
         img.referrerPolicy = "no-referrer";
-        img.addEventListener("error", () => { img.src = "./recipe-placeholder.svg"; }, { once: true });
-        img.src = batch[i].image || "./recipe-placeholder.svg";
+        img.addEventListener("error", () => {
+          const wrap=img.closest(".recipe-img-wrap");
+          wrap.classList.add("saved-no-photo");
+          wrap.querySelector(".saved-photo-note").hidden=false;
+          img.remove();
+        }, { once: true });
+        img.src = savedCardPhoto(batch[i]);
       }
     });
-    for (const card of cards) favVisibleObserver?.observe(card);
     at += batch.length;
     if (state.liveEditMode) mountVisualTargets(); else tagObjectTemplates();
     tryApplyPendingScroll();
@@ -5074,8 +5224,9 @@ function loadPending() {
   personalPending = next;
   for (const token of conflictingDrafts) if (!next.has(token)) conflictingDrafts.delete(token);
 }
-function updatePersonalView() {
+function updatePersonalView({firstProfile=false}={}) {
   if (!isAccountWorkspace()) return;
+  let refreshFeed=firstProfile;
   if (recipesReady) {
     const view = Object.fromEntries([...remoteRecipes].map(([id, r]) => [id, displayAccountRecipe(id, r)]).filter(([, r]) => r));
     for (const op of personalPending.values()) if (op.id.startsWith("recipe:")) {
@@ -5114,14 +5265,18 @@ function updatePersonalView() {
       renderActiveDietaryBanner();
       const changedFilter = ["lang", "kosherMode", "noFishDairy", "allergies", "customExclusions"].some(k => !equalData(prev[k], state.settings[k]));
       if (changedFilter) {
-        refreshDietarySurfaces();
+        refreshFeed=true;
         void refreshCustomExclusionsEn().then(() => {
           if (state.settings.customExclusions) refreshDietarySurfaces();
         }).catch(() => {});
       }
     }
   }
-  if (booted) { renderAccountUI(); renderFavoritesGrid(); renderShoppingList(); if(state.activeView==="swipe" && !swipeStageBusy) renderSwipeDeck(); }
+  if (booted) {
+    if (refreshFeed) refreshDietarySurfaces();
+    renderAccountUI(); renderFavoritesGrid(); renderShoppingList();
+    if(!refreshFeed && state.activeView==="swipe" && !swipeStageBusy) renderSwipeDeck();
+  }
 }
 const accountDefaults = { lang: "he", aiTranslate: true, adFreeVideo: true, kosherMode: DEFAULT_KOSHER, noFishDairy: false, allergies: [], customExclusions: "", filterSaved: true };
 function displayAccountRecipe(id, r) {
@@ -5517,7 +5672,7 @@ function startCloudListeners(uid) {
   if (booted) renderAccountUI();
   const epoch = personalEpoch, project = cloudProject;
   const current = () => snapshotCurrent(project, uid, epoch) && canSync();
-  const ready = (changed, reconnected) => {
+  const ready = (changed, reconnected, firstProfile=false) => {
     if (!current()) return;
     const first = !state.cloudLoaded;
     if (profileReady && recipesReady && profileOnline && recipesOnline && (first || reconnected || changed || !lastVerifiedCloud)) {
@@ -5526,7 +5681,7 @@ function startCloudListeners(uid) {
     }
     state.cloudLoaded = profileReady && recipesReady;
     if (state.cloudLoaded) { clearTimeout(personalTimer); cloudDataError = ""; }
-    if (changed || first) updatePersonalView();
+    if (changed || first) updatePersonalView({firstProfile});
     else if (booted && reconnected) renderAccountUI();
     if (state.cloudLoaded && (first || reconnected)) {void flushPersonalChanges({ retry: cloudIssue === "retry" });void syncProviderKeys();}
   };
@@ -5551,8 +5706,7 @@ function startCloudListeners(uid) {
     const changed = firstProfile || !equalData(data, remoteProfile), reconnected = !profileOnline;
     remoteProfile = data;
     profileReady = profileOnline = true;
-    ready(changed, reconnected);
-    if (firstProfile && booted) refreshDietarySurfaces();
+    ready(changed, reconnected, firstProfile);
   }, err => failed("profile", err));
   state.unsubRecipes = onSnapshot(collection(state.db, "users", uid, "recipes"), { includeMetadataChanges: true }, snap => {
     if (!current()) return;
@@ -5806,7 +5960,7 @@ function providerCheckReason(reason) {
   })[reason] || (typeof reason === "number" ? `HTTP ${reason}` : langText("לא התקבלה תשובה תקינה", "No valid response"));
 }
 function setProviderCheckSummary(message) {
-  for(const id of ["apiTestOut","apiQuickTestOut"]){const el=document.getElementById(id);if(el)el.textContent=message;}
+  const el=document.getElementById("apiTestOut"); if(el) el.textContent=message;
 }
 function renderProviderCheckUI() {
   const select = document.getElementById("apiTestProvider"), check = document.getElementById("btnTestAiKeys"), model = document.getElementById("btnTestProviderModel");
@@ -5814,9 +5968,6 @@ function renderProviderCheckUI() {
   const bulk = select.value === "all";
   check.textContent = bulk ? langText("בדוק את כל המפתחות", "Check all keys") : langText("בדוק את המפתח", "Check this key");
   check.disabled = model.disabled = select.disabled = providerTestBusy;
-  const quick=document.getElementById("btnTestAllKeysQuick");
-  quick.disabled=providerTestBusy;
-  quick.textContent=langText("בדוק את כל המפתחות","Check all keys");
   for(const button of document.querySelectorAll("[data-provider-quick]")){
     button.disabled=providerTestBusy;
     button.textContent=langText("בדוק מפתח","Check key");
@@ -6216,7 +6367,7 @@ function bindEvents() {
   bindAccessibleDialogs();
   document.addEventListener("error", e => {
     if (!(e.target instanceof HTMLImageElement) || !e.target.matches(".recipe-img-wrap img, .modal-hero-img:not([data-source-only])")) return;
-    if (!e.target.dataset.fallback) { e.target.dataset.fallback = "1"; e.target.src = "./recipe-placeholder.svg"; }
+    if (!e.target.closest("#favoritesGrid") && !e.target.dataset.fallback) { e.target.dataset.fallback = "1"; e.target.src = "./recipe-placeholder.svg"; }
   }, true);
   document.getElementById("copyrightYear").textContent = new Date().getFullYear();
   document.getElementById("btnHeaderHome").onclick = () => {
@@ -6666,7 +6817,6 @@ function bindEvents() {
   providerSelect.onchange = renderProviderCheckUI;
   for (const [id, p] of Object.entries(providerChecks)) document.getElementById(p.input).addEventListener("input", () => { clearProviderTest(id); renderProviderCheckUI(); });
   document.getElementById("btnTestAiKeys").onclick = () => void runProviderChecks();
-  document.getElementById("btnTestAllKeysQuick").onclick = () => void runProviderChecks("key","all");
   for(const button of document.querySelectorAll("[data-provider-quick]")) button.onclick=()=>void runProviderChecks("key",button.dataset.providerQuick);
   document.getElementById("btnTestProviderModel").onclick = () => void runProviderChecks("model");
 
@@ -7202,7 +7352,7 @@ function applyCmsTheme(cms = state.cms) {
 
 function registerInlineCmsTargets() {
   const skipInside = "#cmsStudioModal, #liveEditDrawer, #cmsQuickMenu, #cmsCtxBackdrop, #floatingEditDock, #cardStack, #discoverGrid, #favoritesGrid, #aiChefResults, #shoppingListContainer, #recipeModalContent, #adminUsersPanel, #choicesStatsPills";
-  const skipIds = new Set(["syncBadge", "accountConnectionName", "accountConnectionEmail", "accountConnectionStatus", "headerCartBadge", "discoverStatus", "aiChefStatus", "uploadAiStatus", "apiTestOut", "apiQuickTestOut", "apiTestHint", "btnTestAllKeysQuick", "btnTestAiKeys", "btnTestProviderModel", "timerDisplay", "copyrightYear", "dietarySummaryBadge"]);
+  const skipIds = new Set(["syncBadge", "accountConnectionName", "accountConnectionEmail", "accountConnectionStatus", "headerCartBadge", "discoverStatus", "aiChefStatus", "uploadAiStatus", "apiTestOut", "apiTestHint", "btnTestAiKeys", "btnTestProviderModel", "timerDisplay", "copyrightYear", "dietarySummaryBadge"]);
   let idx = 0;
 
   document.querySelectorAll("main h1, main h2, main h3, main p, main label, main button, main .item-txt, #swipeHints, .site-footer > span, #btnOpenLegal").forEach(el => {
@@ -8624,7 +8774,7 @@ function initFullCmsEngine() {
   if (!state.isAdmin && state.cms?.legal?.showPopupToGuests !== false && readRaw(KEYS.LEGAL, null) !== 1 && !openOnBoot) {
     document.getElementById("legalModalOverlay").classList.remove("hidden");
   }
-  document.documentElement.dataset.tastelabReady = "r22";
+  document.documentElement.dataset.tastelabReady = "r23";
   document.getElementById("bootFallback").hidden = true;
   if (damagedLocalKeys.size) document.getElementById("localRecoveryNotice").hidden = false;
   const startBackground = () => {
