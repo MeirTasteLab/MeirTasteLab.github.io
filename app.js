@@ -1838,6 +1838,13 @@ function bundledDrinkLanguage(rec, lang) {
   if (lang!=="en" || !rec._bundledDrink || rec.isMine || !rec._english) return rec;
   return {...rec,...structuredClone(rec._english),_translatedLang:"en"};
 }
+function preserveExistingHebrew(input,out){
+  const keep=(cur,next)=> (cur && !hebrewGateNeedsTranslation(cur) && hebrewGateNeedsTranslation(next)) ? cur : next;
+  out.title=keep(input.title,out.title); out.description=keep(input.description,out.description); out.tips=keep(input.tips,out.tips);
+  (out.steps||[]).forEach((st,i)=>{ if(input.steps?.[i]) st.text=keep(input.steps[i].text,st.text); });
+  (out.ingredients||[]).forEach((ing,i)=>{ if(input.ingredients?.[i]){ ing.name=keep(input.ingredients[i].name,ing.name); ing.unit=keep(input.ingredients[i].unit,ing.unit); } });
+  return out;
+}
 async function prepareHebrewRecommendation(input, swipeOptions=null, {forceFull=false}={}) {
   if (isRecommendationReady(input,"he")) return input;
   if ((!canAutoTranslateCard(input) && !(forceFull && !input.isMine && (input.source==='themealdb'||input.source==='spoonacular'||ADDED_PUBLIC.has(input.source)))) || input.needsFetchFull || !input.ingredients?.length || !input.steps?.length) return null;
@@ -1867,7 +1874,7 @@ async function prepareHebrewRecommendation(input, swipeOptions=null, {forceFull=
     if(forceFull){for(let round=0;round<2;round++){const left=pending.filter(x=>hebrewGateNeedsTranslation(x.current));if(!left.length)break;trRetryAfter=0;await translateRecipeSlots(left,"he",{strict:true,maxIndividual:Infinity});}}
     if(swipeOptions)await translateSwipeSlots(pending.filter(s=>hebrewGateNeedsTranslation(s.current)),swipeOptions);
     if (scope!==workspace) return null;
-    if (slots.some(s=>hebrewGateNeedsTranslation(s.current))) { if(!forceFull) return null; out._translationIncomplete=true; out._hebrewReady=0; return out; }
+    if (slots.some(s=>hebrewGateNeedsTranslation(s.current))) { if(!forceFull) return null; preserveExistingHebrew(input,out); out._translationIncomplete=true; out._hebrewReady=0; return out; }
     out._hebrewReady=18;out._translatedLang="he";out._translationIncomplete=false;
     return out;
   })();
@@ -2198,8 +2205,8 @@ async function ensureFullRecipeLoaded(recipe, { forceAi = false, onProgress = nu
     if (source) {
       const slot = {source,numeric,aiValue,current:source,set:v=>{slot.current=v; set(v);}};
       const cached = cachedLanguageText(source,targetLang,numeric);
-      const saved = r._translatedLang === targetLang ? aiValue?.(r) : null;
-      slot.set(usableTranslation(saved,source,targetLang,numeric) && needsTranslationTo(cached,targetLang) ? saved : cached);
+      const saved = aiValue?.(r);
+      slot.set(usableTranslation(saved,source,targetLang,false) && needsTranslationTo(cached,targetLang) ? saved : cached);
       slots.push(slot);
     }
   };
@@ -5959,7 +5966,7 @@ async function ensureCookingTranslation(r) {
   try {
     trRetryAfter=0; const ready=await prepareHebrewRecommendation(r,null,{forceFull:true});
     if (ready) {
-      Object.assign(r, ready);
+      preserveExistingHebrew(r,ready); Object.assign(r, ready);
       if (state.currentRecipe?.id===r.id) state.currentRecipe=r;
       document.getElementById("cookModeTitle").textContent=`👨‍🍳 ${r.title}`;
       renderCookStep();
@@ -8539,7 +8546,7 @@ function bindAccessibleDialogs() {
 
 // Only a worker that finished installing a verified, complete shell can request a refresh.
 let newestSiteRelease = window.tasteLabActiveRelease || '', siteUpdateTimer = null, siteUpdateDismissed = false, siteReloadStarted = false;
-const APP_RELEASE = 'r69';
+const APP_RELEASE = 'r70';
 const lastSiteUpdateJump = 'tastelab:last-update-jump';
 function hasUpdateSensitiveWork() {
   if (hasOpenBookWork() || signInBusy || keyEnrollBusy || keyQueueBusy || cloudSaveBusy || providerTestBusy || swipeStageBusy || state.timerEndAt > Date.now()) return true;
