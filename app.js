@@ -3760,6 +3760,7 @@ function parseHebrewWikibooks(page,type){
   return completePublicRow(r)?giveSwipePhotoProof(r,thumb,{category:type||'',cuisine:'Israeli',description:false,times:{},ingredientNames:ingredients}):null;
 }
 async function readSwipeHebrew(job,{run,read,current,add,skipTitle}){
+  if(!job.types.length&&job.value==='Drinks'&&state.deck.some(r=>deckCategoryOf(r)==='drinks'))return; // r51 drinks cap in All
   if(!job.rows?.length&&!job.end){
     const term=HEBREW_WIKI_TERMS[job.value]||'מתכון';
     const params=new URLSearchParams({action:'query',format:'json',origin:'*',generator:'search',
@@ -3927,26 +3928,53 @@ function patchSwipeTranslation(recipe) {
 }
 
 function isEmergencyLocal(r){return Boolean(r?._emergencyLocal);}
-function seedEmergencyLocals(selected,lang){
+// r51: Discover is NEVER empty while any suitable cached/house/saved recipe
+// exists. Instant fallback seeds immediately (not only after sources give
+// up): local exact-photo recipes, house recipes (photo, or explicit-click
+// AI-image button card when the house recipe has no photo), then saved.
+// Passes unseen -> seen recycled -> saved; strict category/kosher/allergy
+// in every pass; dedup; category round-robin with a drinks cap in "All";
+// last shown card never reseeded first when an alternative exists. Source
+// cards still insert before these emergency cards in the background.
+function seedInstantFallback(selected,lang){
   if(state.deck.length)return 0;
-  const cachedSource=cachedPhotoRecipes().some(r=>['themealdb','myplate','wikibooks_he','cocktaildb'].includes(r.source)&&matchesSwipeTypes(r,selected)&&isRecipeAllowedForFeed(r)&&canShowRecipePhoto(r));
-  if(cachedSource)return 0; // cached source recipes win; renderSwipeDeck seeds them
   const pool=[
     ...LOCAL_PHOTO_RECIPES.map(row=>localPhotoRecipe(row,lang)),
-    ...starterRecipesForTypes(selected.length?selected:['Drinks']).map(r=>structuredClone(r))
+    ...starterRecipesForTypes(selected.length?selected:[]).map(r=>structuredClone(r)),
+    ...Object.values(state.savedRecipes||{}).filter(r=>r&&!r.isMine).map(r=>structuredClone(r))
   ];
-  let added=0;
+  const byCat=new Map();
   for(const r of pool){
-    if(added>=3)break;
-    if(state.savedRecipes[r.id]||state.seenIds.has(r.id)||state.deck.some(x=>x.id===r.id))continue;
+    if(state.deck.some(x=>x.id===r.id))continue;
     if(!matchesSwipeTypes(r,selected)||!isRecipeAllowedForFeed(r))continue;
-    r._emergencyLocal=true;
     if(!canShowRecipePhoto(r)&&isRealPhotoUrl(r.image))giveSwipePhotoProof(r,r.image,{category:r.category||'',cuisine:r.area||'',description:Boolean(r.description),times:{},ingredientNames:(r.ingredients||[]).map(i=>i.name),local:true,emergency:true});
-    if(!canShowRecipePhoto(r))continue;
-    state.deck.push(r);added++; // back of the deck; source cards insert before these
+    if(!canShowRecipePhoto(r)){
+      if(sourceImageOf(r)||videoThumbnailOf(r))continue; // has source/video image but unproven: not an AI card
+      r._aiImageCard=true;markAiImageCard(r,aiImageCacheRead()[r.id]?.url||'');
+    }
+    const c=deckCategoryOf(r);if(!byCat.has(c))byCat.set(c,[]);byCat.get(c).push(r);
+  }
+  for(const g of byCat.values())g.sort((a,b)=>((state.seenIds.has(a.id)?1:0)-(state.seenIds.has(b.id)?1:0))||((state.savedRecipes[a.id]?1:0)-(state.savedRecipes[b.id]?1:0))||Math.random()-0.5);
+  const cats=shuffledRows([...byCat.keys()]);
+  let added=0,drinks=0;
+  while(added<6){
+    let progressed=false;
+    for(const c of cats){
+      if(added>=6)break;
+      const g=byCat.get(c);if(!g?.length)continue;
+      if(!selected.length&&c==='drinks'&&drinks>=1&&cats.some(x=>x!=='drinks'&&byCat.get(x)?.length))continue; // drinks cap in All
+      let idx=g.findIndex(r=>!(added===0&&r.id===lastShownSwipeId)&&!state.deck.some(x=>x.id===r.id||recipeDedupKey(x)===recipeDedupKey(r)));
+      if(idx<0)continue;
+      const [r]=g.splice(idx,1);
+      r._emergencyLocal=true;
+      if(state.seenIds.has(r.id)||state.savedRecipes[r.id])r._recycledSeed=true;
+      state.deck.push(r);added++;progressed=true;if(c==='drinks')drinks++;
+    }
+    if(!progressed)break;
   }
   return added;
 }
+function seedEmergencyLocals(selected,lang){return seedInstantFallback(selected,lang);}
 
 // r44: category-balanced random feed. In "All" (or multi-category) the tail is
 // round-robined across categories so no long same-category streak appears;
@@ -3956,18 +3984,28 @@ function balanceDeckTail(){
   if(state.deck.length<3)return;
   const [top,...rest]=state.deck;
   const emergency=rest.filter(r=>r._emergencyLocal), normal=rest.filter(r=>!r._emergencyLocal);
-  if(normal.length<2){state.deck=[top,...normal,...emergency];return;}
+  // r51: when the deck is only emergency cards, balance those too (drinks streak).
+  const main=normal.length?normal:emergency, tail=normal.length?emergency:[];
+  if(main.length<2){state.deck=[top,...main,...tail];return;}
   const groups=new Map();
-  for(const r of normal){const c=deckCategoryOf(r);if(!groups.has(c))groups.set(c,[]);groups.get(c).push(r);}
+  for(const r of main){const c=deckCategoryOf(r);if(!groups.has(c))groups.set(c,[]);groups.get(c).push(r);}
   for(const g of groups.values())g.sort((a,b)=>(b.rawScore||0)-(a.rawScore||0));
   const profile=buildRecipeTasteProfile();
-  const catWeight=c=>{const orig=[...groups.get(c)][0]?.category;return Math.tanh((profile.catScores[orig]||0)/6)*3+Math.random()*1.6;}; // liked categories earlier, exploration kept
+  const catWeight=c=>{const orig=[...groups.get(c)][0]?.category;return Math.tanh((profile.catScores[orig]||0)/6)*3+Math.random()*1.6;};
   const cats=[...groups.keys()].sort((a,b)=>catWeight(b)-catWeight(a));
-  const topCat=deckCategoryOf(top);
-  cats.sort((a,b)=>(a===topCat)-(b===topCat));
-  const out=[];let added=true;
-  while(added){added=false;for(const c of cats){const g=groups.get(c);if(g.length){out.push(g.shift());added=true;}}}
-  state.deck=[top,...out,...emergency];
+  const all=!state.deckCats?.length;
+  const out=[];let prev=deckCategoryOf(top),drinks=prev==='drinks'?1:0;
+  while(out.length<main.length){
+    // Greedy: never two same-category in a row while an alternative exists;
+    // in "All" drinks are capped at 2 of the first 8 cards, excess deferred.
+    let pick=cats.find(c=>groups.get(c).length&&c!==prev&&!(all&&c==='drinks'&&drinks>=2&&out.length<7));
+    if(!pick)pick=cats.find(c=>groups.get(c).length&&c!==prev);
+    if(!pick)pick=cats.find(c=>groups.get(c).length);
+    if(!pick)break;
+    out.push(groups.get(pick).shift());prev=pick;if(pick==='drinks')drinks++;
+    cats.sort((a,b)=>groups.get(b).length-groups.get(a).length); // drain biggest pile first, spread evenly
+  }
+  state.deck=[top,...out,...tail];
 }
 // r44: AI image for recipes with NO source image. Clearly labeled, never a source photo.
 const AI_IMAGE_CACHE_KEY='tastelab:ai-images-v1';
@@ -4275,7 +4313,8 @@ async function refillSwipeDeck({manual=false}={}) {
     if(dk&&state.deck.some(x=>recipeDedupKey(x)===dk))return; // r42 title+image dedup
     if(alias) aliases.add(alias);
     // r41: a real source card goes before any emergency local cards (locals stay at the back).
-    const emergencyAt=r._emergencyLocal?-1:state.deck.findIndex(x=>x._emergencyLocal);
+    const drinksExcess=!selected.length&&deckCategoryOf(r)==='drinks'&&state.deck.filter(x=>deckCategoryOf(x)==='drinks').length>=2;
+    const emergencyAt=(r._emergencyLocal||drinksExcess)?-1:state.deck.findIndex(x=>x._emergencyLocal);
     if(emergencyAt>=0)state.deck.splice(emergencyAt,0,r);else state.deck.push(r);
     if(!r._aiImageCard)rememberPhotoCache(r);
     balanceDeckTail();
@@ -4327,7 +4366,8 @@ async function refillSwipeDeck({manual=false}={}) {
     if(navigator.onLine){
       for(let round=0;round<8&&current()&&state.deck.length<SWIPE_QUEUE_GOAL;round++){
         const jobs=[];
-        for(const [source,perRound] of [['meal',4],['hebrew',2],['plate',2],['cocktail',1],['spoon',1]]){
+        const drinksInDeck=state.deck.filter(r=>deckCategoryOf(r)==='drinks').length;
+        for(const [source,perRound] of [['meal',4],['hebrew',2],['plate',2],['cocktail',(!selected.length&&drinksInDeck>=1)?0:1],['spoon',1]]){
           for(let k=0;k<perRound;k++){
             const job=nextSwipeJob(run,source,Date.now());
             if(!job)break;
@@ -4351,7 +4391,7 @@ async function refillSwipeDeck({manual=false}={}) {
       // Emergency locals ONLY when sources failed/are cooling down/offline, the deck is
       // empty and no cached source recipe matches. Never while sources are still pending.
       const sourcesSettled=!navigator.onLine||dietaryBlock||run.failures||!(at<=now+2500);
-      if(!state.deck.length&&sourcesSettled&&!dietaryBlock)seedEmergencyLocals(selected,lang);
+      if(!state.deck.length&&!dietaryBlock)seedInstantFallback(selected,lang); // r51 never empty
       if(state.activeView==='swipe')renderSwipeDeck(); // render seeded emergency/cached cards + reconcile top
       if(!navigator.onLine)swipeTerminal='offline';
       else if(dietaryBlock)swipeTerminal='blocked';
@@ -4411,7 +4451,7 @@ function recommendationPhoto(recipe) {
 }
 function recipePhotoCreditHtml(r) {
   if(!sourceImageOf(r)&&videoThumbnailOf(r))return `<p class="recipe-photo-credit">${langText('תמונה מהסרטון של המתכון.','Image from the recipe video.')}</p>`;
-  if(r?._aiImageCard||r?._aiImage)return `<p class="recipe-photo-credit">${langText('תמונה שנוצרה ב־AI לפי המתכון — לא תמונה מהמקור.','AI-generated image based on the recipe — not a source photo.')}</p>`;
+  if((r?._aiImageCard||r?._aiImage)&&(r._aiImageUrl||aiImageCacheRead()[r.id]?.url))return `<p class="recipe-photo-credit">${langText('תמונה שנוצרה ב־AI לפי המתכון — לא תמונה מהמקור.','AI-generated image based on the recipe — not a source photo.')}</p>`;
   const local=localDiscoverPhotoCredit(r); if(local)return local;
   if((state.activeView==='swipe'?recommendationPhoto(r):myPlateRecipePhoto(r)) && r.source==='myplate') return `<p class="recipe-photo-credit">${langText('התמונה הוחזרה עם המתכון ב־MyPlate.food.','Image supplied with the recipe by MyPlate.food.')}</p>`;
   return '';
@@ -4622,7 +4662,7 @@ function buildSwipeCardHtml(r) {
       <div class="card-gradient-overlay"></div>
       <div class="card-top-bar">
         <span class="badge badge-gold" dir="auto">${esc(type)}</span>
-        ${!sourceImageOf(r)&&videoThumbnailOf(r)?`<span class="badge source-card-badge">${langText('תמונה מהסרטון','Image from the video')}</span>`:meta.aiImage?`<span class="badge source-card-badge ai-image-badge">${langText('תמונה שנוצרה ב־AI לפי המתכון','AI-generated image')}</span>`:(meta.emergency||r._emergencyLocal)?`<span class="badge source-card-badge">${langText('חירום · צילום מהאתר','Emergency · on-site photo')}</span>`:""}
+        ${!sourceImageOf(r)&&videoThumbnailOf(r)?`<span class="badge source-card-badge">${langText('תמונה מהסרטון','Image from the video')}</span>`:(meta.aiImage&&(r._aiImageUrl||aiImageCacheRead()[r.id]?.url))?`<span class="badge source-card-badge ai-image-badge">${langText('תמונה שנוצרה ב־AI לפי המתכון','AI-generated image')}</span>`:""}
         ${r.matchScore ? `<span class="badge badge-match">${t("matchPct", r.matchScore)}</span>` : ""}
       </div>
     </div>
@@ -4845,6 +4885,7 @@ function renderSwipeDeck() {
       if(state.deck.length)break;
     }
   }
+  if(!state.deck.length)seedInstantFallback(state.deckCats,state.settings.lang); // r51 instant card, background refill continues
   seedAiImageCards();
   balanceDeckTail();
   const [current,next]=state.deck;
@@ -6205,6 +6246,8 @@ function clearStaleKeyCooldowns(){
   }
   if(dirty)saveKeyCooldowns();
 }
+function spoonQuotaResetAt(){ const d=new Date(); return Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate()+1); }
+function spoonQuotaText(){ const t=new Date(spoonQuotaResetAt()).toLocaleString('he-IL',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}); return langText(`המכסה היומית החינמית של Spoonacular נגמרה להיום · המפתח תקין ושמור · יחזור אוטומטית מחר ב-${t} · האתר ממשיך בינתיים ממקורות בלי מפתח · אפשר להוסיף מפתח נוסף שלך, לא חובה`,`Spoonacular free daily quota ended for today · key is valid and saved · returns automatically tomorrow at ${t} · site continues from no-key sources · you may add another own key, optional`); }
 function rotateKey(field,failedKey,status){
   // Only real quota (402/429) or auth (401) failure cools a key. 403 is
   // ambiguous (validation/model/CORS), transient/network/validation errors
@@ -6212,21 +6255,22 @@ function rotateKey(field,failedKey,status){
   const pool=poolFor(field); clearStaleKeyCooldowns();
   const cools=[401,402,429].includes(status);
   if(cools){
+    const spoonQuota=field==='spoonacularKey'&&status===402;
     const mins=status===401?60:15; // uncertain renewal: short cooldown, then probe again
-    keyCooldowns[field+':'+failedKey]=Date.now()+mins*60000; saveKeyCooldowns();
-    keyStatus[field+':'+failedKey]='HTTP '+status+' · '+new Date(keyCooldowns[field+':'+failedKey]).toLocaleTimeString('he-IL',{hour:'2-digit',minute:'2-digit'});
+    keyCooldowns[field+':'+failedKey]=spoonQuota?spoonQuotaResetAt():Date.now()+mins*60000; saveKeyCooldowns();
+    keyStatus[field+':'+failedKey]=spoonQuota?spoonQuotaText():'HTTP '+status+' · '+new Date(keyCooldowns[field+':'+failedKey]).toLocaleTimeString('he-IL',{hour:'2-digit',minute:'2-digit'});
   }
   const next=pool.find(k=>k!==failedKey&&(keyCooldowns[field+':'+k]||0)<=Date.now());
   if(next)state.settings[field]=next;
   renderKeyPools();
   const now=Date.now();
-  if(cools&&now-lastKeyToastAt>30000){lastKeyToastAt=now;try{showToast(next?langText(`🔑 ${KEY_PROVIDER_NAMES[field]||field}: המכסה במפתח נגמרה · עברתי למפתח הבא במאגר`,`🔑 ${KEY_PROVIDER_NAMES[field]||field}: key quota ended · switched to next key`):langText(`🔑 ${KEY_PROVIDER_NAMES[field]||field}: המפתח בקירור קצר · ינסה שוב אוטומטית`,`🔑 ${KEY_PROVIDER_NAMES[field]||field}: key cooling briefly · will retry automatically`));}catch{}}
+  if(cools&&now-lastKeyToastAt>30000){lastKeyToastAt=now;try{showToast(field==='spoonacularKey'&&status===402?(next?langText('🔑 Spoonacular: המכסה היומית במפתח נגמרה · עברתי למפתח הבא במאגר','🔑 Spoonacular: daily quota ended · switched to next key'):spoonQuotaText()):next?langText(`🔑 ${KEY_PROVIDER_NAMES[field]||field}: המכסה במפתח נגמרה · עברתי למפתח הבא במאגר`,`🔑 ${KEY_PROVIDER_NAMES[field]||field}: key quota ended · switched to next key`):langText(`🔑 ${KEY_PROVIDER_NAMES[field]||field}: המפתח בקירור קצר · ינסה שוב אוטומטית`,`🔑 ${KEY_PROVIDER_NAMES[field]||field}: key cooling briefly · will retry automatically`));}catch{}}
   return next||'';
 }
 window.__tasteLabKeyPool={rotateKey,poolFor,decodeKeyPool,encodeKeyPool,activePoolKey,clearKeyCooldown};
 setInterval(()=>{ if(!navigator.onLine||typeof providerChecks==='undefined')return;
   for(const [id,prov] of Object.entries(providerChecks)){ const field=prov.cfg;
-    for(const k of poolFor(field)) if((keyCooldowns[field+':'+k]||0)>Date.now())
+    for(const k of poolFor(field)) if(field!=='spoonacularKey'&&(keyCooldowns[field+':'+k]||0)>Date.now())
       verifyProviderKey(prov,k).then(()=>clearKeyCooldown(field,k)).catch(()=>{}); }
 },240000);
 function maskKey(k){ return k.length<=8?'••••':k.slice(0,4)+'…'+k.slice(-4); }
@@ -7692,7 +7736,7 @@ function providerCheckReason(reason) {
     empty:langText("לא הוזן מפתח", "No key entered"), offline:langText("אין חיבור לאינטרנט", "Offline"),
     timeout:langText("הספק לא ענה בזמן", "Provider timed out"), format:langText("תשובת הספק לא תאמה לבדיקה", "Unexpected provider response"),
     auth:langText("המפתח נדחה או חסר אישור", "Key rejected or access denied"), quota:langText("הספק הגביל את המכסה (429)", "Provider quota or rate limit (429)"),
-    billing:langText("הספק דורש מכסה או אמצעי חיוב (402)", "Provider requires quota or billing (402)"),
+    billing:langText("המכסה החינמית נגמרה כרגע · המפתח שמור, האתר ממשיך ממקורות אחרים", "Free quota ended for now · key saved, site continues from other sources"), spoonQuota:spoonQuotaText(),
     unavailable:langText("לא התקבלה תשובה תקינה מהספק", "No valid response from provider"),
   })[reason] || (typeof reason === "number" ? `HTTP ${reason}` : langText("לא התקבלה תשובה תקינה", "No valid response"));
 }
@@ -7719,17 +7763,17 @@ function renderProviderCheckUI() {
     const modelCheck = result.kind === "model";
     const label = result.state === "working" ? langText("בודק…", "Checking…")
       : result.state === "ok" ? (modelCheck ? langText("✓ המודל הגיב", "✓ Model responded") : langText("✓ המפתח עבר", "✓ Key passed"))
-      : `✕ ${modelCheck ? langText("בדיקת המודל", "Model test") + ": " : ""}${providerCheckReason(result.reason)}`;
+      : result.state === "quota" ? `⏳ ${providerCheckReason(result.reason)}` : `✕ ${modelCheck ? langText("בדיקת המודל", "Model test") + ": " : ""}${providerCheckReason(result.reason)}`;
     el.textContent = label;
     el.setAttribute("aria-label", `${p.name}: ${label}`);
   }
 }
-function rejectedCheckReason(error) {
+function rejectedCheckReason(error, id) {
   if (error?.name === "AbortError" || /timed out|לא ענה בזמן/.test(error?.message || "")) return "timeout";
   const code = Number(error?.checkStatus || /\bHTTP (\d{3})\b/.exec(error?.message || "")?.[1] || 0);
   if ([401,403].includes(code)) return "auth";
   if (code === 429) return "quota";
-  if (code === 402) return "billing";
+  if (code === 402) return id === "spoonacular" ? "spoonQuota" : "billing";
   return code || (error?.checkFormat ? "format" : "unavailable");
 }
 async function verifyProviderKey(provider, key) {
@@ -7769,20 +7813,20 @@ async function runProviderChecks(kind = "key", target = document.getElementById(
           if (kind === "model") await callAiProvider(id, key, "Reply with OK.", "OK");
           else await verifyProviderKey(providerChecks[id], key);
           result = {state:"ok", kind};
-        } catch (error) { result = {state:"fail", reason:rejectedCheckReason(error), kind}; }
+        } catch (error) { const _r=rejectedCheckReason(error,id); result = {state:(_r==="spoonQuota"||_r==="billing"||_r==="quota")?"quota":"fail", reason:_r, kind}; if(result.state==="quota"&&id==="spoonacular")rotateKey(providerChecks[id].cfg,key,402); }
       }
       if ((providerTestRevisions.get(id) || 0) !== rev || document.getElementById(providerChecks[id].input).value.trim() !== key) return { state:"changed" };
       if(result.state==='ok')clearKeyCooldown(providerChecks[id].cfg,key);
       providerTestResults.set(id,result); renderProviderCheckUI(); return result;
     }));
     const passed = results.filter(x => x.state === "ok").length;
-    const failed = results.filter(x => x.state === "fail").length;
-    const changed = results.length - passed - failed;
+    const failed = results.filter(x => x.state === "fail").length; const quotaN = results.filter(x => x.state === "quota").length;
+    const changed = results.length - passed - failed - quotaN;
     setProviderCheckSummary(bulk
-      ? langText(`${passed} עברו · ${failed} לא עברו${changed ? ` · ${changed} שונו במהלך הבדיקה` : ""}. לא נשמרו הגדרות.`, `${passed} passed · ${failed} failed${changed ? ` · ${changed} changed during the check` : ""}. No settings were saved.`)
+      ? langText(`${passed} עברו${quotaN ? ` · ${quotaN} במכסה שנגמרה להיום (המפתח תקין)` : ""} · ${failed} לא עברו${changed ? ` · ${changed} שונו במהלך הבדיקה` : ""}. לא נשמרו הגדרות.`, `${passed} passed · ${failed} failed${changed ? ` · ${changed} changed during the check` : ""}. No settings were saved.`)
       : changed ? langText("המפתח השתנה. בדקו שוב.", "The key changed. Check again.")
         : passed ? langText("✓ הבדיקה הצליחה. ההגדרות לא השתנו.", "✓ Test passed. Settings unchanged.")
-          : `✕ ${providerCheckReason(results[0].reason)}`);
+          : results[0].state === "quota" ? `⏳ ${providerCheckReason(results[0].reason)}` : `✕ ${providerCheckReason(results[0].reason)}`);
   } finally { providerTestBusy = false; renderProviderCheckUI(); }
 }
 
@@ -8101,7 +8145,7 @@ function bindAccessibleDialogs() {
 
 // Only a worker that finished installing a verified, complete shell can request a refresh.
 let newestSiteRelease = window.tasteLabActiveRelease || '', siteUpdateTimer = null, siteUpdateDismissed = false, siteReloadStarted = false;
-const APP_RELEASE = 'r49';
+const APP_RELEASE = 'r51';
 const lastSiteUpdateJump = 'tastelab:last-update-jump';
 function hasUpdateSensitiveWork() {
   if (hasOpenBookWork() || signInBusy || keyEnrollBusy || keyQueueBusy || cloudSaveBusy || providerTestBusy || swipeStageBusy || state.timerEndAt > Date.now()) return true;
