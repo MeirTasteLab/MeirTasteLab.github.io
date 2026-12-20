@@ -7849,7 +7849,7 @@ async function runProviderChecks(kind = "key", target = document.getElementById(
 
 // r44: every recipe/video/AI source listed in settings with status.
 function renderRecipeSources(){
-  const box=document.getElementById('recipeSourcesList');if(!box)return;
+  const boxes=[document.getElementById('recipeSourcesList'),document.getElementById('recipeSourcesListSettings')].filter(Boolean);if(!boxes.length)return;
   const has=f=>Boolean((state.settings[f]||'').trim());
   const rows=[
     ['TheMealDB',langText('מתכונים + תמונות מקור','Recipes + source photos'),langText('חינם, בלי מפתח · פעיל','Free, no key · active')],
@@ -7874,7 +7874,7 @@ function renderRecipeSources(){
     [langText('מאקו אוכל','Mako Food'),langText('חיפוש חיצוני בקישור בלבד — אין API ציבורי, לא מגרדים','External link-out search only — no public API, no scraping'),langText('קישור חיצוני','Link-out')],
     [langText('אתרי מתכונים ישראליים','Israeli recipe sites'),langText('קישור חיצוני בלבד — אין API/RSS לשימוש חוזר','Link-out only — no reusable API/RSS'),langText('קישור חיצוני','Link-out')],
   ];
-  box.innerHTML=rows.map(([n,w,st])=>`<div class="recipe-source-row"><strong>${esc(n)}</strong><span>${esc(w)}</span><span class="recipe-source-status">${esc(st)}</span></div>`).join('');
+  const LINKS={"TheMealDB": "https://www.themealdb.com", "MyPlate.food": "https://myplate.food", "rcpbx": "https://rcpbx.com", "TheCocktailDB": "https://www.thecocktaildb.com", "Spoonacular": "https://spoonacular.com/food-api", "Edamam": "https://developer.edamam.com", "Dailymotion": "https://www.dailymotion.com", "PeerTube": "https://joinpeertube.org", "YouTube": "https://www.youtube.com", "Google Gemini": "https://aistudio.google.com/apikey", "Groq": "https://console.groq.com/keys", "OpenRouter": "https://openrouter.ai/keys", "Pollinations": "https://pollinations.ai", "Requesty": "https://app.requesty.ai/api-keys", "Wikibooks Cookbook (EN)": "https://en.wikibooks.org/wiki/Cookbook:Table_of_Contents", "Open Recipe Corpus": "https://github.com/open-recipe-corpus"};const html=rows.map(([n,w,st])=>{const u=LINKS[n]||(String(n).includes('ויקיספר')?'https://he.wikibooks.org/wiki/ספר_בישול':String(n).includes('מאקו')||String(n).includes('ישראליים')?'https://www.mako.co.il/food-recipes':'');return `<div class="recipe-source-row"><strong>${u?`<a href="${u}" target="_blank" rel="noopener noreferrer">${esc(n)} ↗</a>`:esc(n)}</strong><span>${esc(w)}</span><span class="recipe-source-status">${esc(st)}</span></div>`}).join('');boxes.forEach(b=>b.innerHTML=html);
 }
 function updateApiKeyStatusDots() {
   renderRecipeSources();
@@ -8161,7 +8161,7 @@ function bindAccessibleDialogs() {
 
 // Only a worker that finished installing a verified, complete shell can request a refresh.
 let newestSiteRelease = window.tasteLabActiveRelease || '', siteUpdateTimer = null, siteUpdateDismissed = false, siteReloadStarted = false;
-const APP_RELEASE = 'r52';
+const APP_RELEASE = 'r53';
 const lastSiteUpdateJump = 'tastelab:last-update-jump';
 function hasUpdateSensitiveWork() {
   if (hasOpenBookWork() || signInBusy || keyEnrollBusy || keyQueueBusy || cloudSaveBusy || providerTestBusy || swipeStageBusy || state.timerEndAt > Date.now()) return true;
