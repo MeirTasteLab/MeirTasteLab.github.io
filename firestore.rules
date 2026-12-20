@@ -47,11 +47,11 @@ service cloud.firestore {
       allow get: if owner(uid);
       allow create, update: if owner(uid) && request.resource.data.diff(resource == null ? {} : resource.data).affectedKeys()
         .hasOnly(['settings','shoppingList','seenIds','updatedAt'])
-        && request.resource.data.settings is map
-        && request.resource.data.settings.diff(resource != null && 'settings' in resource.data && resource.data.settings is map ? resource.data.settings : {}).affectedKeys().hasOnly([
+        && (!('settings' in request.resource.data) || request.resource.data.settings is map)
+        && (!('settings' in request.resource.data) || request.resource.data.settings.diff(resource != null && 'settings' in resource.data && resource.data.settings is map ? resource.data.settings : {}).affectedKeys().hasOnly([
           'lang','aiTranslate','adFreeVideo','kosherMode','noFishDairy','allergies',
           'customExclusions','filterSaved','updatedAt'
-        ]);
+        ]));
       match /recipes/{recipe} {
         allow get, list, create, update, delete: if owner(uid);
       }

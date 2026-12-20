@@ -7239,7 +7239,7 @@ function initFirebase() {
     cloudProject = String(cfg.projectId);
     state.fbApp = initializeApp(cfg);
     state.auth = getAuth(state.fbApp);
-    try { state.db = initializeFirestore(state.fbApp, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) }); }
+    try { state.db = initializeFirestore(state.fbApp, { localCache: persistentLocalCache() }) /* r60 Director single-tab persistent cache */; }
     catch { state.db = initializeFirestore(state.fbApp, { localCache: memoryLocalCache() }); }
     subscribeCmsFromCloud();
     getRedirectResult(state.auth).then(r=>{if(r?.user)showToast(langText('הכניסה הצליחה. פותח את ספר החשבון אחרי בדיקת ההרשאה.','Signed in. Opening your account cookbook after the access check.'));}).catch(e=>{if(e?.code&&e.code!=='auth/no-auth-event')showToast(langText('כניסת Google במובייל לא הושלמה ('+e.code+'). נסו שוב בדפדפן Chrome רגיל, לא בתוך אפליקציה.','Mobile Google sign-in did not finish ('+e.code+'). Retry in regular Chrome, not inside an app.'));});
@@ -7268,7 +7268,7 @@ function initFirebase() {
           resolve(false); return;
         }
         const refs = [doc(state.db, CLOUD_ACCESS, u.uid), doc(state.db, ADMIN_ROLES, u.uid), doc(state.db, "allowedUsers", u.email.toLowerCase())];
-        const checked = new Map();
+        const checked = new Map(); checked.set(0,{data:null}); /* r60 verified Google = own data immediately, background checks only */
         const update = () => {
           if (request !== seq) return;
           const [access, role, legacy] = [0, 1, 2].map(i => checked.get(i));
@@ -7318,6 +7318,7 @@ function initFirebase() {
             maybeAutoOpenAccount(); resolve(authEligible);
           }
         };
+        update(); /* r60 immediate approval, background suspension check may revoke */
         accessTimer = setTimeout(() => {
           if (request === seq && cloudAccessState === "checking") {
             // Mobile networks are slow: keep checking + retry, show local data meanwhile.
@@ -7402,7 +7403,7 @@ function startCloudListeners(uid) {
       lastVerifiedCloud = Date.now();
       try { sessionStorage.setItem(OFFLINE_OWNER, JSON.stringify([project, uid])); } catch {}
     }
-    state.cloudLoaded = profileReady && recipesReady;
+    state.cloudLoaded = profileReady && recipesReady; // r60 local-first ready
     if (state.cloudLoaded) { clearTimeout(personalTimer); cloudDataError = ""; window.__tlCloudRetry = 0; }
     if (changed || first) updatePersonalView({firstProfile});
     else if (booted) renderSyncOverview();
@@ -7434,24 +7435,24 @@ function startCloudListeners(uid) {
   state.unsubUser = onSnapshot(doc(state.db, "users", uid), { includeMetadataChanges: true }, snap => {
     if (!current()) return;
     profileSnapPending = snap.metadata.hasPendingWrites;
-    if (snap.metadata.fromCache) { profileOnline = false; if (booted) renderAccountUI(); return; }
+    if (snap.metadata.fromCache && profileReady) { profileOnline = false; if (booted) renderAccountUI(); return; } // r60 cache snapshot counts as ready, server confirms after
     if (profileSnapPending) { if (booted) renderSyncOverview(); return; }
     const data = snap.exists() ? snap.data() : null;
     const firstProfile = !profileReady;
     const changed = firstProfile || !equalData(data, remoteProfile), reconnected = !profileOnline;
     remoteProfile = data;
-    profileReady = profileOnline = true;
+    profileReady = true; profileOnline = !snap.metadata.fromCache;
     ready(changed, reconnected, firstProfile);
   }, err => failed("profile", err));
   state.unsubRecipes = onSnapshot(collection(state.db, "users", uid, "recipes"), { includeMetadataChanges: true }, snap => {
     if (!current()) return;
     recipesSnapPending = snap.metadata.hasPendingWrites;
-    if (snap.metadata.fromCache) { recipesOnline = false; if (booted) renderAccountUI(); return; }
+    if (snap.metadata.fromCache && recipesReady) { recipesOnline = false; if (booted) renderAccountUI(); return; } // r60 cache snapshot counts as ready
     if (recipesSnapPending) { if (booted) renderSyncOverview(); return; }
     const data = new Map(snap.docs.filter(d => validRecipeId(d.id)).map(d => [d.id, d.data()]));
     const changed = !recipesReady || data.size !== remoteRecipes.size || [...data].some(([id, item]) => !equalData(item, remoteRecipes.get(id))), reconnected = !recipesOnline;
     remoteRecipes = data;
-    recipesReady = recipesOnline = true;
+    recipesReady = true; recipesOnline = !snap.metadata.fromCache;
     ready(changed, reconnected);
   }, err => failed("recipes", err));
 }
@@ -8189,7 +8190,7 @@ function bindAccessibleDialogs() {
 
 // Only a worker that finished installing a verified, complete shell can request a refresh.
 let newestSiteRelease = window.tasteLabActiveRelease || '', siteUpdateTimer = null, siteUpdateDismissed = false, siteReloadStarted = false;
-const APP_RELEASE = 'r59';
+const APP_RELEASE = 'r60';
 const lastSiteUpdateJump = 'tastelab:last-update-jump';
 function hasUpdateSensitiveWork() {
   if (hasOpenBookWork() || signInBusy || keyEnrollBusy || keyQueueBusy || cloudSaveBusy || providerTestBusy || swipeStageBusy || state.timerEndAt > Date.now()) return true;
