@@ -637,6 +637,7 @@ function loadSettings() {
     filterSaved: raw.filterSaved !== false,
     geminiKey: typeof raw?.geminiKey === "string" ? raw.geminiKey.trim() : "",
     groqKey: typeof raw?.groqKey === "string" ? raw.groqKey.trim() : "",
+    requestyKey: typeof raw?.requestyKey === "string" ? raw.requestyKey.trim() : "",
     openrouterKey: typeof raw?.openrouterKey === "string" ? raw.openrouterKey.trim() : "",
     spoonacularKey: typeof raw?.spoonacularKey === "string" ? raw.spoonacularKey.trim() : "",
     youtubeKey: typeof raw?.youtubeKey === "string" ? raw.youtubeKey.trim() : "",
@@ -1871,7 +1872,7 @@ async function translateCardsBatchSmart(cards, lang = state.settings.lang) {
 }
 
 function hasAnyAiKey() {
-  return Boolean(state.settings.geminiKey || state.settings.groqKey || state.settings.openrouterKey);
+  return Boolean(state.settings.geminiKey || state.settings.groqKey || state.settings.openrouterKey || state.settings.requestyKey);
 }
 
 async function translateRecipeWithAI(baseRecipe, targetLang) {
@@ -2233,6 +2234,7 @@ const aiTargets = {
   gemini: { name: "Gemini", model: GEMINI_MODEL, url: `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent` },
   groq: { name: "Groq", model: GROQ_MODEL, url: "https://api.groq.com/openai/v1/chat/completions" },
   openrouter: { name: "OpenRouter", model: OPENROUTER_MODEL, url: "https://openrouter.ai/api/v1/chat/completions" },
+  requesty: { name: "Requesty (free)", model: "nvidia/nemotron-3-nano-30b-a3b", url: "https://router.requesty.ai/v1/chat/completions" },
   free: { name: "Pollinations", model: "openai", url: "https://text.pollinations.ai/" }
 };
 async function callAiProvider(name, key, systemPrompt, userPrompt, { imageBase64, withSearch = false } = {}) {
@@ -2273,9 +2275,9 @@ async function callAiProvider(name, key, systemPrompt, userPrompt, { imageBase64
 async function runAI(systemPrompt, userPrompt, { imageBase64 = null, useWebSearch = false } = {}) {
   const s = state.settings;
   if (imageBase64 && !s.geminiKey) throw Error(langText("לסריקת תמונה נדרש מפתח Gemini במסך החשבון.", "Image scanning needs a Gemini key in Account."));
-  const keys = { gemini: s.geminiKey, groq: s.groqKey, openrouter: s.openrouterKey, free: "" };
-  const fieldOf={gemini:'geminiKey',groq:'groqKey',openrouter:'openrouterKey'};
-  const providers = imageBase64 ? ["gemini"] : ["gemini", "groq", "openrouter"].filter(n => keys[n]).concat("free");
+  const keys = { gemini: s.geminiKey, groq: s.groqKey, openrouter: s.openrouterKey, requesty: s.requestyKey, free: "" };
+  const fieldOf={gemini:'geminiKey',groq:'groqKey',openrouter:'openrouterKey',requesty:'requestyKey'};
+  const providers = imageBase64 ? ["gemini"] : ["gemini", "groq", "openrouter", "requesty"].filter(n => keys[n]).concat("free");
   let lastErr;
   for (const provider of providers) {
     const modes = provider === "gemini" && useWebSearch && !imageBase64 ? [true, false] : [false];
@@ -2931,12 +2933,26 @@ function recipeSourceName(r){
   const site=publicHttps(r?.sourceUrl); if(site){try{return new URL(site).hostname.replace(/^www\./,'');}catch{}}
   return 'TasteLab';
 }
-function recipeSourceChipHtml(r){return `<span class="recipe-source-chip" dir="auto">${esc(langText('מקור','Source'))}: ${esc(recipeSourceName(r))}</span>`;}
+function recipeSourceChipHtml(r){const link=recipeSourceLink(r);const label=`${langText('מקור','Source')}: ${recipeSourceName(r)}`;return link?`<a class="recipe-source-chip recipe-source-link" dir="auto" href="${esc(link.url)}" target="_blank" rel="noopener noreferrer" title="${esc(link.exact?langText('למתכון באתר המקור','Recipe on source site'):langText('לאתר המקור','Source site'))}">${esc(label)} ↗</a>`:`<span class="recipe-source-chip" dir="auto">${esc(label)}</span>`;}
+// r49: direct link to the recipe on the source site, one quick click everywhere.
+// Exact source URL when available; homepage-only is labeled as such; house/mine/AI have no external link.
+function recipeSourceLink(r){
+  if(!r||r.isMine||['starter','mine','ai'].includes(r.source))return null;
+  const home={themealdb:'https://www.themealdb.com/',spoonacular:'https://spoonacular.com/',myplate:'https://myplate.food/',wikibooks_he:'https://he.wikibooks.org/',wikibooks_en:'https://en.wikibooks.org/wiki/Cookbook:Table_of_Contents',cocktaildb:'https://www.thecocktaildb.com/',rcpbx:'https://rcpbx.com/'};
+  const url=publicHttps(r.sourceUrl);
+  if(url){try{const u=new URL(url);const exact=u.pathname.replace(/\/+$/,'').length>0;return {url,exact};}catch{}}
+  return home[r.source]?{url:home[r.source],exact:false}:null;
+}
+function recipeSourceLinkHtml(r){
+  const link=recipeSourceLink(r);if(!link)return '';
+  const label=link.exact?langText('למתכון באתר המקור ↗','Recipe on source site ↗'):langText('לאתר המקור ↗','Source site ↗');
+  return `<a class="recipe-source-link" href="${esc(link.url)}" target="_blank" rel="noopener noreferrer" dir="auto" aria-label="${esc(label)} — ${esc(recipeSourceName(r))}">${esc(label)}</a>`;
+}
 function sourceCreditHtml(r) {
   const c=r._recipeCredit, site=publicHttps(r.sourceUrl);
-  const link=(href,label)=>publicHttps(href)?`<a href="${esc(publicHttps(href))}" target="_blank" rel="noopener noreferrer">${esc(label)}</a>`:'';
+  const link=(href,label)=>publicHttps(href)?`<a class="recipe-source-link" href="${esc(publicHttps(href))}" target="_blank" rel="noopener noreferrer">${esc(label)}</a>`:'';
   const name=recipeSourceName(r);
-  const title=site?link(site,name):esc(name);
+  const title=site?link(site,name+' ↗'):esc(name);
   const bits=[title, c?.author?esc(c.author):'', c?.basedOn?esc(c.basedOn):'', link(c?.licenseUrl,c?.license||'')].filter(Boolean).join(' · ');
   const extra=[link(c?.revision,langText('גרסת המקור','Source revision')),link(c?.history,langText('כותבים ותולדות העריכה','Authors and edit history'))].filter(Boolean).join(' · ');
   const notes=[c?.changes||'', c?.machineTranslated?langText('המקור בפולנית; מהדורת המאגר תורגמה אוטומטית לאנגלית.','Polish original; catalog edition machine-translated to English.'):'', (r._translatedLang==='he'&&c)?langText('הטקסט תורגם לעברית; רישיון המקור חל גם על התרגום.','Translated into Hebrew; the original license also applies to the translation.'):''].filter(Boolean);
@@ -4090,34 +4106,83 @@ function markAiImageCard(r,url){
   return r;
 }
 const aiImageWork=new Set();
-function ensureAiImage(r){
-  if(!r||r._aiImageUrl||aiImageWork.has(r.id)||sourceImageOf(r))return; // source image exists: never AI
-  aiImageWork.add(r.id);
-  generateAiRecipeImage(r).then(url=>{
-    if(!url)return;markAiImageCard(r,url);
-    if(state.activeView==='swipe')renderSwipeDeck();
-  }).catch(()=>{r._aiImageError=true;}).finally(()=>aiImageWork.delete(r.id));
+// r49: one shared image state per recipe id — Discover card, archive/saved
+// card and modal all read/write the same cache, so a card is never empty
+// while the modal (or any other copy) already has the image.
+// Exact recipe video thumbnail (source-provided videoUrl only, never a
+// searched similar video): YouTube/Dailymotion thumbnail of THIS recipe.
+function videoThumbnailOf(r){
+  const url=String(r?.videoUrl||'');
+  const yt=url.match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?v=|embed\/|shorts\/))([A-Za-z0-9_-]{6,20})/);
+  if(yt)return `https://i.ytimg.com/vi/${yt[1]}/hqdefault.jpg`;
+  const dm=url.match(/(?:dailymotion\.com\/(?:video|embed\/video)\/|dai\.ly\/)([A-Za-z0-9]+)/);
+  if(dm)return `https://www.dailymotion.com/thumbnail/video/${dm[1]}`;
+  return '';
 }
+function sharedRecipeImage(r){
+  // Fallback order: source image -> exact video thumbnail -> AI image.
+  return sourceImageOf(r)||videoThumbnailOf(r)||r?._aiImageUrl||aiImageCacheRead()[r?.id]?.url||'';
+}
+function syncRecipeImage(id,url){
+  if(!id||!url)return;
+  for(const x of state.deck||[])if(x.id===id){x._aiImage=true;x._aiImageUrl=url;delete x._aiImageError;markAiImageCard(x,url);}
+  const queued=aiCardRecipes.get(id);if(queued){queued._aiImage=true;queued._aiImageUrl=url;delete queued._aiImageError;}
+  if(state.currentRecipe?.id===id){state.currentRecipe._aiImage=true;state.currentRecipe._aiImageUrl=url;delete state.currentRecipe._aiImageError;}
+  paintAiCardImage(id,url);
+  if(state.activeView==='swipe'&&(state.deck||[]).some(x=>x.id===id))renderSwipeDeck();
+}
+function ensureAiImage(r,explicit=false){
+  if(!explicit)return; // USER: AI images only on explicit click, never automatic
+  if(!r||aiImageWork.has(r.id)||sourceImageOf(r)||videoThumbnailOf(r))return; // source/video image exists: never AI
+  const cached=aiImageCacheRead()[r.id]?.url;
+  if(cached){syncRecipeImage(r.id,cached);return;}
+  if(r._aiImageUrl)return;
+  aiImageWork.add(r.id);delete r._aiImageError;
+  generateAiRecipeImage(r).then(url=>{
+    if(!url)return;markAiImageCard(r,url);syncRecipeImage(r.id,url);
+  }).catch(()=>{
+    r._aiImageError=true;
+    if(state.activeView==='swipe'&&(state.deck||[]).some(x=>x.id===r.id))renderSwipeDeck();
+    // automatic retry with backoff — a failed generation is never final
+    const n=(r._aiImageRetries=(r._aiImageRetries||0)+1);
+    /* no automatic retry: user clicks again */
+  }).finally(()=>aiImageWork.delete(r.id));
+}
+document.addEventListener('click',e=>{
+  const btn=e.target.closest?.('[data-ai-generate]'); if(!btn)return;
+  e.preventDefault(); e.stopPropagation();
+  const id=btn.dataset.aiGenerate;
+  const r=aiCardRecipes.get(id)||(state.deck||[]).find(x=>x.id===id)||(state.currentRecipe?.id===id?state.currentRecipe:null)||state.savedRecipes?.[id];
+  if(!r)return;
+  btn.disabled=true; btn.textContent=langText('⏳ יוצר תמונה ב־AI…','⏳ Creating AI image…');
+  aiCardRecipes.set(id,r);
+  if(!aiCardQueue.includes(id))aiCardQueue.push(id);
+  pumpAiCardQueue();
+});
 // r45: AI image for archive/saved/search cards with no source photo.
 // Lazy: IntersectionObserver generates only for visible cards, max 2 at once
 // (quota), cached, clearly labeled; Gemini pool rotation -> Pollinations ->
 // turbo model inside generateAiRecipeImage, so quota end never dead-ends.
 const aiCardRecipes=new Map(); const aiCardQueue=[]; let aiCardActive=0, aiCardObserver=null;
 function sourceImageOf(r){const c=[r?.image,r?._sourcePhoto];for(const v of c)if(isRealPhotoUrl(v))return v;return '';}
+function aiGenerateButtonHtml(r){return `<button type="button" class="btn btn-xs btn-accent ai-generate-btn" data-ai-generate="${esc(r.id)}">${langText('🎨 צור תמונה ב־AI','🎨 Create AI image')}</button>`;}
 function aiCardHeroHtml(r,photo,title){
-  if(!photo)photo=sourceImageOf(r); // has source image: always it first, retry it, never AI
+  if(!photo)photo=sourceImageOf(r)||videoThumbnailOf(r); // source first, then exact video thumbnail, AI only if neither
   if(photo)return `<img src="${esc(cachedSrc(photo))}" data-src-url="${esc(photo)}" alt="${esc(title||r.title)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" data-card-photo-for="${esc(r.id)}" />`;
   aiCardRecipes.set(r.id,r);
   const cached=aiImageCacheRead()[r.id]?.url;
   if(cached)return `<img src="${esc(cached)}" alt="${esc(title||r.title)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" data-ai-image-img="${esc(r.id)}" />`;
-  return `<span class="saved-photo-note ai-image-pending" data-ai-image-for="${esc(r.id)}">${langText('⏳ יוצר תמונה ב־AI לפי המתכון…','⏳ Creating an AI image for this recipe…')}</span>`;
+  return `<span class="saved-photo-note ai-image-pending" data-ai-image-for="${esc(r.id)}">${aiGenerateButtonHtml(r)}</span>`;
 }
 function aiCardBadgeHtml(r,photo){
-  if(photo||sourceImageOf(r))return '';
+  if(sourceImageOf(r))return '';
+  if(videoThumbnailOf(r))return `<span class="badge source-card-badge">${langText('תמונה מהסרטון','Image from the video')}</span>`;
+  if(photo)return '';
   return aiImageCacheRead()[r.id]?.url?`<span class="badge source-card-badge ai-image-badge">${langText('תמונה שנוצרה ב־AI לפי המתכון','AI-generated image')}</span>`:'';
 }
 function paintAiCardImage(id,url){
   document.querySelectorAll(`[data-ai-image-for="${CSS.escape(id)}"]`).forEach(note=>{
+    if(note.classList.contains('modal-hero-img')){const img=document.createElement('img');img.className='modal-hero-img';img.src=url;img.alt='';img.referrerPolicy='no-referrer';note.replaceWith(img);return;}
     const wrap=note.closest('.recipe-img-wrap'); if(!wrap)return;
     const img=document.createElement('img'); img.src=url; img.alt=''; img.loading='lazy'; img.decoding='async'; img.referrerPolicy='no-referrer'; img.dataset.aiImageImg=id;
     wrap.classList.remove('saved-no-photo'); wrap.prepend(img); note.remove();
@@ -4129,8 +4194,8 @@ function pumpAiCardQueue(){
   while(aiCardActive<2&&aiCardQueue.length){
     const id=aiCardQueue.shift(); const r=aiCardRecipes.get(id); if(!r)continue;
     aiCardActive++;
-    generateAiRecipeImage(r).then(url=>{if(url)paintAiCardImage(id,url);})
-      .catch(()=>{document.querySelectorAll(`[data-ai-image-for="${CSS.escape(id)}"]`).forEach(n=>{n.removeAttribute('data-ai-image-for');n.textContent=langText('יצירת תמונת AI לא הצליחה כרגע · המתכון זמין','AI image failed for now · recipe available');});})
+    generateAiRecipeImage(r).then(url=>{if(url){markAiImageCard(r,url);syncRecipeImage(id,url);}})
+      .catch(()=>{document.querySelectorAll(`[data-ai-image-for="${CSS.escape(id)}"]`).forEach(n=>{n.textContent=langText('יצירת תמונת AI נכשלה · אפשר לנסות שוב בלחיצה','AI image failed · click to retry');});document.querySelectorAll(`[data-ai-image-for="${CSS.escape(id)}"]`).forEach(n=>{n.innerHTML=aiGenerateButtonHtml(r);});})
       .finally(()=>{aiCardActive--;pumpAiCardQueue();});
   }
 }
@@ -4165,21 +4230,14 @@ function observeAiImageCards(root){
       attempt(0);
     });
   });
-  const pending=[...root.querySelectorAll('[data-ai-image-for]')];
-  if(!pending.length)return;
-  if(!('IntersectionObserver' in window)){pending.forEach(el=>{if(!aiCardQueue.includes(el.dataset.aiImageFor))aiCardQueue.push(el.dataset.aiImageFor);});pumpAiCardQueue();return;}
-  if(!aiCardObserver)aiCardObserver=new IntersectionObserver(entries=>{
-    for(const e of entries){if(!e.isIntersecting)continue;aiCardObserver.unobserve(e.target);const id=e.target.dataset.aiImageFor;if(id&&!aiCardQueue.includes(id))aiCardQueue.push(id);}
-    pumpAiCardQueue();
-  },{rootMargin:'200px'});
-  pending.forEach(el=>aiCardObserver.observe(el));
+  // AI images are explicit-click only: pending cards show a button, no observer generation.
 }
 // Seed up to 2 no-source-image house recipes as AI-image cards (strict filters),
 // interleaved by balanceDeckTail. Card works even while/if generation fails.
 function seedAiImageCards(){
   if(state.deck.filter(r=>r._aiImageCard).length>=2)return;
   const selected=state.deckCats;
-  const pool=shuffledRows(starterRecipesForTypes(selected.length?selected:[]).filter(r=>!isRealPhotoUrl(r.image)));
+  const pool=shuffledRows(starterRecipesForTypes(selected.length?selected:[]).filter(r=>!isRealPhotoUrl(r.image)&&!videoThumbnailOf(r)));
   for(const src of pool){
     if(state.deck.length>=SWIPE_QUEUE_GOAL||state.deck.filter(r=>r._aiImageCard).length>=2)break;
     if(state.savedRecipes[src.id]||state.seenIds.has(src.id)||state.deck.some(x=>x.id===src.id))continue;
@@ -4352,6 +4410,7 @@ function recommendationPhoto(recipe) {
   return proof && proof.workspace===workspace && recipe.id===proof.id && recipe.source===proof.source && !recipe.isMine ? proof.photo : '';
 }
 function recipePhotoCreditHtml(r) {
+  if(!sourceImageOf(r)&&videoThumbnailOf(r))return `<p class="recipe-photo-credit">${langText('תמונה מהסרטון של המתכון.','Image from the recipe video.')}</p>`;
   if(r?._aiImageCard||r?._aiImage)return `<p class="recipe-photo-credit">${langText('תמונה שנוצרה ב־AI לפי המתכון — לא תמונה מהמקור.','AI-generated image based on the recipe — not a source photo.')}</p>`;
   const local=localDiscoverPhotoCredit(r); if(local)return local;
   if((state.activeView==='swipe'?recommendationPhoto(r):myPlateRecipePhoto(r)) && r.source==='myplate') return `<p class="recipe-photo-credit">${langText('התמונה הוחזרה עם המתכון ב־MyPlate.food.','Image supplied with the recipe by MyPlate.food.')}</p>`;
@@ -4549,7 +4608,8 @@ function swipeMetadataHtml(r, meta) {
 function buildSwipeCardHtml(r) {
   const proof = swipePhotoProof.get(r);
   const meta = proof?.meta || {category:"",cuisine:"",times:{},ingredientNames:[]};
-  const photo = recommendationPhoto(r);
+  const photo = recommendationPhoto(r)||sharedRecipeImage(r);
+  if(photo&&r._aiImageCard&&!meta.aiImage)meta.aiImage=true;
   const sourceType = recipeTextKey(meta.category);
   // Provider dietary categories are not reliable enough for an on-card dietary claim.
   const dietaryType = ["vegan", "vegetarian"].includes(sourceType);
@@ -4558,11 +4618,11 @@ function buildSwipeCardHtml(r) {
   const type = category ? langText(...category) : meta.category ? (dietaryType ? langText("מתכון","Recipe") : langText("סוג לפי המקור:","Source type:")+" "+meta.category) : langText("סוג לא צוין במקור","Type not listed by source");
   return `
     <div class="swipe-card-visual">
-      ${photo ? `<img class="card-poster-bg" alt="" decoding="async" referrerpolicy="no-referrer" draggable="false" />` : r._aiImageCard ? `<div class="card-ai-image-status">${r._aiImageError?langText('יצירת תמונת AI לא הצליחה כרגע · המתכון זמין','AI image failed for now · recipe available'):langText('⏳ יוצר תמונה ב־AI לפי המתכון…','⏳ Creating an AI image for this recipe…')}</div>` : ""}
+      ${photo ? `<img class="card-poster-bg" alt="" decoding="async" referrerpolicy="no-referrer" draggable="false" />` : r._aiImageCard ? `<div class="card-ai-image-status" data-ai-image-for="${esc(r.id)}">${aiGenerateButtonHtml(r)}</div>` : ""}
       <div class="card-gradient-overlay"></div>
       <div class="card-top-bar">
         <span class="badge badge-gold" dir="auto">${esc(type)}</span>
-        ${meta.aiImage?`<span class="badge source-card-badge ai-image-badge">${langText('תמונה שנוצרה ב־AI לפי המתכון','AI-generated image')}</span>`:(meta.emergency||r._emergencyLocal)?`<span class="badge source-card-badge">${langText('חירום · צילום מהאתר','Emergency · on-site photo')}</span>`:""}
+        ${!sourceImageOf(r)&&videoThumbnailOf(r)?`<span class="badge source-card-badge">${langText('תמונה מהסרטון','Image from the video')}</span>`:meta.aiImage?`<span class="badge source-card-badge ai-image-badge">${langText('תמונה שנוצרה ב־AI לפי המתכון','AI-generated image')}</span>`:(meta.emergency||r._emergencyLocal)?`<span class="badge source-card-badge">${langText('חירום · צילום מהאתר','Emergency · on-site photo')}</span>`:""}
         ${r.matchScore ? `<span class="badge badge-match">${t("matchPct", r.matchScore)}</span>` : ""}
       </div>
     </div>
@@ -4587,7 +4647,8 @@ function createSwipeCardEl(r, isTop) {
   card.swipeRecipe = r;
   card.swipeLang = state.settings.lang;
   card.innerHTML = buildSwipeCardHtml(r);
-  const photo=recommendationPhoto(r);
+  const photo=recommendationPhoto(r)||sharedRecipeImage(r);
+  if(r._aiImageCard&&!photo)ensureAiImage(r); // card retries automatically, never stays empty
   let poster=card.querySelector("img");
   if (poster && photo) {
     const prepared=preparedSwipeImages.get(photo);
@@ -4601,7 +4662,7 @@ function createSwipeCardEl(r, isTop) {
     }
   }
   const omitImage=()=>{
-    if(r._aiImageCard){r._aiImageError=true;const st=card.querySelector('.card-ai-image-status');if(st)st.textContent=langText('יצירת תמונת AI לא הצליחה כרגע · המתכון זמין','AI image failed for now · recipe available');return;}
+    if(r._aiImageCard){const cached=sharedRecipeImage(r);if(cached){syncRecipeImage(r.id,cached);return;}ensureAiImage(r);return;}
     if(photo&&SRC_IMG_MEM.has(photo)){const im=card.querySelector('img');if(im&&im.src!==SRC_IMG_MEM.get(photo)){im.src=SRC_IMG_MEM.get(photo);return;}}
     if(photo) {badRecipePhotos.add(photo);preparedSwipeImages.delete(photo);}
     if(!card.isConnected) return;
@@ -4845,7 +4906,7 @@ function attachRecipeSwipePhysics(card, recipe) {
   card.addEventListener("dragstart", e => e.preventDefault());
   card.addEventListener("pointerdown", (e) => {
     if (e.button !== 0 && e.pointerType === "mouse") return;
-    if (e.target.closest(".live-edit-pencil")) return;
+    if (e.target.closest(".live-edit-pencil,a,button")) return;
     dragging = true; startX = e.clientX; startY = e.clientY; dx = 0; dy = 0;
     card.classList.add("dragging");
     try { card.setPointerCapture(e.pointerId); } catch {}
@@ -5078,7 +5139,7 @@ function renderRecipeModalContent() {
   const dietCheck = checkRecipeDietaryCompliance(r);
 
   content.innerHTML = `
-    ${(() => {const photo=state.activeView==="swipe" ? recommendationPhoto(r) : (myPlateRecipePhoto(r) || sourceImageOf(r));return photo ? `<img class="modal-hero-img" ${state.activeView==="swipe" ? "data-source-only" : ""} src="${esc(cachedSrc(photo))}" data-src-url="${esc(photo)}" alt="${esc(r.title)}" referrerpolicy="no-referrer" />` : "";})()}
+    ${(() => {const photo=recommendationPhoto(r)||myPlateRecipePhoto(r)||sharedRecipeImage(r);return photo ? `<img class="modal-hero-img" src="${esc(cachedSrc(photo))}" data-src-url="${esc(photo)}" alt="${esc(r.title)}" referrerpolicy="no-referrer" />` : `<div class="modal-hero-img ai-image-pending" data-ai-image-for="${esc(r.id)}">${aiGenerateButtonHtml(r)}</div>`;})()}
     <div class="modal-body">
       ${r._catalogIssue === "antiguan-source-gap" ? `<p class="translation-note muted-text" role="note">${langText("הערת מקור: הכותרת מזכירה דג מומלח, אבל המקור אינו מפרט אותו. רשימת הרכיבים מציינת עלי קאללו, ואילו ההוראות מציינות תרד. התרגום שומר על ההבדלים האלה ולא משלים כמויות או שלבים.","Source note: the title mentions saltfish but the source does not list it. The ingredient list names callaloo while the instructions name spinach. Both are shown as written in the source.")}</p>` : ""}
       ${r._translationIncomplete ? `<p class="translation-note muted-text" role="status">${langText("תרגום אינו זמין לכל חלקי המתכון. הטקסט בעמוד שעדיין לא תורגם נשאר בשפת המקור.","Some parts could not be translated and are shown in the original language.")}</p>` : ""}
@@ -5239,8 +5300,9 @@ function renderRecipeModalContent() {
   `;
 
   const hero=content.querySelector(".modal-hero-img");
-  if(hero?.complete&&!hero.naturalWidth) hero.remove();
-  else hero?.addEventListener("error",()=>hero.remove(),{once:true});
+  const heroRetry=()=>{const orig=hero?.dataset?.srcUrl;if(!hero||hero.dataset.retried)return;hero.dataset.retried='1';setTimeout(()=>{if(hero.isConnected&&orig)hero.src=orig+(orig.includes('?')?'&':'?')+'retry=1';},1500);};
+  if(hero?.complete&&!hero.naturalWidth) heroRetry();
+  else hero?.addEventListener("error",heroRetry);
   document.getElementById("modalEnSub")?.addEventListener("click", () => {
     const en = getEnglishSubtitle(r);
     if (en) navigator.clipboard.writeText(en).then(() => showToast(`📋 הועתק: ${en}`));
@@ -5556,6 +5618,7 @@ function renderCookStep() {
   const mins = detectMinutesInStep(st.text);
   if (!(state.settings.lang==="he" && r && !isRecommendationReady(r,"he"))) extra.innerHTML = mins > 0 ? `<button class="btn btn-accent" id="btnCookStepTimer">${t("startTimerBtn", mins)}</button>` : "";
   document.getElementById("btnCookStepTimer")?.addEventListener("click", () => startTimer(mins * 60, `${state.settings.lang === "en" ? "Step" : "שלב"} ${state.cookStepIdx + 1}`));
+  if(r&&recipeSourceLink(r)&&!extra.querySelector(".recipe-source-link"))extra.insertAdjacentHTML("beforeend",recipeSourceChipHtml(r));
   document.getElementById("cookPrevBtn").disabled = state.cookStepIdx === 0;
   document.getElementById("cookPrevBtn").textContent = t("cookPrev");
   document.getElementById("cookNextBtn").textContent = state.cookStepIdx === steps.length - 1 ? t("cookDone") : t("cookNext");
@@ -5823,6 +5886,7 @@ function savedCardPhoto(r) {
   const photo=VALID_TEXT(r.image);
   if (isRealPhotoUrl(photo)) return photo;
   if (isRealPhotoUrl(r._sourcePhoto)) return r._sourcePhoto; // source image first, any provider
+  const vt = videoThumbnailOf(r); if (vt) return vt; // exact video thumbnail before AI
   // A saved public MyPlate record may carry its matching original source photo separately.
   if (r.isMine || r.source!=="myplate" || !String(r.id).startsWith("usp_")) return "";
   const slug=String(r.id).slice(4);
@@ -5949,7 +6013,7 @@ function renderFavoritesGridNow() {
     return `
     <article class="recipe-card card-clickable" data-fav-id="${esc(r.id)}" data-card-open="${esc(r.id)}" tabindex="0" role="button" aria-label="${esc(t("openRecipe"))}: ${esc(presentation.title)}">
       <div class="recipe-img-wrap${photo ? "" : " saved-no-photo"}" data-open-rec="${esc(r.id)}">
-        ${photo ? `<img alt="${esc(presentation.title)}" loading="lazy" decoding="async" data-card-photo-for="${esc(r.id)}" />` : aiCardHeroHtml(r,'',presentation.title)}
+        ${photo ? `<img src="${esc(cachedSrc(photo))}" data-src-url="${esc(photo)}" alt="${esc(presentation.title)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" data-card-photo-for="${esc(r.id)}" />` : aiCardHeroHtml(r,'',presentation.title)}
         ${photo ? `<span class="saved-photo-note" hidden></span>` : ""}
         <div class="recipe-badges-top">
           <div style="display:flex;gap:4px;flex-wrap:wrap;">
@@ -6097,12 +6161,12 @@ let cloudRetryTimer = null, cloudRetryCount = 0;
 let cloudIssue = "", lastCloudSave = "", lastVerifiedCloud = 0, cloudSaveBusy = false, cloudSaveStartedAt = 0, modalWriteBase = null, editorWriteBase = null;
 let shownProfile = null;
 const preferenceNames = ["lang", "aiTranslate", "adFreeVideo", "kosherMode", "noFishDairy", "allergies", "customExclusions", "filterSaved"];
-const deviceSettingsFields = ["geminiKey", "groqKey", "openrouterKey", "spoonacularKey", "youtubeKey", "firebaseConfig"];
+const deviceSettingsFields = ["geminiKey", "groqKey", "openrouterKey", "requestyKey", "spoonacularKey", "youtubeKey", "firebaseConfig"];
 // Keep the r24 read-only restore path for the two older backed-up providers. It is never written here.
 const PROVIDER_KEY_READY = 'tasteLabProviderKeySetupV1';
 const PROVIDER_KEY_COLLECTION = 'tasteLabProviderKeysV1';
 const BACKED_UP_PROVIDER_KEYS = ['openrouterKey','spoonacularKey'];
-const KEY_INPUTS_BY_NAME = {geminiKey:'inpGeminiKey',groqKey:'inpGroqKey',openrouterKey:'inpOpenRouterKey',spoonacularKey:'inpSpoonacularKey',youtubeKey:'inpYoutubeKey'};
+const KEY_INPUTS_BY_NAME = {geminiKey:'inpGeminiKey',groqKey:'inpGroqKey',openrouterKey:'inpOpenRouterKey',requestyKey:'inpRequestyKey',spoonacularKey:'inpSpoonacularKey',youtubeKey:'inpYoutubeKey'};
 let keySyncProblem = '';
 // r43 key pools: multiple own keys per provider, encoded in the existing synced string
 // (plain key if one, "pool:[...]" if many) so Firestore rules/shape stay unchanged.
@@ -6111,12 +6175,65 @@ const keyCooldowns = (()=>{try{const o=JSON.parse(localStorage.getItem('tastelab
 function saveKeyCooldowns(){try{localStorage.setItem('tastelab:key-cooldowns',JSON.stringify(keyCooldowns));}catch{}}
 function decodeKeyPool(v){ v=typeof v==='string'?v.trim():''; if(v.startsWith('pool:')){try{const a=JSON.parse(v.slice(5)); if(Array.isArray(a))return [...new Set(a.map(x=>String(x).trim()).filter(Boolean))];}catch{}} return v?[v]:[]; }
 function encodeKeyPool(a){ a=[...new Set((a||[]).map(x=>String(x).trim()).filter(Boolean))]; return a.length<=1?(a[0]||''):'pool:'+JSON.stringify(a); }
-function poolFor(field){ if(!keyPools[field]) keyPools[field]=decodeKeyPool(state.settings[field]); return keyPools[field]; }
-function activePoolKey(field){ const pool=poolFor(field), now=Date.now(); return pool.find(k=>(keyCooldowns[field+':'+k]||0)<=now)||pool[0]||''; }
-function rotateKey(field,failedKey,status){ const pool=poolFor(field); const mins=status===429||status===402?60:status===401||status===403?1440:15; keyCooldowns[field+':'+failedKey]=Date.now()+mins*60000; saveKeyCooldowns(); keyStatus[field+':'+failedKey]='HTTP '+status+' · '+new Date(keyCooldowns[field+':'+failedKey]).toLocaleTimeString('he-IL',{hour:'2-digit',minute:'2-digit'}); const next=pool.find(k=>k!==failedKey&&(keyCooldowns[field+':'+k]||0)<=Date.now()); if(next){state.settings[field]=next;} renderKeyPools(); try{showToast(next?langText('🔑 המכסה במפתח נגמרה · עברתי למפתח הבא במאגר','🔑 Key quota ended · switched to next key in pool'):langText('🔑 כל המפתחות במאגר בקירור · יתחדשו אוטומטית','🔑 All pool keys cooling down · will renew automatically'));}catch{} return next||''; }
-window.__tasteLabKeyPool={rotateKey,poolFor,decodeKeyPool,encodeKeyPool,activePoolKey};
+// r49 CRITICAL: keys are never lost. Every read/write merges the UNION of
+// local + cloud + legacy pools; an empty/single value never overwrites a
+// pool. Removal happens only on explicit user delete (confirm + tombstone,
+// so a later union cannot resurrect a key the user deliberately deleted).
+const keyHash=k=>{let h=5381;for(const c of String(k))h=((h<<5)+h+c.charCodeAt(0))>>>0;return h.toString(36);};
+function deletedKeyHashes(){try{return JSON.parse(localStorage.getItem('tastelab:key-deleted-v1')||'{}')||{};}catch{return{};}}
+function tombstoneKeys(field,keys,remove=false){try{const d=deletedKeyHashes();const set=new Set(d[field]||[]);for(const k of keys||[]){if(remove)set.delete(keyHash(k));else set.add(keyHash(k));}d[field]=[...set];localStorage.setItem('tastelab:key-deleted-v1',JSON.stringify(d));}catch{}}
+function mergeKeyPools(field,...values){
+  const dead=new Set(deletedKeyHashes()[field]||[]);
+  const out=[];for(const v of values)for(const k of decodeKeyPool(v))if(!dead.has(keyHash(k))&&!out.includes(k))out.push(k);
+  return out;
+}
+function poolFor(field){ if(!keyPools[field]) keyPools[field]=mergeKeyPools(field,state.settings[field]); return keyPools[field]; }
+function activePoolKey(field){ const pool=poolFor(field), now=Date.now(); clearStaleKeyCooldowns();
+  const ready=pool.find(k=>(keyCooldowns[field+':'+k]||0)<=now); if(ready)return ready;
+  if(!pool.length)return '';
+  const earliest=[...pool].sort((a,b)=>(keyCooldowns[field+':'+a]||0)-(keyCooldowns[field+':'+b]||0))[0];
+  return earliest; // all cooled but renewal uncertain: try earliest anyway, never dead-end
+}
+const KEY_PROVIDER_NAMES={geminiKey:'Gemini',groqKey:'Groq',openrouterKey:'OpenRouter',requestyKey:'Requesty',spoonacularKey:'Spoonacular',youtubeKey:'YouTube'};
+let lastKeyToastAt=0;
+function clearKeyCooldown(field,key){ if(keyCooldowns[field+':'+key]){delete keyCooldowns[field+':'+key];saveKeyCooldowns();renderKeyPools();} }
+function clearStaleKeyCooldowns(){
+  const now=Date.now();let dirty=false;
+  for(const k of Object.keys(keyCooldowns)){
+    const field=k.split(':')[0], key=k.slice(field.length+1);
+    if(!(keyCooldowns[k]>now)||keyCooldowns[k]-now>24*3600000||!(keyPools[field]||[]).includes(key)){delete keyCooldowns[k];dirty=true;}
+  }
+  if(dirty)saveKeyCooldowns();
+}
+function rotateKey(field,failedKey,status){
+  // Only real quota (402/429) or auth (401) failure cools a key. 403 is
+  // ambiguous (validation/model/CORS), transient/network/validation errors
+  // never cool — they just try the next key without marking this one bad.
+  const pool=poolFor(field); clearStaleKeyCooldowns();
+  const cools=[401,402,429].includes(status);
+  if(cools){
+    const mins=status===401?60:15; // uncertain renewal: short cooldown, then probe again
+    keyCooldowns[field+':'+failedKey]=Date.now()+mins*60000; saveKeyCooldowns();
+    keyStatus[field+':'+failedKey]='HTTP '+status+' · '+new Date(keyCooldowns[field+':'+failedKey]).toLocaleTimeString('he-IL',{hour:'2-digit',minute:'2-digit'});
+  }
+  const next=pool.find(k=>k!==failedKey&&(keyCooldowns[field+':'+k]||0)<=Date.now());
+  if(next)state.settings[field]=next;
+  renderKeyPools();
+  const now=Date.now();
+  if(cools&&now-lastKeyToastAt>30000){lastKeyToastAt=now;try{showToast(next?langText(`🔑 ${KEY_PROVIDER_NAMES[field]||field}: המכסה במפתח נגמרה · עברתי למפתח הבא במאגר`,`🔑 ${KEY_PROVIDER_NAMES[field]||field}: key quota ended · switched to next key`):langText(`🔑 ${KEY_PROVIDER_NAMES[field]||field}: המפתח בקירור קצר · ינסה שוב אוטומטית`,`🔑 ${KEY_PROVIDER_NAMES[field]||field}: key cooling briefly · will retry automatically`));}catch{}}
+  return next||'';
+}
+window.__tasteLabKeyPool={rotateKey,poolFor,decodeKeyPool,encodeKeyPool,activePoolKey,clearKeyCooldown};
+setInterval(()=>{ if(!navigator.onLine||typeof providerChecks==='undefined')return;
+  for(const [id,prov] of Object.entries(providerChecks)){ const field=prov.cfg;
+    for(const k of poolFor(field)) if((keyCooldowns[field+':'+k]||0)>Date.now())
+      verifyProviderKey(prov,k).then(()=>clearKeyCooldown(field,k)).catch(()=>{}); }
+},240000);
 function maskKey(k){ return k.length<=8?'••••':k.slice(0,4)+'…'+k.slice(-4); }
-async function saveKeyPool(field,pool){ keyPools[field]=[...new Set(pool.filter(Boolean))]; const enc=encodeKeyPool(keyPools[field]); const syncing=Boolean(keyConfirmedHere()); const ok=syncing?queueKeyChanges({[field]:enc}):writeLocalProviderKeys({[field]:enc}); if(ok){state.settings[field]=activePoolKey(field); keyInputBaseline[field]=state.settings[field]; const inp=document.getElementById(KEY_INPUTS_BY_NAME[field]); if(inp)inp.value=state.settings[field]; if(syncing)void flushKeyQueue();} renderKeyPools(); return ok; }
+async function saveKeyPool(field,pool,explicitDelete=[]){
+  if(explicitDelete.length)tombstoneKeys(field,explicitDelete);
+  tombstoneKeys(field,pool,true); // (re-)adding a key clears its tombstone
+  keyPools[field]=explicitDelete.length?[...new Set(pool.filter(Boolean))]:mergeKeyPools(field,encodeKeyPool(poolFor(field)),encodeKeyPool(pool)); const enc=encodeKeyPool(keyPools[field]); const syncing=Boolean(keyConfirmedHere()); const ok=syncing?queueKeyChanges({[field]:enc}):writeLocalProviderKeys({[field]:enc}); if(ok){state.settings[field]=activePoolKey(field); keyInputBaseline[field]=state.settings[field]; const inp=document.getElementById(KEY_INPUTS_BY_NAME[field]); if(inp)inp.value=state.settings[field]; if(syncing)void flushKeyQueue();} renderKeyPools(); return ok; }
 function renderKeyPools(){
   for(const [field,inputId] of Object.entries(KEY_INPUTS_BY_NAME)){
     const input=document.getElementById(inputId); if(!input)continue;
@@ -6144,13 +6261,13 @@ function renderKeyPools(){
       if(keyStatus[field+':'+k]){const st=document.createElement('span');st.className='key-pool-status';st.textContent=' '+keyStatus[field+':'+k];lab.appendChild(st);}
       const ver=document.createElement('button'); ver.type='button'; ver.className='btn btn-xs btn-glass'; ver.textContent=langText('✓ בדוק','✓ Verify');
       ver.onclick=async()=>{ver.disabled=true;ver.textContent=langText('בודק…','Checking…');const prov=Object.values(providerChecks).find(x=>x.cfg===field);
-        try{await verifyProviderKey(prov,k);keyStatus[field+':'+k]=langText('✓ תקין','✓ OK');delete keyCooldowns[field+':'+k];saveKeyCooldowns();}
-        catch(e){const st=e.checkStatus||0;keyStatus[field+':'+k]='✕ '+(st?'HTTP '+st:langText('נכשל','failed'));if([401,402,403,429].includes(st))rotateKey(field,k,st);}
+        try{await verifyProviderKey(prov,k);keyStatus[field+':'+k]=langText('✓ תקין','✓ OK');clearKeyCooldown(field,k);}
+        catch(e){const st=e.checkStatus||0;keyStatus[field+':'+k]='✕ '+(st?'HTTP '+st:langText('נכשל','failed'));} // manual verify never cools a key
         renderKeyPools();};
       const use=document.createElement('button'); use.type='button'; use.className='btn btn-xs btn-glass'; use.textContent=langText('הפעל','Use'); use.disabled=isActive;
       use.onclick=()=>{delete keyCooldowns[field+':'+k];saveKeyCooldowns();state.settings[field]=k;const inp=document.getElementById(inputId);if(inp)inp.value=k;renderKeyPools();};
       const del=document.createElement('button'); del.type='button'; del.className='btn btn-xs btn-danger'; del.textContent=langText('🗑 מחק','🗑 Delete');
-      del.onclick=()=>{if(confirm(langText('למחוק את המפתח הזה מהמאגר?','Delete this key from the pool?')))void saveKeyPool(field,pool.filter(x=>x!==k));};
+      del.onclick=()=>{if(confirm(langText('למחוק את המפתח הזה מהמאגר? זו המחיקה היחידה שמסירה מפתח.','Delete this key from the pool? This is the only action that removes a key.')))void saveKeyPool(field,pool.filter(x=>x!==k),[k]);};
       row.append(lab,ver,use,del); box.appendChild(row);
     });
     const addRow=document.createElement('div'); addRow.className='key-pool-add-row';
@@ -6178,7 +6295,7 @@ function readDeviceKeyRecord(scope = scopedKey(KEYS.SETTINGS)) {
 function localKeyOverlay(scope = scopedKey(KEYS.SETTINGS), legacyScope = '') {
   const saved = readDeviceKeyRecord(scope), recent = readRaw(scope, {}), previous = legacyScope ? readRaw(legacyScope, {}) : {};
   return Object.fromEntries(Object.keys(KEY_INPUTS_BY_NAME).map(k => [k,
-    cleanSavedKey([saved, recent, previous].find(c => Object.hasOwn(c, k) && validSavedKey(c[k]))?.[k])]));
+    encodeKeyPool(mergeKeyPools(k,...[saved,recent,previous].map(c=>cleanSavedKey(c?.[k]))))]));
 }
 // Private, Google-UID-only channel. Never serialize it with recipes, profile or CMS.
 const KEY_SYNC_COLLECTION = 'tasteLabKeySyncR25';
@@ -6315,6 +6432,7 @@ async function enrollKeySync() {
 function queueKeyChanges(changes) {
   const confirmed = keyConfirmedHere();
   if (!confirmed || !keyGoogle() || keyPending().length) return false;
+  changes=Object.fromEntries(Object.entries(changes).map(([k,v])=>[k,encodeKeyPool(mergeKeyPools(k,v,confirmed.providers?.[k],encodeKeyPool(keyPools[k]||[])))]));
   const id = globalThis.crypto?.randomUUID?.(), base = {};
   if (!id) return false;
   for (const k of Object.keys(changes)) base[k] = keyOwn(keyDraftBase,k) ? keyDraftBase[k] : (confirmed.revisions[k] || null);
@@ -6340,7 +6458,7 @@ async function flushKeyQueue() {
       const changed = Object.keys(op.changes);
       if (changed.every(k => prior.revisions[k] === op.id)) return; // Already accepted before reload/retry.
       if (changed.some(k => (prior.revisions[k] || null) !== op.base[k])) throw conflict;
-      tx.update(feed.ref, {providers:{...prior.providers,...op.changes}, revisions:{...prior.revisions,...Object.fromEntries(changed.map(k => [k,op.id]))}});
+      tx.update(feed.ref, {providers:{...prior.providers,...Object.fromEntries(changed.map(k=>[k,encodeKeyPool(mergeKeyPools(k,op.changes[k],prior.providers?.[k]))]))}, revisions:{...prior.revisions,...Object.fromEntries(changed.map(k => [k,op.id]))}});
     });
     if (current()) {
       expectKeyReceipt(feed, data => Object.keys(op.changes).every(k => data?.revisions?.[k] === op.id));
@@ -6400,8 +6518,13 @@ function refreshProviderKeyFields() {
   if (scope !== keyFieldScope || !canReadKeysLocally()) { maskProviderInputs(); keySaveNotice = ''; keyDraftBase = {}; }
   const keys = canReadKeysLocally() ? localKeyOverlay(scope, isAccountWorkspace() ? oldAccountSettingsKey() : '') : {};
   const synced = keyConfirmedHere();
-  if (synced) for (const k of keyNames) keys[k] = synced.providers[k] || '';
-  for (const k of keyNames) { keyPools[k]=decodeKeyPool(keys[k]); keys[k]=activePoolKey(k); }
+  const recovered={};
+  for (const k of keyNames) {
+    const merged=mergeKeyPools(k,keys[k],synced?.providers?.[k],encodeKeyPool(keyPools[k]||[]));
+    keyPools[k]=merged; keys[k]=activePoolKey(k);
+    if(synced&&encodeKeyPool(merged)!==(synced.providers[k]||''))recovered[k]=encodeKeyPool(merged);
+  }
+  if(synced&&Object.keys(recovered).length&&!keyPending().length&&keyGoogle()){if(queueKeyChanges(recovered))void flushKeyQueue();} // cloud empty/single never wins; union is written back
   for (const [key,id] of Object.entries(KEY_INPUTS_BY_NAME)) {
     const input = document.getElementById(id), stored = keys[key] || '';
     const next = canReadKeysLocally() && Object.hasOwn(drafts,key) ? drafts[key] : stored;
@@ -6486,14 +6609,20 @@ function otherDeviceKeyCandidates() {
 function writeLocalProviderKeys(changes) {
   if (!canReadKeysLocally()) return false;
   try {
-    const p = deviceKeyPath();
-    localStorage.setItem(p, JSON.stringify({...readDeviceKeyRecord(),...changes}));
+    const p = deviceKeyPath(); const prior=readDeviceKeyRecord();
+    const merged=Object.fromEntries(Object.entries(changes).map(([k,v])=>[k,encodeKeyPool(mergeKeyPools(k,v,prior?.[k],encodeKeyPool(keyPools[k]||[])))]));
+    localStorage.setItem(p, JSON.stringify({...prior,...merged}));
     return true;
   } catch { return false; }
 }
 function storeProviderKeyInputs() {
   const rawChanges = keyDrafts();
-  const changes = Object.fromEntries(Object.entries(rawChanges).map(([k,v])=>{ const pool=poolFor(k).filter(x=>x!==keyInputBaseline[k]&&x!==v); return [k,encodeKeyPool(v?[v,...pool]:pool)]; }));
+  for (const [k,v] of Object.entries(rawChanges)) {
+    if(!v&&poolFor(k).length&&!confirm(langText('השדה ריק. למחוק את המפתח הפעיל מהמאגר? שאר המפתחות יישארו.','Field is empty. Delete the active key from the pool? Other keys stay.')))return false;
+    if(!v&&keyInputBaseline[k])tombstoneKeys(k,[keyInputBaseline[k]]);
+    if(v)tombstoneKeys(k,[v],true);
+  }
+  const changes = Object.fromEntries(Object.entries(rawChanges).map(([k,v])=>{ const pool=mergeKeyPools(k,encodeKeyPool(poolFor(k))).filter(x=>x!==v&&(v||x!==keyInputBaseline[k])); return [k,encodeKeyPool(v?[v,...pool]:pool)]; }));
   if (!canReadKeysLocally() || keyEnrollBusy || keyFeed?.receipt) return false;
   if (!Object.values(changes).every(validSavedKey)) {
     showToast(langText('אחד המפתחות ארוך מדי או מכיל תו לא תקין. דבר לא נשמר.','A key is too long or contains an invalid character. Nothing was saved.'));
@@ -6737,7 +6866,7 @@ function updatePersonalView({firstProfile=false}={}) {
   if (!isAccountWorkspace()) return;
   let refreshFeed=firstProfile;
   if (recipesReady) {
-    const view = Object.fromEntries([...remoteRecipes].map(([id, r]) => [id, displayAccountRecipe(id, r)]).filter(([, r]) => r));
+    const view = {...state.savedRecipes, ...Object.fromEntries([...remoteRecipes].map(([id, r]) => [id, displayAccountRecipe(id, r)]).filter(([, r]) => r))};
     for (const op of personalPending.values()) if (op.id.startsWith("recipe:")) {
       const id = op.id.slice(7);
       if (op.after) { const draft = displayAccountRecipe(id, op.after); if (draft) view[id] = draft; }
@@ -6758,8 +6887,9 @@ function updatePersonalView({firstProfile=false}={}) {
       if (typeof next.settings[k] !== typeof accountDefaults[k] || Array.isArray(next.settings[k]) !== Array.isArray(accountDefaults[k]) || next.settings[k] === null) next.settings[k] = accountDefaults[k];
       state.settings[k] = structuredClone(next.settings[k]);
     }
-    state.shoppingList = Array.isArray(next.shoppingList) ? structuredClone(next.shoppingList.filter(x => x && typeof x.text === "string")) : [];
-    state.seenIds = new Set(Array.isArray(next.seenIds) ? next.seenIds.filter(x => typeof x === "string") : []);
+    const remoteShop = Array.isArray(next.shoppingList) ? next.shoppingList.filter(x => x && typeof x.text === "string") : [];
+    state.shoppingList = structuredClone([...new Map([...state.shoppingList, ...remoteShop].map(x => [x.text, x])).values()]);
+    state.seenIds = new Set([...state.seenIds, ...(Array.isArray(next.seenIds) ? next.seenIds.filter(x => typeof x === "string") : [])]);
     shownProfile = { settings: cloudPreferences(state.settings), shoppingList: structuredClone(state.shoppingList), seenIds: [...state.seenIds] };
     if (profileOnline) {
       try {
@@ -7185,9 +7315,12 @@ function loadAccountWorkspace(uid) {
   const old = readRaw(prefix + KEYS.SETTINGS, {});
   const device = {...old,...loadLocal(KEYS.SETTINGS,{})};
   state.settings = { ...structuredClone(accountDefaults), ...Object.fromEntries(deviceSettingsFields.map(k => [k, typeof device[k] === "string" ? device[k] : ""])), updatedAt: "" };
-  state.savedRecipes = {};
-  state.shoppingList = [];
-  state.seenIds = new Set();
+  // Never flash 0: show this account's local copy immediately, merge cloud over it.
+  const localSaved = {...readRaw(prefix + KEYS.SAVED, {}), ...readRaw(scopedKey(KEYS.SAVED), {})};
+  state.savedRecipes = Object.fromEntries(Object.entries(localSaved).filter(([id,r]) => validRecipeId(id) && r && typeof r === 'object').map(([id,r]) => [id, displayAccountRecipe(id, r) || r]));
+  const localShop = [...(readRaw(prefix + KEYS.SHOPPING, []) || []), ...(readRaw(scopedKey(KEYS.SHOPPING), []) || [])];
+  state.shoppingList = [...new Map(localShop.filter(x => x && typeof x.text === 'string').map(x => [x.text, x])).values()];
+  state.seenIds = new Set([...(readRaw(prefix + KEYS.SWIPE_MEM, []) || []), ...(readRaw(scopedKey(KEYS.SWIPE_MEM), []) || [])].filter(x => typeof x === 'string'));
   transCache = loadLocal(KEYS.TRANS, {});
   loadPending();
   state.isApproved = true;
@@ -7210,7 +7343,7 @@ function startCloudListeners(uid) {
       try { sessionStorage.setItem(OFFLINE_OWNER, JSON.stringify([project, uid])); } catch {}
     }
     state.cloudLoaded = profileReady && recipesReady;
-    if (state.cloudLoaded) { clearTimeout(personalTimer); cloudDataError = ""; }
+    if (state.cloudLoaded) { clearTimeout(personalTimer); cloudDataError = ""; window.__tlCloudRetry = 0; }
     if (changed || first) updatePersonalView({firstProfile});
     else if (booted) renderSyncOverview();
     if (state.cloudLoaded && (first || reconnected)) void flushPersonalChanges({ retry: cloudIssue === "retry" });
@@ -7226,7 +7359,9 @@ function startCloudListeners(uid) {
   };
   personalTimer = setTimeout(() => {
     if (current() && !state.cloudLoaded) { cloudDataError = "timeout"; if (booted) {renderAccountUI();updateSwipeStage();}
-      setTimeout(() => { if (canSync() && !state.cloudLoaded && cloudDataError === "timeout") startCloudListeners(uid); }, 8000); }
+      window.__tlCloudRetry = (window.__tlCloudRetry || 0) + 1;
+      const wait = Math.min(60000, 8000 * 2 ** Math.min(3, window.__tlCloudRetry - 1));
+      setTimeout(() => { if (canSync() && !state.cloudLoaded) startCloudListeners(uid); }, wait); }
   }, 6500);
   state.unsubUser = onSnapshot(doc(state.db, "users", uid), { includeMetadataChanges: true }, snap => {
     if (!current()) return;
@@ -7349,7 +7484,7 @@ const syncInfo = (code, tone, he, en, detailHe = he, detailEn = en) => ({code, t
 function accountDataSyncInfo() {
   if (!navigator.onLine) return syncInfo('offline','pending','ללא חיבור','Offline');
   if (cloudAccessState === 'no-approval' || cloudAccessState === 'suspended') return syncInfo('denied','error','אין גישה לענן','No cloud access');
-  if (['unverified','check-failed'].includes(cloudAccessState)) return syncInfo('access-error','error','הגישה לענן לא אומתה','Cloud access not verified');
+  if (['unverified','check-failed'].includes(cloudAccessState)) return syncInfo('access-error','error','הגישה לענן לא אומתה','Cloud access not verified', `סיבה מדויקת: ${cloudAccessError || cloudAccessState}. לחצו "בדוק שוב" — הנתונים המקומיים נשמרים.`, `Exact reason: ${cloudAccessError || cloudAccessState}. Tap re-check — local data is kept.`);
   if (!isAccountWorkspace()) {
     if (state.user && authEligible) {
       if (autoSwitchSuppressed) return syncInfo('switch-error','error','המעבר לענן לא הושלם','Cloud switch incomplete');
@@ -7359,7 +7494,7 @@ function accountDataSyncInfo() {
     return syncInfo('local','','שמירה מקומית','Local only');
   }
   if (!canSync() || cloudAccessState !== 'approved') return syncInfo('checking','pending','בודק את חשבון Google','Verifying Google account');
-  if (cloudDataError) return syncInfo('unavailable','error','נתוני החשבון לא אומתו','Account data not verified');
+  if (cloudDataError) return syncInfo('unavailable','error','נתוני החשבון לא אומתו','Account data not verified', `סיבה מדויקת: ${cloudDataError}. הנתונים המקומיים מוצגים ולא נמחקו; ניסיון חוזר אוטומטי פעיל, או לחצו "בדוק שוב".`, `Exact reason: ${cloudDataError}. Local data is shown and not deleted; automatic retry is active, or tap re-check.`);
   if (cloudIssue && !(cloudIssue === 'retry' && cloudRetryTimer && !conflictingDrafts.size)) return syncInfo('save-error','error','שינויים בחשבון לא סונכרנו','Account changes not synced');
   if (!state.cloudLoaded) return syncInfo('checking','pending','בודק את נתוני החשבון','Checking account data');
   if (!profileOnline || !recipesOnline) return syncInfo('paused','pending','החיבור לנתוני החשבון נעצר','Account sync paused');
@@ -7537,6 +7672,8 @@ const providerChecks = {
     request: key => ["https://api.groq.com/openai/v1/models", {Authorization:`Bearer ${key}`}], valid: body => Array.isArray(body?.data) },
   openrouter: { name:"OpenRouter", input:"inpOpenRouterKey", cfg:"openrouterKey", model:true,
     request: key => ["https://openrouter.ai/api/v1/key", {Authorization:`Bearer ${key}`}], valid: body => body?.data && typeof body.data === "object" && !Array.isArray(body.data) },
+  requesty: { name:"Requesty", input:"inpRequestyKey", cfg:"requestyKey", model:true,
+    request: key => ["https://router.requesty.ai/v1/models", {Authorization:`Bearer ${key}`}], valid: body => Array.isArray(body?.data) },
   spoonacular: { name:"Spoonacular", input:"inpSpoonacularKey", cfg:"spoonacularKey",
     request: key => [`https://api.spoonacular.com/recipes/complexSearch?query=pasta&number=1&apiKey=${encodeURIComponent(key)}`, {}], valid: body => Array.isArray(body?.results) },
   youtube: { name:"YouTube", input:"inpYoutubeKey", cfg:"youtubeKey",
@@ -7635,6 +7772,7 @@ async function runProviderChecks(kind = "key", target = document.getElementById(
         } catch (error) { result = {state:"fail", reason:rejectedCheckReason(error), kind}; }
       }
       if ((providerTestRevisions.get(id) || 0) !== rev || document.getElementById(providerChecks[id].input).value.trim() !== key) return { state:"changed" };
+      if(result.state==='ok')clearKeyCooldown(providerChecks[id].cfg,key);
       providerTestResults.set(id,result); renderProviderCheckUI(); return result;
     }));
     const passed = results.filter(x => x.state === "ok").length;
@@ -7672,6 +7810,9 @@ function renderRecipeSources(){
     ['Groq',langText('AI ותרגום','AI and translation'),has('groqKey')?langText('מפתח שמור · פעיל','Key saved · active'):langText('צריך מפתח חינמי','Free key needed')],
     ['OpenRouter',langText('AI ותרגום','AI and translation'),has('openrouterKey')?langText('מפתח שמור · פעיל','Key saved · active'):langText('צריך מפתח חינמי','Free key needed')],
     ['Pollinations',langText('AI ותמונות AI בלי מפתח','AI and AI images, no key'),langText('חינם, בלי מפתח · פעיל','Free, no key · active')],
+    ['Requesty',langText('AI חינמי בלבד (200 בקשות/יום, בלי כרטיס)','Free-only AI (200 req/day, no card)'),has('requestyKey')?langText('מפתח שמור · פעיל','Key saved · active'):langText('צריך מפתח חינמי','Free key needed')],
+    [langText('מאקו אוכל','Mako Food'),langText('חיפוש חיצוני בקישור בלבד — אין API ציבורי, לא מגרדים','External link-out search only — no public API, no scraping'),langText('קישור חיצוני','Link-out')],
+    [langText('אתרי מתכונים ישראליים','Israeli recipe sites'),langText('קישור חיצוני בלבד — אין API/RSS לשימוש חוזר','Link-out only — no reusable API/RSS'),langText('קישור חיצוני','Link-out')],
   ];
   box.innerHTML=rows.map(([n,w,st])=>`<div class="recipe-source-row"><strong>${esc(n)}</strong><span>${esc(w)}</span><span class="recipe-source-status">${esc(st)}</span></div>`).join('');
 }
@@ -7683,7 +7824,8 @@ function updateApiKeyStatusDots() {
     ["status-groq", state.settings.groqKey],
     ["status-spoonacular", state.settings.spoonacularKey],
     ["status-youtube", state.settings.youtubeKey],
-    ["status-openrouter", state.settings.openrouterKey]
+    ["status-openrouter", state.settings.openrouterKey],
+    ["status-requesty", state.settings.requestyKey]
   ];
   pairs.forEach(([id, val]) => {
     const el = document.getElementById(id);
@@ -7959,7 +8101,7 @@ function bindAccessibleDialogs() {
 
 // Only a worker that finished installing a verified, complete shell can request a refresh.
 let newestSiteRelease = window.tasteLabActiveRelease || '', siteUpdateTimer = null, siteUpdateDismissed = false, siteReloadStarted = false;
-const APP_RELEASE = 'r48';
+const APP_RELEASE = 'r49';
 const lastSiteUpdateJump = 'tastelab:last-update-jump';
 function hasUpdateSensitiveWork() {
   if (hasOpenBookWork() || signInBusy || keyEnrollBusy || keyQueueBusy || cloudSaveBusy || providerTestBusy || swipeStageBusy || state.timerEndAt > Date.now()) return true;

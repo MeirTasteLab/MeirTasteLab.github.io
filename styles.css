@@ -1193,7 +1193,7 @@ label:has(> .visually-hidden:focus-visible) { outline: 2px solid #fcd34d; outlin
   input.input-glass, select.input-glass, textarea.input-glass { font-size: 16px; }
 }
 @media (max-width: 360px) {
-  .header-logo { display: none; }
+  .header-logo { width: 26px; height: 26px; border-radius: 8px; }
 }
 @media (max-height: 580px) {
   .swipe-stage { min-height: 250px; }
@@ -1675,3 +1675,10 @@ body.live-edit-mode #cardStack .top-card .card-poster-bg { pointer-events: auto;
 .key-pool-badge.cool{background:#e67e22;color:#2b1600}
 .key-pool-add-row{display:flex;gap:6px;flex-wrap:wrap}
 .key-pool-add{flex:1;min-width:180px}
+
+/* r49 direct source link */
+.recipe-source-link{color:var(--accent,#f5c518);text-decoration:underline dotted;text-underline-offset:3px;cursor:pointer}
+.recipe-source-link:hover,.recipe-source-link:focus-visible{text-decoration:underline}
+.card-source-row{flex-wrap:wrap}
+.recipe-meta-row .recipe-source-link{flex:0 0 auto}
+#cookModeExtra .recipe-source-link{align-self:center}
