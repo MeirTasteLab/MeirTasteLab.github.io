@@ -1706,3 +1706,16 @@ body.live-edit-mode #cardStack .top-card .card-poster-bg { pointer-events: auto;
 /* r61 single clean key pool: main field duplicate hidden, pool is the only UI */
 .api-key-card .api-input-wrap,.api-key-card .provider-quick{display:none!important}
 .key-pool{margin-top:10px}
+
+/* r68 archive mobile: 2 cards per row like before (CMS dynamic theme
+   minmax(260px) was forcing 1 per row); house AI button fits the card. */
+@media (max-width:680px){
+  #discoverGrid,.recipe-grid{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:9px}
+  #discoverGrid .recipe-card{min-inline-size:0;border-radius:12px}
+  #discoverGrid .recipe-body{padding:8px;gap:6px}
+  #discoverGrid .recipe-title{font-size:.95rem;line-height:1.28;overflow-wrap:anywhere}
+  #discoverGrid .recipe-img-wrap{aspect-ratio:4/3}
+  #discoverGrid .recipe-desc{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+  .recipe-img-wrap .saved-photo-note{padding:2.2rem 6px .6rem}
+  .ai-generate-btn{max-inline-size:100%;white-space:normal;overflow-wrap:anywhere;min-block-size:44px;line-height:1.25}
+}

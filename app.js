@@ -3791,7 +3791,7 @@ async function readSwipeHebrew(job,{run,read,current,add,skipTitle}){
     const term=HEBREW_WIKI_TERMS[job.value]||'מתכון';
     const params=new URLSearchParams({action:'query',format:'json',origin:'*',generator:'search',
       gsrsearch:`intitle:"ספר מתכונים/" ${term}`,gsrnamespace:'0',gsrlimit:'20',gsroffset:String(job.offset||0),
-      prop:'pageimages|extracts',piprop:'thumbnail',pithumbsize:'800',explaintext:'1',exsectionformat:'plain'});
+      prop:'pageimages|extracts',piprop:'thumbnail',pithumbsize:'640',explaintext:'1',exsectionformat:'plain'});
     const result=await read('hebrew','https://he.wikibooks.org/w/api.php?'+params.toString(),false);
     if(!current())return;
     if(!result.wait&&!result.error&&!result.data?.query?.pages)result.error=true;
@@ -4339,6 +4339,8 @@ function applyWikiImage(r,url){
   r.image=url;r._sourcePhoto=url; void cacheSourceImage(url);
   let deckChanged=false;
   for(const x of [r,...(state.deck||[]),...(state.discoverList||[])])if(x.id===r.id){if((state.deck||[]).includes(x)&&(x._wikiImagePending||sourceImageOf(x)!==url))deckChanged=true;delete x._wikiImagePending;delete x._aiImageCard;delete x._aiImage;delete x._aiImageUrl;x.image=url;x._sourcePhoto=url;giveSwipePhotoProof(x,url,{category:x.category||'',cuisine:x.area||'',description:Boolean(x.description),times:{},ingredientNames:(x.ingredients||[]).map(i=>i.name),local:true});}
+  try{rememberPhotoCache(r);}catch{} // r68 persistent photo-recipe cache
+  queueMicrotask(()=>{const q=(state.deck||[]).slice(0,5).filter(x=>x._wikiImagePending&&!sourceImageOf(x));q.forEach(x=>wikiRetryAt.delete(x.id));if(q.length)void resolveWikiImages(q);});
   if(deckChanged&&state.activeView==='swipe')renderSwipeDeck();
   document.querySelectorAll(`img[data-ai-image-img="${CSS.escape(r.id)}"]`).forEach(img=>{img.src=cachedSrc(url);img.dataset.srcUrl=url;img.dataset.cardPhotoFor=r.id;delete img.dataset.aiImageImg;img.closest('.recipe-img-wrap')?.querySelector('.ai-image-badge')?.remove();});
   document.querySelectorAll(`[data-wiki-image-for="${CSS.escape(r.id)}"],[data-ai-image-for="${CSS.escape(r.id)}"]`).forEach(note=>{
@@ -4351,28 +4353,68 @@ function applyWikiImage(r,url){
   });
 }
 async function wikiApi(host,params){
-  const res=await fetch(`https://${host}/w/api.php?`+new URLSearchParams({action:'query',format:'json',origin:'*',redirects:'1',...params}).toString(),{referrerPolicy:'no-referrer'});
-  if(!res.ok)throw new Error('wiki '+res.status);
-  return res.json();
+  // r68: hard timeout — a hung/slow mobile request must never leave the
+  // card on "loading source image" forever (Chicken Vindaloo, mobile).
+  const ctrl=new AbortController(); const timer=setTimeout(()=>ctrl.abort(),3500);
+  try{
+    const res=await fetch(`https://${host}/w/api.php?`+new URLSearchParams({action:'query',format:'json',origin:'*',redirects:'1',...params}).toString(),{referrerPolicy:'no-referrer',signal:ctrl.signal});
+    if(!res.ok)throw new Error('wiki '+res.status);
+    return await res.json();
+  }finally{clearTimeout(timer);}
 }
+function wikiImageFallback(r){
+  // r68 timeout/fallback: pending note becomes a working retry (auto-retry
+  // in 20s too) instead of an endless loading message. No AI button: the
+  // source page may still have the photo, we just could not reach it yet.
+  aiCardRecipes.set(r.id,r);
+  document.querySelectorAll(`[data-wiki-image-for="${CSS.escape(r.id)}"]`).forEach(n=>{
+    n.innerHTML=`<button type="button" class="btn btn-xs btn-accent" data-wiki-retry="${esc(r.id)}">${langText('↻ נסה שוב לטעון תמונה מהמקור','↻ Retry loading source image')}</button>`;
+  });
+  clearTimeout(r._wikiRetryTimer);
+  r._wikiRetryTimer=setTimeout(()=>{wikiRetryAt.delete(r.id);if(!sourceImageOf(r))void resolveWikiImages([r]);},20000);
+}
+document.addEventListener('click',e=>{
+  const btn=e.target.closest?.('[data-wiki-retry]'); if(!btn)return;
+  e.preventDefault(); e.stopPropagation();
+  const r=aiCardRecipes.get(btn.dataset.wikiRetry)||(state.deck||[]).find(x=>x.id===btn.dataset.wikiRetry);
+  if(!r)return;
+  btn.disabled=true; btn.textContent=langText('⏳ טוען תמונה מהמקור…','⏳ Loading source image…');
+  wikiRetryAt.delete(r.id); void resolveWikiImages([r]);
+});
 function wikiThumbUrl(pg){
   let url=publicHttps(pg?.thumbnail?.source,['upload.wikimedia.org'])||publicHttps(pg?.original?.source,['upload.wikimedia.org']);
   if(url&&(!isRealPhotoUrl(url)||/\.svg(?:\.png)?$/i.test(new URL(url).pathname)||(pg.thumbnail?.width&&pg.thumbnail.width<120)))url='';
   return url||'';
 }
+let wikiResolveBusy=false; const wikiResolveQueue=[];
 async function resolveWikiImages(recipes){
+  // r68 single-flight: hundreds of archive cards resolving at once flooded
+  // the mobile network and starved the viewed card. One batch at a time,
+  // deck cards jump the queue.
+  if(wikiResolveBusy){for(const r of recipes||[])if(r&&!wikiResolveQueue.some(x=>x.id===r.id))wikiResolveQueue.push(r);return;}
+  wikiResolveBusy=true;
+  try{await resolveWikiImagesInner(recipes);}
+  finally{wikiResolveBusy=false;
+    if(wikiResolveQueue.length){const q=wikiResolveQueue.splice(0).sort((a,b)=>Number(state.deck?.some(x=>x.id===b.id))-Number(state.deck?.some(x=>x.id===a.id)));q.slice(0,6).forEach(x=>{if(state.deck?.some(d=>d.id===x.id))wikiRetryAt.delete(x.id);});void resolveWikiImages(q);}}
+}
+async function resolveWikiImagesInner(recipes){
   let todo=(recipes||[]).filter(r=>r&&!sourceImageOf(r)&&!videoThumbnailOf(r)&&wikiPageRef(r)&&!wikiImgWork.has(r.id)&&(wikiRetryAt.get(r.id)||0)<=Date.now());
   // r67 deck/modal first, archive in chunks — never hundreds of API calls at once
   todo.sort((a,b)=>Number(state.deck?.some(x=>x.id===b.id))-Number(state.deck?.some(x=>x.id===a.id)));
-  if(todo.length>80){const rest=todo.slice(80);todo=todo.slice(0,80);setTimeout(()=>void resolveWikiImages(rest),2000);}
+  if(todo.length>24){const rest=todo.slice(24);todo=todo.slice(0,24);setTimeout(()=>void resolveWikiImages(rest),3000);} // r68 don't flood mobile network
   const byHost=new Map();
   for(const r of todo){const cached=wikiCachedImage(r);if(cached){applyWikiImage(r,cached);continue;}
     if(wikiKnownNoImage(r)){delete r._wikiImagePending;continue;}
     const ref=wikiPageRef(r); if(!byHost.has(ref.host))byHost.set(ref.host,[]); byHost.get(ref.host).push({r,ref});}
   for(const items of byHost.values())for(const {r} of items)wikiImgWork.add(r.id);
   for(const [host,items] of byHost){
-    for(let i=0;i<items.length;i+=40){
-      const batch=items.slice(i,i+40); batch.forEach(({r})=>wikiImgWork.add(r.id));
+    items.sort((a,b)=>Number(state.deck?.some(x=>x.id===b.r.id))-Number(state.deck?.some(x=>x.id===a.r.id)));
+    for(let i=0;i<items.length;){
+      // r68: deck cards first in a small batch so the viewed/next cards
+      // resolve in one round-trip; archive follows in modest batches.
+      const deckLeft=items.slice(i).filter(({r})=>state.deck?.some(x=>x.id===r.id)).length;
+      const size=i===0&&deckLeft?Math.min(deckLeft,6):12;
+      const batch=items.slice(i,i+size); i+=batch.length; batch.forEach(({r})=>wikiImgWork.add(r.id));
       try{
         // r67: ask for every title variant (Cookbook: prefix on/off, id slug)
         // so a normalization mismatch can never fake a "no image" result.
@@ -4380,8 +4422,10 @@ async function resolveWikiImages(recipes){
         for(const item of batch)for(const v of wikiTitleVariants(item.ref,item.r))if(!variants.has(v))variants.set(v,item);
         const titles=[...variants.keys()];
         const found=new Map(); const pageExists=new Set();
-        for(let j=0;j<titles.length;j+=40){
-          const data=await wikiApi(host,{titles:titles.slice(j,j+40).join('|'),prop:'pageimages',piprop:'thumbnail|original',pithumbsize:'800',pilicense:'any'});
+        const titleChunks=[]; for(let j=0;j<titles.length;j+=40)titleChunks.push(titles.slice(j,j+40));
+        const chunkData=await Promise.all(titleChunks.map(chunk=>wikiApi(host,{titles:chunk.join('|'),prop:'pageimages',piprop:'thumbnail|original',pithumbsize:'640',pilicense:'any'})));
+        for(let ci=0;ci<titleChunks.length;ci++){
+          const data=chunkData[ci]; const j=ci*40;
           const norm=new Map((data?.query?.normalized||[]).map(n=>[n.from,n.to]));
           const redir=new Map((data?.query?.redirects||[]).map(n=>[n.from,n.to]));
           const byTitle=new Map(Object.values(data?.query?.pages||{}).map(pg=>[pg.title,pg]));
@@ -4406,7 +4450,7 @@ async function resolveWikiImages(recipes){
             if(file)fileOf.set(file,item);
           }
           if(fileOf.size){
-            const info=await wikiApi(host,{titles:[...fileOf.keys()].join('|'),prop:'imageinfo',iiprop:'url',iiurlwidth:'800'});
+            const info=await wikiApi(host,{titles:[...fileOf.keys()].join('|'),prop:'imageinfo',iiprop:'url',iiurlwidth:'640'});
             for(const pg of Object.values(info?.query?.pages||{})){
               const item=fileOf.get(pg.title); if(!item)continue;
               const ii=pg.imageinfo?.[0]; const url=publicHttps(ii?.thumburl,['upload.wikimedia.org'])||publicHttps(ii?.url,['upload.wikimedia.org']);
@@ -4424,10 +4468,10 @@ async function resolveWikiImages(recipes){
             if(state.deck?.some(x=>x.id===r.id)){r._aiImageCard=true;markAiImageCard(r,aiImageCacheRead()[r.id]?.url||'');if(state.activeView==='swipe')renderSwipeDeck();}
             document.querySelectorAll(`[data-wiki-image-for="${CSS.escape(r.id)}"]`).forEach(n=>{n.removeAttribute('data-wiki-image-for');n.setAttribute('data-ai-image-for',r.id);n.innerHTML=aiGenerateButtonHtml(r);});
           }
-          else wikiRetryAt.set(r.id,Date.now()+60000); // not found: no negative cache, throttled retry
+          else {wikiRetryAt.set(r.id,Date.now()+60000);wikiImageFallback(r);} // not found: no negative cache, retry button
         }
         wikiImgCacheSave();
-      }catch{ batch.forEach(({r})=>wikiRetryAt.set(r.id,Date.now()+30000)); /* network: keep note, throttled retry */ }
+      }catch{ batch.forEach(({r})=>{wikiRetryAt.set(r.id,Date.now()+30000);wikiImageFallback(r);}); /* r68 timeout/network: retry button + auto-retry, never stuck */ }
       finally{batch.forEach(({r})=>wikiImgWork.delete(r.id));}
     }
   }
@@ -4726,7 +4770,8 @@ function validCachedPhoto(r,photo){
   if(r.source==='themealdb')return /^mdb_\d+$/.test(r.id)&&mealDbPhoto(photo)===photo;
   if(r.source==='myplate')return /^usp_[-a-z0-9]+$/.test(r.id)&&myPlatePhoto({image_url:photo},r.id.slice(4))===photo;
   if(r.source==='spoonacular'){try{const u=new URL(photo);return /^sp_\d+$/.test(r.id)&&u.protocol==='https:'&&u.hostname==='img.spoonacular.com'&&/\.(?:jpe?g|png|webp)$/i.test(u.pathname);}catch{return false;}}
-  if(r.source==='wikibooks_en'||r.source==='starter')return /^\.\/(?:discover-source-(?:mint|hummus|frenchtoast)|mint-lemonade|tomato-cucumber-salad)\.webp$/.test(photo);
+  if(r.source==='wikibooks_en')return /^\.\/(?:discover-source-(?:mint|hummus|frenchtoast)|mint-lemonade|tomato-cucumber-salad)\.webp$/.test(photo)||(()=>{try{const u=new URL(photo);return u.protocol==='https:'&&u.hostname==='upload.wikimedia.org'&&/\.(?:jpe?g|png|webp)$/i.test(u.pathname);}catch{return false;}})();
+  if(r.source==='starter')return /^\.\/(?:discover-source-(?:mint|hummus|frenchtoast)|mint-lemonade|tomato-cucumber-salad)\.webp$/.test(photo);
   if(r.source==='wikibooks_he'){try{const u=new URL(photo);return /^hewb_\d+$/.test(r.id)&&u.protocol==='https:'&&u.hostname==='upload.wikimedia.org'&&/\.(?:jpe?g|png|webp)$/i.test(u.pathname);}catch{return false;}}
   if(r.source==='cocktaildb'){try{const u=new URL(photo);return /^cdb_\d+$/.test(r.id)&&u.protocol==='https:'&&/(?:^|\.)thecocktaildb\.com$/.test(u.hostname)&&/\.(?:jpe?g|png|webp)$/i.test(u.pathname);}catch{return false;}}
   return false;
@@ -4743,7 +4788,7 @@ function loadPhotoCache(){
   photoCacheMemoKey=key;return photoCacheMemo;
 }
 function rememberPhotoCache(recipe){
-  if(!['themealdb','myplate','wikibooks_he','cocktaildb'].includes(recipe?.source)||recipe._emergencyLocal)return; // cache source recipes only
+  if(!['themealdb','myplate','wikibooks_he','wikibooks_en','cocktaildb'].includes(recipe?.source))return; // r68 cache source recipes incl. Wikibooks photo
   const photo=recommendationPhoto(recipe);
   if(!validCachedPhoto(recipe,photo))return;
   void cacheSourceImage(photo);
@@ -5192,6 +5237,9 @@ function renderSwipeDeck() {
   if (back && (!next || back.swipeRecipe!==next || back.swipeLang!==state.settings.lang)) {back.remove();back=null;}
   if (next && !back) stack.insertBefore(createSwipeCardEl(next,false),top);
   pinnedTopId=current.id;
+  // r68 preload queue images before they are shown: resolve Wikibooks
+  // source images + warm photo bytes for the next cards in background.
+  queueMicrotask(()=>{const q=state.deck.slice(0,5);const pending=q.filter(x=>x._wikiImagePending&&!sourceImageOf(x));if(pending.length)void resolveWikiImages(pending);for(const x of q){const ph=recommendationPhoto(x)||sourceImageOf(x);if(ph&&isRealPhotoUrl(ph))void checkRecipePhoto(x);}});
   if (!state.liveEditMode) saveTopSwipeCard();
   updateSwipeStage();
   queueSwipeCardLanguage();
@@ -8487,7 +8535,7 @@ function bindAccessibleDialogs() {
 
 // Only a worker that finished installing a verified, complete shell can request a refresh.
 let newestSiteRelease = window.tasteLabActiveRelease || '', siteUpdateTimer = null, siteUpdateDismissed = false, siteReloadStarted = false;
-const APP_RELEASE = 'r67';
+const APP_RELEASE = 'r68';
 const lastSiteUpdateJump = 'tastelab:last-update-jump';
 function hasUpdateSensitiveWork() {
   if (hasOpenBookWork() || signInBusy || keyEnrollBusy || keyQueueBusy || cloudSaveBusy || providerTestBusy || swipeStageBusy || state.timerEndAt > Date.now()) return true;
@@ -9622,6 +9670,7 @@ function applyCmsTheme(cms = state.cms) {
     }
     body { background: radial-gradient(circle at top right, color-mix(in srgb, var(--primary) 20%, var(--bg)) 0%, var(--bg) 56%, #05070d 100%); }
     .recipe-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, ${Math.max(190, Math.min(420, Number(ly.cardMinWidth) || 260))}px), 1fr)); }
+    @media (max-width:680px){ .recipe-grid { grid-template-columns: repeat(2,minmax(0,1fr)); } } /* r68 archive 2/row mobile */
     .recipe-card, .panel-box { border-radius: var(--radius); }
   `;
 }
