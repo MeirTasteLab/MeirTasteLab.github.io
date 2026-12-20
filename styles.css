@@ -1584,3 +1584,53 @@ body.live-edit-mode #cardStack .top-card .card-poster-bg { pointer-events: auto;
   #favoritesGrid .recipe-card-actions {flex-wrap:wrap;}
   #favoritesGrid .recipe-card-actions select {flex-basis:100%!important;}
 }
+
+/* r30: quiet source attribution */
+.recipe-source-credit{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline;padding:6px 2px;margin-top:4px;font-size:.72rem;line-height:1.5;color:var(--muted,#94a3b8);opacity:.85}
+.recipe-source-credit a{color:inherit;text-decoration:underline;text-underline-offset:2px}
+.source-credit-details{display:inline-block}
+.source-credit-details summary{cursor:pointer;list-style:none;text-decoration:underline;text-underline-offset:2px}
+.source-credit-details summary::-webkit-details-marker{display:none}
+.source-credit-details>div{margin-top:2px;max-width:60ch}
+.spoon-live-results{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;list-style:none;padding:0}
+.spoon-card a{display:flex;flex-direction:column;gap:4px;text-decoration:none;color:inherit;border:1px solid var(--border);border-radius:14px;overflow:hidden;background:rgba(255,255,255,.04)}
+.spoon-card img{width:100%;aspect-ratio:4/3;object-fit:cover}
+.spoon-card-title{font-weight:700;font-size:.85rem;padding:0 10px}
+.spoon-card-meta{font-size:.72rem;opacity:.75;padding:0 10px 10px}
+@media(max-width:640px){.spoon-live-results{grid-template-columns:1fr 1fr}}
+.card-clickable{cursor:pointer}
+.card-clickable:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+@media(pointer:coarse){.btn-xs,.btn-sm{min-height:40px}.stepper button{min-width:40px;min-height:40px}}
+@media(max-width:640px){.modal-body{padding:14px 12px 22px}}
+.recipe-source-credit{font-size:.78rem;opacity:1}
+.recipe-source-credit a,.source-credit-details summary{padding-block:6px}
+.step-tools-row{padding-inline-start:38px}
+.step-tools summary{cursor:pointer;list-style:none}
+.step-tools summary::-webkit-details-marker{display:none}
+.step-tools .btn-row{margin-top:8px}
+@media(max-width:640px){.step-tools-row{padding-inline-start:0}}
+
+/* r33: mobile touch targets */
+@media (pointer:coarse){
+  .category-tabs button,.chip-btn,.allergy-chip{min-height:40px}
+  .header-brand-controls #syncBadge{min-height:36px;display:inline-flex;align-items:center}
+  .brand-cut-pill{min-height:36px;display:inline-flex;align-items:center}
+  .recipe-card-actions button,.recipe-card-actions select{min-height:40px}
+  .bottom-nav button,nav button{min-height:48px}
+}
+@media (pointer:coarse){
+  .swipe-filter-pills .pill,#swipeCategoryPills .pill,.cat-tab{min-block-size:40px;min-height:40px}
+  .swipe-type-tools button{min-height:40px}
+}
+
+/* r33: mobile overlap fixes */
+.settings-grid{grid-template-columns:repeat(auto-fit,minmax(min(310px,100%),1fr))}
+.form-row{grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr))}
+@media(max-width:640px){
+  .cloud-status-popover{max-width:calc(100vw - 16px);inset-inline:8px}
+  .panel-box{padding:14px}
+  .recipe-card{min-width:0}
+  .recipe-card-actions{flex-wrap:wrap}
+  .recipe-card-actions select{flex:1 1 100%}
+  #favoritesGrid{grid-template-columns:1fr 1fr;gap:10px}
+}

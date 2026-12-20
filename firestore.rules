@@ -15,17 +15,9 @@ service cloud.firestore {
       return googleUser() && exists(path) && get(path).data.keys().hasOnly(['enabled'])
         && get(path).data.enabled == true;
     }
-    function legacyApproval(uid) {
-      let email = request.auth.token.email.lower();
-      let path = /databases/$(database)/documents/allowedUsers/$(email);
-      return exists(path) && get(path).data.status == 'approved'
-        && (!('uid' in get(path).data) || get(path).data.uid == uid);
-    }
-    function approved(uid) {
-      let path = /databases/$(database)/documents/tasteLabCloudAccessV1/$(uid);
-      return owner(uid) && (exists(path) ? get(path).data.status == 'approved'
-        : (administrator() || legacyApproval(uid)));
-    }
+    // Any signed-in Google user automatically owns their private data.
+    // No manual approval, UID entry, or book selection is required.
+    // Administrators get NO access to other users' private data or API keys.
     match /tasteLabAdminsV1/{uid} {
       allow get: if owner(uid);
     }
@@ -37,23 +29,23 @@ service cloud.firestore {
         && request.resource.data.status in ['approved','suspended']
         && request.resource.data.updatedAt == request.time;
     }
-    // Preserve approvals; do not list or write legacy Google email records from the browser.
     match /allowedUsers/{email} {
       allow get: if googleUser() && request.auth.token.email.lower() == email;
     }
+    // Shared site design: readable by all, writable only by administrators.
     match /siteConfig/main {
       allow get: if true;
-      allow create, update: if googleUser() && administrator() && approved(request.auth.uid)
+      allow create, update: if googleUser() && administrator()
         && request.resource.data.keys().hasOnly([
           'brandName','brandLogo','pageTitle','videoAdBlockMode','announcement','navTabs',
           'visibility','swipeActions','aiQuickChips','authGate','layout','theme','legal',
-          'starterRecipes','contentBlocks','navOrder','filters','uiCopy','textOverrides'
+          'starterRecipes','contentBlocks','navOrder','filters','uiCopy','textOverrides','objectStyles'
         ]) && request.resource.data.theme is map && !('customCss' in request.resource.data.theme);
     }
-    // Do not add an admin exception here. Profiles and recipes are private to the owner.
+    // Private per-user data: owner only, automatically after Google sign-in.
     match /users/{uid} {
-      allow get: if approved(uid);
-      allow create, update: if approved(uid) && request.resource.data.diff(resource == null ? {} : resource.data).affectedKeys()
+      allow get: if owner(uid);
+      allow create, update: if owner(uid) && request.resource.data.diff(resource == null ? {} : resource.data).affectedKeys()
         .hasOnly(['settings','shoppingList','seenIds','updatedAt'])
         && request.resource.data.settings is map
         && request.resource.data.settings.diff(resource != null && 'settings' in resource.data && resource.data.settings is map ? resource.data.settings : {}).affectedKeys().hasOnly([
@@ -61,8 +53,28 @@ service cloud.firestore {
           'customExclusions','filterSaved','updatedAt'
         ]);
       match /recipes/{recipe} {
-        allow get, list, create, update, delete: if approved(uid);
+        allow get, list, create, update, delete: if owner(uid);
       }
+    }
+    // Private API-key sync: owner only. No administrator exception.
+    // Shape: {schemaVersion:2, consentedAt, providers:{name:key}, revisions:{name:uuid}}
+    match /tasteLabKeySyncR25/{uid} {
+      allow get: if owner(uid);
+      allow create, update: if owner(uid)
+        && request.resource.data.keys().hasOnly(['schemaVersion','consentedAt','providers','revisions'])
+        && request.resource.data.schemaVersion == 2
+        && request.resource.data.providers is map
+        && request.resource.data.revisions is map
+        && request.resource.data.providers.size() <= 32
+        && request.resource.data.revisions.size() == request.resource.data.providers.size();
+      allow delete: if owner(uid);
+    }
+    // Legacy key store (read for recovery, owner only).
+    match /tasteLabProviderKeysV1/{uid} {
+      allow get, create, update, delete: if owner(uid);
+    }
+    match /tasteLabProviderKeySetupV1/{docId} {
+      allow get: if googleUser();
     }
   }
 }

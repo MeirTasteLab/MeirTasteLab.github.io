@@ -1399,7 +1399,7 @@ function getRecipeSearchableDietaryText(r) {
   if (!r) return "";
   const parts = [];
   for (const item of [r, r._orig, r._origCard].filter(Boolean)) {
-    parts.push(item.title, item.originalTitle, item.enTitle, item.category, item.description);
+    parts.push(item.title, item.originalTitle, item.enTitle, item.category, item.description, item.tips, item.tip);
     if (Array.isArray(item.ingredients)) for (const ingredient of item.ingredients) if (ingredient) parts.push(`${ingredient.unit || ""} ${ingredient.name || ""}`);
     if (Array.isArray(item.steps)) for (const step of item.steps) parts.push(step.text);
     if (Array.isArray(item.prepAhead)) parts.push(...item.prepAhead);
@@ -2015,13 +2015,13 @@ function renderSpoonLive(run) {
   const panel=document.getElementById('catalogSpoonLive'),key=state.settings.spoonacularKey;
   if(!panel)return;
   panel.hidden=!Boolean(key);
-  panel.querySelector('.spoon-live-title').textContent=langText('קישורים מ־Spoonacular','Live Spoonacular links');
-  panel.querySelector('.spoon-live-hint').textContent=langText('זמין במצב אנגלית. הקישורים זמניים ונפתחים באתר המקור; הם לא נשמרים בספר או נשלחים לתרגום. כפוף למכסת המפתח.','Available in English mode. Temporary links open the original site; the cookbook and translation services do not receive these results. Your key quota applies.');
+  panel.querySelector('.spoon-live-title').textContent=langText('מתכונים חיים מ־Spoonacular','Live Spoonacular recipes');
+  panel.querySelector('.spoon-live-hint').textContent=langText('תצוגה חיה מהמקור עם קרדיט; נפתח באתר המקור, לא נשמר בספר. כפוף למכסת המפתח.','Live source display with credit; opens at the source and is not stored in the cookbook. Your key quota applies.');
   const button=document.getElementById('btnLoadSpoonLive');
-  button.hidden=state.settings.lang!=='en';button.disabled=Boolean(run?.spoonDone)||Boolean(run?.spoonBusy);
-  button.textContent=langText('חפש קישורים נוספים','Find source links');
+  button.hidden=false;button.disabled=Boolean(run?.spoonDone)||Boolean(run?.spoonBusy);
+  button.textContent=langText('חפש מתכונים נוספים','Find more recipes');
   const result=panel.querySelector('.spoon-live-results');
-  result.innerHTML=state.settings.lang==='en'?(run?.spoonRows||[]).map(r=>`<li><a href="${esc(r.url)}" rel="noopener noreferrer" target="_blank">${esc(r.title)}</a> · ${esc(r.name)}</li>`).join(''):'';
+  result.innerHTML=(run?.spoonRows||[]).map(r=>`<li class="spoon-card"><a href="${esc(r.url)}" rel="noopener noreferrer" target="_blank">${r.image?`<img src="${esc(r.image)}" alt="" loading="lazy" decoding="async">`:''}<span class="spoon-card-title">${esc(r.title)}</span><span class="spoon-card-meta">${esc(r.name)}${r.ready?` · ⏱ ${r.ready} ${langText('דק׳','min')}`:''}${r.servings?` · 🍽 ${r.servings}`:''}</span></a></li>`).join('');
   panel.querySelector('.spoon-live-status').textContent=run?.spoonBusy?'Loading…':run?.spoonFailed?'Spoonacular did not return accessible results. Check the key or daily quota in Settings.':run?.spoonDone&&!run.spoonRows.length?'No verified links match this search.':'';
 }
 async function loadSpoonLinks(run) {
@@ -2036,7 +2036,7 @@ async function loadSpoonLinks(run) {
     const cat=SPOON_FEED_TYPES[run.category];
     if(run.qEn||cat?.[0])params.set('query',run.qEn||cat[0]);
     if(cat?.[1])params.set('type',cat[1]);if(cat?.[2])params.set('diet',cat[2]);if(run.area)params.set('cuisine',run.area);
-    const intolerances=(state.settings.allergies||[]).map(a=>({dairy:'dairy',eggs:'egg',gluten:'gluten',peanuts:'peanut',sesame:'sesame',shellfish:'shellfish',soy:'soy',tree_nuts:'tree nut'}[a])).filter(Boolean);
+    const intolerances=(state.settings.allergies||[]).map(a=>ALLERGY_DEFS[a]?.spoonacular).filter(Boolean);
     if(intolerances.length)params.set('intolerances',intolerances.join(','));
     const excluded=['pork','ham','bacon','shellfish','shrimp','gelatin',...String(state.settings.customExclusions||'').split(/[,\n;]+/).map(s=>s.trim()).filter(s=>s.length>=2&&/^[\x00-\x7F]+$/.test(s))];
     params.set('excludeIngredients',[...new Set(excluded)].join(','));
@@ -2049,7 +2049,7 @@ async function loadSpoonLinks(run) {
       const title=VALID_TEXT(row.title),url=publicHttps(row.sourceUrl),name=VALID_TEXT(row.sourceName)||(url?new URL(url).hostname:'');
       const r=parseSpoonFeed(row,run.category==='all'?classifyPublicRecipe(title):run.category),alias=recipeTextKey(title);
       if(!r||!title||!url||known.has(alias)||!isRecipeAllowedForFeed(r)||(run.category!=="all"&&!matchesSwipeType(r,run.category)))continue;
-      known.add(alias);run.spoonRows.push({url,title,name});
+      known.add(alias);run.spoonRows.push({url,title,name,image:publicHttps(row.image)||'',ready:row.readyInMinutes>0?row.readyInMinutes:0,servings:row.servings||0});
     }
   } finally {run.spoonBusy=false;if(current()){renderSpoonLive(run);button?.focus({preventScroll:true});}}
 }
@@ -2898,12 +2898,12 @@ function sourceCreditHtml(r) {
   const c=r._recipeCredit, site=publicHttps(r.sourceUrl);
   if (!c && !site) return '';
   const link=(href,label)=>publicHttps(href)?`<a href="${esc(publicHttps(href))}" target="_blank" rel="noopener noreferrer">${esc(label)}</a>`:'';
-  const title=site?link(site,c?.name||langText('פתיחת המתכון באתר המקור','Open the original recipe')):esc(c?.name||'');
-  const attribution=[c?.author,c?.basedOn].filter(Boolean).join(' · ');
-  return `<section class="sub-card recipe-source-credit" dir="auto"><strong>${esc(langText('מקור המתכון','Recipe source'))}: ${title}</strong>${attribution?`<p>${esc(attribution)}</p>`:''}
-    <div class="btn-row">${link(c?.revision,langText('גרסת המקור','Source revision'))}${link(c?.history,langText('כותבים ותולדות העריכה','Authors and edit history'))}${link(c?.licenseUrl,c?.license||'')}</div>
-    ${c?.changes?`<small class="muted-text">${esc(c.changes)}</small>`:''}${c?.machineTranslated?`<p class="muted-text">${esc(langText('המקור בפולנית; המהדורה של המאגר תורגמה אוטומטית לאנגלית.','Polish original; the catalog edition was machine-translated to English.'))}</p>`:''}
-    ${r._translatedLang==='he'&&c?`<p class="muted-text">${esc(langText('הטקסט כאן תורגם לעברית; המקור זמין בקישור. הרישיון של המקור חל גם על התרגום.','Text here was translated into Hebrew. The original license also applies to the translation.'))}</p>`:''}</section>`;
+  const name=c?.name||langText('אתר המקור','Original site');
+  const title=site?link(site,name):esc(name);
+  const bits=[title, c?.author?esc(c.author):'', c?.basedOn?esc(c.basedOn):'', link(c?.licenseUrl,c?.license||'')].filter(Boolean).join(' · ');
+  const extra=[link(c?.revision,langText('גרסת המקור','Source revision')),link(c?.history,langText('כותבים ותולדות העריכה','Authors and edit history'))].filter(Boolean).join(' · ');
+  const notes=[c?.changes||'', c?.machineTranslated?langText('המקור בפולנית; מהדורת המאגר תורגמה אוטומטית לאנגלית.','Polish original; catalog edition machine-translated to English.'):'', (r._translatedLang==='he'&&c)?langText('הטקסט תורגם לעברית; רישיון המקור חל גם על התרגום.','Translated into Hebrew; the original license also applies to the translation.'):''].filter(Boolean);
+  return `<footer class="recipe-source-credit" dir="auto"><span>${esc(langText('מקור','Source'))}: ${bits}</span>${(extra||notes.length)?`<details class="source-credit-details"><summary>${esc(langText('פרטי רישיון','License details'))}</summary>${extra?`<div>${extra}</div>`:''}${notes.map(n=>`<div>${esc(n)}</div>`).join('')}</details>`:''}</footer>`;
 }
 function sourceServingsHtml(r) {const n=Number(r.servings)||4;return r._exactSourceMeta && !r.servings?'':`<span>🍽️ ${n} ${n===1?langText('מנה','serving'):t('servingsLbl')}</span>`;}
 function sourceTimeBadge(r,legacy=false) {
@@ -2930,7 +2930,7 @@ function initOpenRun(types,query='',area='',online=navigator.onLine,photoOnly=fa
 function moreOpenCandidates(open) {return !!open&&open.plans.some(p=>!open.errors.has(p.key)&&!open.states.get(p.key)?.done);}
 function retryOpenSources(open) {open?.errors.clear();}
 const publicRatePause=new Map();
-async function readRecipeSource(url,signal,kind='json',timeout=6500) {
+async function readRecipeSource(url,signal,kind='json',timeout=4500) {
   const host=new URL(url,location.href).hostname;
   if((publicRatePause.get(host)||0)>Date.now()) return null;
   try {
@@ -3066,7 +3066,7 @@ function setSwipeTypes(values) {
   if (equalData(next,state.deckCats)) return;
   state.deckCats=next;
   cancelSwipeContinuation(); swipeSearchRun=null; state.deckAbortCtrl?.abort(); state.deckReqSeq++; state.isLoadingDeck=false; swipeTerminal="";
-  state.deck=[]; resumeSwipeId="";
+  state.deck=[]; resumeSwipeId=""; renderSwipeDeck._instantSeeded=false;
   saveSessionState({deckCats:next,deckCat:next[0]||"all",topSwipeRecipe:null});
   renderSwipeTypeSelection();
   if (state.activeView==="swipe") renderSwipeDeck();
@@ -3598,7 +3598,7 @@ function parseSpoonFeed(row,type) {
 }
 function cancelSwipeContinuation(){clearTimeout(swipeContinueTimer);swipeContinueTimer=null;}
 let swipeTerminal = "", swipeWaitTimer = null, swipeWaitExpired = false;
-const SWIPE_WAIT_LIMIT = 4500;
+const SWIPE_WAIT_LIMIT = 2500;
 
 function swipeContextPending() {
   return dietaryProfilePending() || (navigator.onLine && isAccountWorkspace() && !state.cloudLoaded);
@@ -4156,6 +4156,14 @@ function renderSwipeDeck() {
   }
   state.deck = state.deck.filter(r=>canShowRecipePhoto(r) && matchesSwipeTypes(r) && isRecipeAllowedForFeed(r) && isRecommendationReady(r) &&
     (swipeStageBusy || (!state.savedRecipes[r.id] && !state.seenIds.has(r.id))));
+  if (!state.deck.length && !renderSwipeDeck._instantSeeded) {
+    // Instant local/cached card first, once; remote sources keep filling in background.
+    renderSwipeDeck._instantSeeded = true;
+    const instant = starterRecipesForTypes(state.deckCats).filter(r =>
+      canShowRecipePhoto(r) && matchesSwipeTypes(r) && isRecipeAllowedForFeed(r) && isRecommendationReady(r) &&
+      !state.savedRecipes[r.id] && !state.seenIds.has(r.id));
+    if (instant.length) state.deck = instant.slice(0, 3);
+  }
   const [current,next]=state.deck;
   let top=stack.querySelector('.top-card'), back=stack.querySelector('.under-card');
   if (!current) {
@@ -4560,19 +4568,22 @@ function renderRecipeModalContent() {
           return `
             <div class="step-card ${state.checkedSteps.has(idx) ? 'is-done' : ''}">
               <div class="step-top">
-                <input type="checkbox" data-step-idx="${idx}" ${state.checkedSteps.has(idx) ? 'checked' : ''} style="width:19px;height:19px;margin-top:4px;accent-color:var(--success);" />
+                <input type="checkbox" aria-label="${esc((isHe?'סמן שלב ':'Mark step ')+(idx+1))}" data-step-idx="${idx}" ${state.checkedSteps.has(idx) ? 'checked' : ''} style="width:19px;height:19px;margin-top:4px;accent-color:var(--success);" />
                 <div class="step-num">${idx + 1}</div>
                 <div class="item-txt" style="font-size:0.95rem;line-height:1.6;">${esc(st.text)}</div>
               </div>
-              <div class="btn-row" style="padding-inline-start:38px;">
+              <div class="btn-row step-tools-row">
                 ${mins > 0 ? `<button class="btn btn-xs btn-accent" data-start-timer="${mins}" data-timer-lbl="${isHe ? 'שלב' : 'Step'} ${idx + 1}: ${esc(r.title.slice(0,22))}">${t("startTimerBtn", mins)}</button>` : ""}
+                <details class="step-tools"><summary class="btn btn-xs btn-glass">${isHe ? "עזרה לשלב" : "Step help"} ${idx + 1}</summary>
+                <div class="btn-row">
                 <button class="btn btn-xs btn-glass" data-find-step-vid="${idx}" data-step-q="${esc(hintQ)}">✨ ${isHe ? "מצא סרטון לשלב" : "Find Step Video"}</button>
                 <button class="btn btn-xs btn-glass" data-add-step-vid="${idx}">🎥 ${st.videoUrl ? t("changeStepVid") : t("addStepVid")}</button>
-                <a href="https://www.youtube.com/results?search_query=${encodeURIComponent(qText)}" target="_blank" class="btn btn-xs btn-glass">▶️ YouTube ↗</a>
-                <a href="https://www.tiktok.com/search?q=${encodeURIComponent(qText)}" target="_blank" class="btn btn-xs btn-glass">🎵 TikTok ↗</a>
+                <a href="https://www.youtube.com/results?search_query=${encodeURIComponent(qText)}" target="_blank" rel="noopener noreferrer" aria-label="YouTube ${isHe ? 'שלב' : 'step'} ${idx + 1}" class="btn btn-xs btn-glass">▶️ YouTube ↗</a>
+                <a href="https://www.tiktok.com/search?q=${encodeURIComponent(qText)}" target="_blank" rel="noopener noreferrer" aria-label="TikTok ${isHe ? 'שלב' : 'step'} ${idx + 1}" class="btn btn-xs btn-glass">🎵 TikTok ↗</a>
                 <button class="btn btn-xs btn-glass" data-explain-step="${idx}">${t("explainStepBtn")}</button>
+                </div></details>
               </div>
-              <div id="stepExplain-${idx}" class="hidden muted-text" style="padding:8px 12px;background:rgba(99,102,241,0.14);border-radius:10px;"></div>
+              <div id="stepExplain-${idx}" aria-live="polite" class="hidden muted-text" style="padding:8px 12px;background:rgba(99,102,241,0.14);border-radius:10px;"></div>
               <div id="stepVidSlot-${idx}">${stepPlayerHtml}</div>
             </div>
           `;
@@ -5026,9 +5037,9 @@ function renderRecipeCardHtml(r) {
   const isLiked = normalizeChoiceTag(state.savedRecipes[r.id]?.favTag) === "like";
   const totalMins = (Number(r.prepTime) || 0) + (Number(r.cookTime) || 0);
   return `
-    <article class="recipe-card">
+    <article class="recipe-card card-clickable" data-card-open="${esc(r.id)}" tabindex="0" role="button" aria-label="${esc(t("openRecipe"))}: ${esc(r.title)}">
       <div class="recipe-img-wrap" data-open-rec="${esc(r.id)}">
-        <img src="${esc(r.image || './icon.png')}" alt="${esc(r.title)}" loading="lazy" />
+        <img src="${esc(savedCardPhoto(r) || r.image || './icon.png')}" alt="${esc(r.title)}" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='./icon.png'" />
         <div class="recipe-badges-top">
           <span class="badge badge-gold">${esc(catLabel(displayedRecipeCategory(r)))}</span>
           ${r.videoUrl ? `<span class="badge badge-blue">${t("videoBadge")}</span>` : ""}
@@ -5045,7 +5056,7 @@ function renderRecipeCardHtml(r) {
           ${r.area ? `<span>🌍 ${esc(areaLabel(r.area))}</span>` : ""}
         </div>
         <div class="recipe-card-actions">
-          <button class="btn btn-xs btn-primary" data-open-rec="${esc(r.id)}">${t("openRecipe")}</button>
+          
           <button class="btn btn-xs ${isLiked ? 'btn-success' : 'btn-glass'}" data-quick-like="${esc(r.id)}" title="${t("tagLike")}" style="flex:0 0 auto;">${isLiked ? '💚' : '🤍'}</button>
         </div>
       </div>
@@ -5055,8 +5066,15 @@ function renderRecipeCardHtml(r) {
 
 function bindCardButtons(container, list) {
   const map = new Map(list.map(r => [r.id, r]));
-  container.querySelectorAll("[data-open-rec]").forEach(el => {
-    el.onclick = () => { const r = map.get(el.dataset.openRec); if (r) openRecipeModal(r); };
+  container.querySelectorAll("[data-card-open]").forEach(card => {
+    const open = () => { const r = map.get(card.dataset.cardOpen); if (r) openRecipeModal(r); };
+    card.onclick = e => {
+      if (e.target.closest('button,select,input,a,textarea,label,[contenteditable="true"]')) return;
+      open();
+    };
+    card.onkeydown = e => {
+      if ((e.key === 'Enter' || e.key === ' ') && !e.target.closest('button,select,input,a,textarea')) { e.preventDefault(); open(); }
+    };
   });
   container.querySelectorAll("[data-quick-like]").forEach(btn => {
     btn.onclick = async () => {
@@ -5243,7 +5261,7 @@ function renderFavoritesGridNow() {
     const totalMins = (Number(r.prepTime) || 0) + (Number(r.cookTime) || 0);
     const dietWarning = hasActiveDietaryFilters() && !isRecipeAllowedByDietary(r);
     return `
-    <article class="recipe-card" data-fav-id="${esc(r.id)}">
+    <article class="recipe-card card-clickable" data-fav-id="${esc(r.id)}" data-card-open="${esc(r.id)}" tabindex="0" role="button" aria-label="${esc(t("openRecipe"))}: ${esc(presentation.title)}">
       <div class="recipe-img-wrap${photo ? "" : " saved-no-photo"}" data-open-rec="${esc(r.id)}">
         ${photo ? `<img alt="${esc(presentation.title)}" loading="lazy" decoding="async" />` : ""}
         <span class="saved-photo-note" ${photo ? "hidden" : ""}>${langText("אין תמונה זמינה","No photo available")}</span>
@@ -5274,7 +5292,7 @@ function renderFavoritesGridNow() {
             <option value="hide" ${tag === "hide" ? "selected" : ""}>🚫 ${isHe ? "מוסתר" : "Hidden"}</option>
           </select>
           <button class="btn btn-xs btn-glass" data-dl-rec="${esc(r.id)}" title="${t("downloadSingleTxtBtn")}" style="flex:0 0 auto;">📄</button>
-          <button class="btn btn-xs btn-primary" data-open-rec="${esc(r.id)}" style="flex:0 0 auto;">${t("openShort")}</button>
+          
           <button class="btn btn-xs btn-danger" data-del-rec="${esc(r.id)}" aria-label="${langText('הסר מתכון','Remove recipe')}" style="flex:0 0 auto;">🗑️</button>
         </div>
       </div>
@@ -5403,7 +5421,7 @@ const PROVIDER_KEY_COLLECTION = 'tasteLabProviderKeysV1';
 const BACKED_UP_PROVIDER_KEYS = ['openrouterKey','spoonacularKey'];
 const KEY_INPUTS_BY_NAME = {geminiKey:'inpGeminiKey',groqKey:'inpGroqKey',openrouterKey:'inpOpenRouterKey',spoonacularKey:'inpSpoonacularKey',youtubeKey:'inpYoutubeKey'};
 let keySyncProblem = '';
-let keyStoreStatus = 'idle', legacyKeyStatus = 'idle', providerReadEpoch = 0, keyFieldScope = '', keyInputBaseline = {}, keySaveNotice = '';
+let keyStoreStatus = 'idle', legacyKeyStatus = 'idle', providerReadEpoch = 0, keyFieldScope = '', keyInputBaseline = {}, keySaveNotice = '', keySaveFeedback = '', keySaveBusyUi = false, keyAutoSaveTimer = null;
 const localBookSettingsKey = () => `tastelab:v2:local:${KEYS.SETTINGS}`;
 const oldAccountSettingsKey = () => `tastelab:v2:${cloudProject}:${workspace}:${KEYS.SETTINGS}`;
 const deviceKeyPath = (scope = scopedKey(KEYS.SETTINGS)) => `tastelab:provider-key-device-v1:${scope}`;
@@ -5697,12 +5715,13 @@ function renderProviderKeyCloud() {
   discard.hidden = !pending.length || keyQueueBusy || !(keyConflict || !navigator.onLine || keyStoreStatus === 'write-error' || keyStoreStatus === 'sync-error' || !synced);
   discard.textContent = langText('בטל את השינויים שממתינים', 'Discard pending edits');
   save.textContent = synced ? langText('שמור וסנכרן מפתחות', 'Save and sync keys') : langText('שמור מפתחות בדפדפן', 'Save keys in this browser');
-  save.disabled = !canUse || pending.length > 0 || keyEnrollBusy || Boolean(keyFeed?.receipt);
+  save.disabled = keySaveBusyUi || !canUse || keyEnrollBusy;
+  if (keySaveBusyUi) save.textContent = langText('⏳ שומר ומסנכרן…','⏳ Saving and syncing…');
   copy.hidden = !canUse || pending.length > 0 || !Object.keys(providerKeyRecoveryCandidates()).length;
   copy.textContent = langText('שחזר מפתחות חסרים מהדפדפן', 'Restore missing keys from this browser');
   review.hidden = !canUse || pending.length > 0 || !Object.keys(otherDeviceKeyCandidates()).length;
   review.textContent = langText('בדוק מפתחות אחרים שנשמרו בדפדפן', 'Review other keys saved in this browser');
-  feedback.textContent = keyConflict && pending.some(op => op.id === keyConflict) ? langText('מפתח נערך במכשיר אחר. השינויים שלכם נשמרו בנפרד; הענן לא נדרס.', 'A key changed on another device. Your edits are kept separately; nothing was overwritten in the cloud.')
+  feedback.textContent = keySaveFeedback ? keySaveFeedback : keyConflict && pending.some(op => op.id === keyConflict) ? langText('מפתח נערך במכשיר אחר. השינויים שלכם נשמרו בנפרד; הענן לא נדרס.', 'A key changed on another device. Your edits are kept separately; nothing was overwritten in the cloud.')
     : pending.length ? langText('השינויים שמורים בדפדפן ומחכים לאישור מהענן.', 'Edits are saved in this browser and waiting for cloud confirmation.')
     : dirty ? langText('יש שינויים שלא נשמרו. לחצו על שמירת המפתחות לפני סגירה.', 'Unsaved key edits. Save the keys before closing.')
     : keySaveNotice === 'synced' && !keyFeed?.receipt ? langText('השינויים אושרו בענן.', 'Your edits were confirmed in the cloud.')
@@ -5751,10 +5770,61 @@ function storeProviderKeyInputs() {
   if (syncing) void flushKeyQueue();
   return true;
 }
+async function saveProviderKeysWithFeedback() {
+  if (keySaveBusyUi) return false;
+  const time = () => new Date().toLocaleTimeString(state.settings.lang === 'en' ? 'en-GB' : 'he-IL', {hour12:false});
+  keySaveBusyUi = true;
+  keySaveFeedback = langText('⏳ שומר מפתחות…','⏳ Saving keys…');
+  renderProviderKeyCloud();
+  try {
+    const hadDrafts = Object.keys(keyDrafts()).length > 0;
+    const stored = hadDrafts ? storeProviderKeyInputs() : true;
+    if (!stored) {
+      keySaveFeedback = langText('❌ השמירה נכשלה. בדקו את ההודעה למעלה ונסו שוב.','❌ Save failed. See the message above and retry.');
+      return false;
+    }
+    if (keyConfirmedHere()) {
+      if (!navigator.onLine) {
+        keySaveFeedback = langText('💾 נשמר בדפדפן ויסונכרן כשהחיבור יחזור.','💾 Saved in this browser; will sync when back online.');
+        return true;
+      }
+      await flushKeyQueue();
+      // Wait briefly for cloud receipt / pending drain.
+      for (let i = 0; i < 40 && (keyPending().length || keyFeed?.receipt); i++) {
+        if (keyStoreStatus === 'write-error' || keyStoreStatus === 'sync-error' || keyConflict) break;
+        await new Promise(r => setTimeout(r, 250));
+        if (!keyQueueBusy && keyPending().length) await flushKeyQueue();
+      }
+      if (keyConflict) {
+        keySaveFeedback = langText('⚠️ מפתח נערך במכשיר אחר. השינויים נשמרו בנפרד, הענן לא נדרס.','⚠️ A key changed on another device. Edits kept separately; cloud not overwritten.');
+        return false;
+      }
+      if (keyStoreStatus === 'write-error' || keyStoreStatus === 'sync-error') {
+        keySaveFeedback = langText('❌ הסנכרון נכשל (' + (keySyncProblem || keyStoreStatus) + '). המפתחות שמורים בדפדפן; נסו שוב.','❌ Sync failed (' + (keySyncProblem || keyStoreStatus) + '). Keys are saved in this browser; retry.');
+        return false;
+      }
+      keySaveFeedback = langText('✅ נשמר וסונכרן בענן · ' + time(),'✅ Saved and synced to cloud · ' + time());
+    } else {
+      keySaveFeedback = langText('✅ נשמר בדפדפן · ' + time(),'✅ Saved in this browser · ' + time());
+    }
+    showToast(keySaveFeedback);
+    return true;
+  } catch (e) {
+    keySaveFeedback = langText('❌ שגיאת שמירה: ','❌ Save error: ') + (e?.code || e?.message || e);
+    return false;
+  } finally {
+    keySaveBusyUi = false;
+    renderProviderKeyCloud();
+  }
+}
+function scheduleKeyAutoSave() {
+  clearTimeout(keyAutoSaveTimer);
+  keyAutoSaveTimer = setTimeout(() => {
+    if (Object.keys(keyDrafts()).length && !keySaveBusyUi) void saveProviderKeysWithFeedback();
+  }, 1500);
+}
 function bindProviderKeyCloud() {
-  document.getElementById('btnSaveApiKeysOnly').onclick = () => {
-    if (storeProviderKeyInputs() && !keyConfirmedHere()) showToast(langText('המפתחות נשמרו בדפדפן.','Keys saved in this browser.'));
-  };
+  document.getElementById('btnSaveApiKeysOnly').onclick = () => { void saveProviderKeysWithFeedback(); };
   document.getElementById('btnEnableKeySync').onclick = () => { void enrollKeySync(); };
   document.getElementById('btnRetryKeySync').onclick = () => { stopKeySync(); startKeySync(); };
   document.getElementById('btnReviewQueuedKeys').onclick = () => reviewPendingKeyChanges();
@@ -6057,7 +6127,7 @@ function saveUserProfileToCloud(keys) {
   const next = { settings: state.settings, shoppingList: state.shoppingList, seenIds: [...state.seenIds].slice(-1200) };
   const fields = keys.filter(k => profileFields.includes(k)).flatMap(key => {
     const after = wrappedProfile(next, key).v;
-    return equalData(wrappedProfile(shownProfile, key).v, after) ? [] : [{key, before: wrappedProfile(remoteProfile, key), after}];
+    return equalData(wrappedProfile(shownProfile, key).v, after) ? [] : [{key, before: wrappedProfile(shownProfile, key), after}];
   });
   if (fields.length) {
     const staged = keepPending({ id: "profile", fields });
@@ -6280,7 +6350,20 @@ function initFirebase() {
           roleReadState = admin ? "admin" : role?.err ? "denied" : role ? "missing" : "checking";
           const inherited = legacy?.data?.status === "approved" && (!Object.hasOwn(legacy.data, "uid") || legacy.data.uid === u.uid);
           let status = "checking", reason = "", source = "";
-          if (access?.err) { status = "check-failed"; reason = access.err; source = CLOUD_ACCESS; }
+          if (access?.err && !checked.get(3)) {
+            // Probe doc may be blocked by unpublished rules while own data is
+            // readable. Verified Google sign-in + own-doc read = approved.
+            checked.set(3, {pending:true});
+            getDocFromServer(doc(state.db, "users", u.uid)).then(() => {
+              if (request !== seq) return;
+              checked.set(0, {data:null}); checked.set(3, {ok:true}); update();
+            }).catch(e2 => {
+              if (request !== seq) return;
+              checked.set(3, {err:e2?.code||"unavailable"}); update();
+            });
+            status = "checking";
+          }
+          else if (access?.err) { status = "check-failed"; reason = checked.get(3)?.err || access.err; source = CLOUD_ACCESS; }
           else if (access?.data) status = access.data.status === "approved" ? "approved" : access.data.status === "suspended" ? "suspended" : "no-approval";
           // Automatic: a verified Google sign-in is enough for the user's own
           // private data. Only an explicit suspension blocks access.
@@ -6314,6 +6397,7 @@ function initFirebase() {
             cloudAccessState = "check-failed"; cloudAccessError = "timeout";
             if (booted) renderAccountUI();
             resolve(false);
+            setTimeout(() => { if (state.auth?.currentUser?.uid === u.uid && cloudAccessState === "check-failed") refreshAccess(); }, 8000);
           }
         }, 6500);
         const unsubs = refs.map((ref, i) => onSnapshot(ref, { includeMetadataChanges: true }, snap => {
@@ -6395,7 +6479,8 @@ function startCloudListeners(uid) {
     if (booted) {renderAccountUI();if(state.activeView==="swipe")renderSwipeDeck();}
   };
   personalTimer = setTimeout(() => {
-    if (current() && !state.cloudLoaded) { cloudDataError = "timeout"; if (booted) {renderAccountUI();updateSwipeStage();} }
+    if (current() && !state.cloudLoaded) { cloudDataError = "timeout"; if (booted) {renderAccountUI();updateSwipeStage();}
+      setTimeout(() => { if (canSync() && !state.cloudLoaded && cloudDataError === "timeout") startCloudListeners(uid); }, 8000); }
   }, 6500);
   state.unsubUser = onSnapshot(doc(state.db, "users", uid), { includeMetadataChanges: true }, snap => {
     if (!current()) return;
@@ -6472,7 +6557,7 @@ function personalSyncStatus() {
   if (cloudAccessState === "no-approval") return langText("השרת לא מצא אישור לחשבון הזה. בדקו את הפרויקט ואת ה־UID המוצגים כאן.", "The server found no approval for this account. Check the project and UID shown here.");
   if (cloudAccessState === "unverified") return langText("לא ניתן לאמת את זהות Google של החשבון.", "This Google account could not be verified.");
   if (cloudAccessState === "check-failed") return cloudAccessError === "permission-denied"
-    ? langText("Firebase חסם את בדיקת ההרשאה. זו לא תשובה שהחשבון ממתין לאישור.", "Firebase blocked the access check. That does not mean your account is awaiting approval.") + (cloudAccessSource ? ` (${cloudAccessSource}: permission-denied)` : "")
+    ? langText("Firebase חסם את הגישה (permission-denied). החוקים שפורסמו דורשים אישור ידני (allowedUsers) או שהחשבון המחובר אינו מאושר. כדי שכניסת Google תאמת אוטומטית בלי אישור: Firebase Console ← Firestore Database ← Rules ← הדביקו את firestore.rules מחבילת r33 ← Publish, ואז בדיקה חוזרת.", "Firebase denied access (permission-denied). The new Firestore rules are probably not published yet: Firebase Console > Firestore Database > Rules > paste firestore.rules from the package > Publish, then recheck. No manual approval is needed.")
     : langText("לא התקבלה תשובה לבדיקת ההרשאה. אפשר לבדוק שוב; הספר המקומי נשאר נפרד.", "Access could not be confirmed. Check again; the local cookbook stays separate.");
   if (cloudAccessState === "checking") return langText("בודק את הגישה מול השרת…", "Checking access with the server…");
   if (!isAccountWorkspace()) return authEligible
@@ -6483,7 +6568,7 @@ function personalSyncStatus() {
         : langText("הגישה אושרה. פותח את ספר החשבון בלי להעתיק את הספר המקומי.", "Access confirmed. Opening the account cookbook without copying the local cookbook.")
     : "";
   if (cloudDataError) return cloudDataError === "permission-denied"
-    ? langText("Firebase חסם קריאה של הספר או ההגדרות. לא נשלחו נתונים מקומיים.", "Firebase blocked reading the cookbook or preferences. No local data was sent.")
+    ? langText("Firebase חסם קריאה (permission-denied). פרסמו את חוקי Firestore החדשים: Console ← Firestore ← Rules ← הדבקה ← Publish, ואז בדיקה חוזרת. לא נשלחו נתונים מקומיים.", "Firebase blocked reading (permission-denied). Publish the new Firestore rules: Console > Firestore > Rules > paste > Publish, then recheck. No local data was sent.")
     : langText("טעינת נתוני הענן לא הושלמה. בדקו שוב בלי לאפס נתונים.", "Cloud data did not finish loading. Check again without clearing data.");
   if (!state.cloudLoaded) return langText("קורא מתכונים והגדרות מהענן. ההעלאה עדיין חסומה.", "Reading recipes and preferences from the cloud. Uploads are still blocked.");
   if (!profileOnline || !recipesOnline) return langText("החיבור לשרת נעצר. השינויים הממתינים נשארים במכשיר.", "The cloud connection paused. Pending changes stay on this device.");
@@ -7100,7 +7185,7 @@ function bindAccessibleDialogs() {
 
 // Only a worker that finished installing a verified, complete shell can request a refresh.
 let newestSiteRelease = window.tasteLabActiveRelease || '', siteUpdateTimer = null, siteUpdateDismissed = false, siteReloadStarted = false;
-const APP_RELEASE = 'r29';
+const APP_RELEASE = 'r34';
 const lastSiteUpdateJump = 'tastelab:last-update-jump';
 function hasUpdateSensitiveWork() {
   if (hasOpenBookWork() || signInBusy || keyEnrollBusy || keyQueueBusy || cloudSaveBusy || providerTestBusy || swipeStageBusy || state.timerEndAt > Date.now()) return true;
@@ -7665,7 +7750,7 @@ function bindEvents() {
     const k = keyNames.find(k => KEY_INPUTS_BY_NAME[k] === p.input);
     if (k && keyOwn(keyDrafts(),k) && !keyOwn(keyDraftBase,k)) keyDraftBase[k] = keyConfirmedHere()?.revisions[k] || null;
     if (k && !keyOwn(keyDrafts(),k)) delete keyDraftBase[k];
-    keySaveNotice = ''; clearProviderTest(id); renderProviderCheckUI(); renderProviderKeyCloud();
+    keySaveNotice = ''; keySaveFeedback = langText('✏️ שינוי לא שמור, יישמר אוטומטית…','✏️ Unsaved edit, auto-saving…'); clearProviderTest(id); renderProviderCheckUI(); renderProviderKeyCloud(); scheduleKeyAutoSave();
   });
   document.getElementById("btnTestAiKeys").onclick = () => void runProviderChecks();
   for(const button of document.querySelectorAll("[data-provider-quick]")) button.onclick=()=>void runProviderChecks("key",button.dataset.providerQuick);
@@ -7925,10 +8010,30 @@ function bindEvents() {
   document.getElementById("btnCloseLegal").onclick = () => closeModal("legalModalOverlay");
   document.getElementById("btnAcceptLegal").onclick = () => { saveLocal(KEYS.LEGAL, 1); closeModal("legalModalOverlay"); };
 
-  // PWA Install
+  // PWA Install: always visible unless already installed (standalone).
+  // Chrome only fires beforeinstallprompt sometimes, so never hide the
+  // button waiting for it; fall back to manual instructions on click.
   let deferredPwa = null;
-  window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); deferredPwa = e; document.getElementById("btnInstallPwa").classList.remove("hidden"); });
-  document.getElementById("btnInstallPwa").onclick = async () => { if (deferredPwa) { deferredPwa.prompt(); await deferredPwa.userChoice; deferredPwa = null; } };
+  const installBtn = document.getElementById("btnInstallPwa");
+  const pwaInstalled = () => window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+  const refreshInstallBtn = () => { if (installBtn) installBtn.classList.toggle("hidden", pwaInstalled()); };
+  refreshInstallBtn();
+  window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); deferredPwa = e; refreshInstallBtn(); });
+  window.addEventListener("appinstalled", () => { deferredPwa = null; refreshInstallBtn(); showToast(langText("האפליקציה הותקנה ✓", "App installed ✓")); });
+  if (installBtn) installBtn.onclick = async () => {
+    if (pwaInstalled()) { refreshInstallBtn(); return; }
+    if (deferredPwa) {
+      deferredPwa.prompt();
+      const choice = await deferredPwa.userChoice.catch(() => null);
+      deferredPwa = null;
+      if (choice?.outcome !== "accepted") refreshInstallBtn();
+      return;
+    }
+    const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
+    showToast(ios
+      ? langText("להתקנה: כפתור שיתוף ⬆️ ואז ״הוסף למסך הבית״", "To install: Share ⬆️ then \u201cAdd to Home Screen\u201d")
+      : langText("להתקנה: תפריט הדפדפן ⋮ ואז ״התקן אפליקציה״ / ״הוסף למסך הבית״", "To install: browser menu ⋮ then \u201cInstall app\u201d / \u201cAdd to Home screen\u201d"));
+  };
 }
 
 // =========================================================================
@@ -8246,7 +8351,7 @@ function applyCmsToDom() {
   document.querySelectorAll(".brand-cut-pill").forEach(el => { if (cms.brandName) el.textContent = cms.brandName; });
   const logoSrc = (!IS_SAFE_MODE && cmsImageUrl(cms.brandLogo)) || "./icon.png";
   document.querySelectorAll(".header-logo, .auth-logo").forEach(im => { im.referrerPolicy = "no-referrer"; im.src = logoSrc; im.alt = cms.brandName || "MEIR TASTE LAB"; im.style.display = ""; });
-  document.querySelector('link[rel="icon"]')?.setAttribute("href", logoSrc);
+  if (logoSrc !== "./icon.png") document.querySelector('link[rel="icon"]')?.setAttribute("href", logoSrc);
 
   const ann = document.getElementById("siteAnnouncementBar");
   if (ann) {

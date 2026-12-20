@@ -1,24 +1,24 @@
 // TasteLab release installer. Versions are cache keys, never repository filenames.
-const RELEASE = "r29";
+const RELEASE = "r34";
 const SCOPE = new URL(self.registration.scope);
 const PREFIX = `tastelab-stable:${SCOPE.href}:`;
 const LEGACY = `tastelab-shell:${SCOPE.href}:`;
 const ENTRIES = {
   "app.js": {
-    "url": "app.js?v=4ba52fd45522b8296b46",
-    "integrity": "sha256-S6Uv1FUiuClrRsJaex3u7bD8cbdyPobA3zs5aNbMCko="
+    "url": "app.js?v=744e337bd266e287f65a",
+    "integrity": "sha256-dE4ze9Jm4of2WtedYmGaq6MoBdu8AMN28EpJO2VCdVg="
   },
   "icon-192.png": {
     "url": "icon-192.png",
-    "integrity": "sha256-OnJr1MLFSuwDDnt1ZNACwaZFlYQYZZFkETUqYVmOnxU="
+    "integrity": "sha256-577jTWYy5v+tzOar39PcyvJx7JfpLhlWK7yQVRwroBA="
   },
   "icon.png": {
     "url": "icon.png",
-    "integrity": "sha256-iJV5coGUi9gzCCes/2KT2KW2226f+VTXh23cnoxVVAs="
+    "integrity": "sha256-0onK6OSA+OvpIlnuTlx81weAqOEwvotkzam50PgS4Tk="
   },
   "index.html": {
     "url": "index.html",
-    "integrity": "sha256-0N3dBy5PL+1cZc/77k33t1aQ89z9rptWRDOmvc5YTnI="
+    "integrity": "sha256-q+Sv1uXw9f++WzlaHNUCpvdq/v9dyLSc5wvv8cahij0="
   },
   "manifest.json": {
     "url": "manifest.json",
@@ -37,8 +37,8 @@ const ENTRIES = {
     "integrity": "sha256-Q5nbZWuPUzoWjhiDuO+18fns/nmTAcyQqDMadvOOqN8="
   },
   "styles.css": {
-    "url": "styles.css?v=7041b33164d59c6fd1d1",
-    "integrity": "sha256-cEGzMWTVnG/R0eR+k4+nTliSqbiTBIAYuObuEYJfMfo="
+    "url": "styles.css?v=abfd9a059a9359bda5b6",
+    "integrity": "sha256-q/2aBZqTWb2ltuqz48yc7G3QDE9P5iapEGW2aY6f/ZI="
   },
   "discover-source-frenchtoast.webp": {
     "url": "discover-source-frenchtoast.webp",
@@ -53,7 +53,7 @@ const ENTRIES = {
     "integrity": "sha256-Hm2jctVbrYLAXUJHtxRUgTC9Asugc1wL440UQOGbyOg="
   }
 };
-const CACHE = PREFIX + RELEASE + ':' + "b41056a012f34a498fe8f5893616da9cf853941a57a8d97fea6f90b576746eb0";
+const CACHE = PREFIX + RELEASE + ':' + "ab7ba5bf8a0610c6a37a7bc2c1cebfc5e903c03f4a11193de312f0faa50bc93b";
 const absolute = file => new URL(file, SCOPE).href;
 const SHELL = absolute('index.html');
 const COMPLETE = absolute('__tastelab_ready__');
