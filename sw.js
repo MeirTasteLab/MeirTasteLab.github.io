@@ -1,12 +1,12 @@
 // TasteLab release installer. Versions are cache keys, never repository filenames.
-const RELEASE = "r45";
+const RELEASE = "r48";
 const SCOPE = new URL(self.registration.scope);
 const PREFIX = `tastelab-stable:${SCOPE.href}:`;
 const LEGACY = `tastelab-shell:${SCOPE.href}:`;
 const ENTRIES = {
   "app.js": {
-    "url": "app.js?v=e5d266908bd7c0dc6cb7",
-    "integrity": "sha256-5dJmkIvXwNxst0SH0WaX2S8QAc4ZGAMY394WCM1xGgM="
+    "url": "app.js?v=e31c8eac7926b9d96f28",
+    "integrity": "sha256-4xyOrHkmudlvKEUNGjaLv+2FhULOvm9zCDrLs29ZneU="
   },
   "icon-192.png": {
     "url": "icon-192.png",
@@ -18,7 +18,7 @@ const ENTRIES = {
   },
   "index.html": {
     "url": "index.html",
-    "integrity": "sha256-fksHPX/ZuF2UyTGv7984cEOoOHYKZ1U47y1oJTQHwYY="
+    "integrity": "sha256-ZosUQyYJRUmA9s8CnNjNuX8fLLeI/XU4fwuXNuhp1UI="
   },
   "manifest.json": {
     "url": "manifest.json",
@@ -37,8 +37,8 @@ const ENTRIES = {
     "integrity": "sha256-Q5nbZWuPUzoWjhiDuO+18fns/nmTAcyQqDMadvOOqN8="
   },
   "styles.css": {
-    "url": "styles.css?v=cc83dfad52cceee78ea7",
-    "integrity": "sha256-zIPfrVLM7ueOp12uePzyt4Bse2lMHIVIwycwVgEEX5Y="
+    "url": "styles.css?v=49d8295e34e8cd1d9d07",
+    "integrity": "sha256-SdgpXjTozR2dB/G9nKLU6QtgWLNqWufKoulLJHvbzTY="
   },
   "discover-source-frenchtoast.webp": {
     "url": "discover-source-frenchtoast.webp",
@@ -61,7 +61,7 @@ const ENTRIES = {
     "integrity": "sha256-e8CJAuc0oGR0VdI80LsrjtTmoMIe4q7k1MCAy4ohrvo="
   }
 };
-const CACHE = PREFIX + RELEASE + ':' + "11d8f69f5b1f0c7d79a0127bb51bddfeb112c36eebe42ab9fef67d7e6b925568";
+const CACHE = PREFIX + RELEASE + ':' + "19d880105b48cf89285254c10adb40d323a5af70ebac4ca32693270fc92168dc";
 const absolute = file => new URL(file, SCOPE).href;
 const SHELL = absolute('index.html');
 const COMPLETE = absolute('__tastelab_ready__');
@@ -100,7 +100,7 @@ self.addEventListener('message', event => {
 });
 
 // Keep old caches while tabs/installations using their files can still be open.
-self.addEventListener('activate', event => event.waitUntil((async()=>{await self.clients.claim();const names=await caches.keys();await Promise.all(names.filter(n=>n!==CACHE&&(n.startsWith(PREFIX)||n.startsWith(LEGACY))).map(n=>caches.delete(n)));})()));
+self.addEventListener('activate', event => event.waitUntil((async()=>{await self.clients.claim();const names=await caches.keys();await Promise.all(names.filter(n=>n!==CACHE&&n!=='tastelab-src-images'&&(n.startsWith(PREFIX)||n.startsWith(LEGACY))).map(n=>caches.delete(n)));})()));
 
 function navigationResponse(response) {
   const headers = new Headers(response.headers);
@@ -137,7 +137,19 @@ self.addEventListener('fetch', event => {
   const req = event.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
-  if (!IN_SCOPE(url)) return;
+  if (!IN_SCOPE(url)) {
+    // r47: runtime cache for cross-origin source recipe images (incl. opaque
+    // CORS-blocked responses) so a quota end never removes a shown photo.
+    if (req.destination === 'image' || /\.(?:jpe?g|png|webp)(?:\?|$)/i.test(url.pathname)) {
+      event.respondWith((async () => {
+        const cache = await caches.open('tastelab-src-images');
+        const hit = await cache.match(req);
+        const refresh = fetch(req).then(async res => { if (res.ok || res.type === 'opaque') { try { await cache.put(req, res.clone()); } catch {} } return res; }).catch(() => hit);
+        return hit || refresh;
+      })());
+    }
+    return;
+  }
   const file = relative(url);
   const navigation = req.mode === 'navigate' && (file === '' || file === 'index.html');
   const versioned = /^(?:app\.js|styles\.css|open-recipes\.json)$/.test(file) && /^\?v=[0-9a-f]{20}$/.test(url.search);

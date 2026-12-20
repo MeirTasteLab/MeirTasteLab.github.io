@@ -2693,10 +2693,18 @@ async function discoverMultiPlatformVideos(recipeTitle, extraQuery = "", origina
   if (noKeyVerified.length) return noKeyVerified;
   // Phase 2 (supplement only, when keys exist): YouTube / Gemini web search.
   const keyed = [], pushKeyed = collect(keyed), reqs = [];
-  if (state.settings.youtubeKey) {
-    reqs.push(
-      fetchWithTimeout(`https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoEmbeddable=true&maxResults=6&q=${encodeURIComponent(searchLocal)}&key=${encodeURIComponent(state.settings.youtubeKey)}`, {}, 5000)
-        .then(r => { if(!r.ok&&[401,403,429].includes(r.status))rotateKey('youtubeKey',state.settings.youtubeKey,r.status); return r.ok ? r.json() : null; })
+  if (poolFor('youtubeKey').length) {
+    reqs.push((async () => {
+      const tried=new Set();
+      while(true){
+        const cur=activePoolKey('youtubeKey'); if(!cur||tried.has(cur))return null; tried.add(cur);
+        const r=await fetchWithTimeout(`https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoEmbeddable=true&maxResults=6&q=${encodeURIComponent(searchLocal)}&key=${encodeURIComponent(cur)}`, {}, 5000).catch(()=>null);
+        if(!r)return null;
+        if(r.ok)return r.json().catch(()=>null);
+        if([401,402,403,429].includes(r.status)&&rotateKey('youtubeKey',cur,r.status))continue; // quota ended: next key retries this search
+        return null;
+      }
+    })()
         .then(d => (d?.items || []).forEach(it => {
           const vid = it.id?.videoId;
           if (vid) pushKeyed({ platform: "YouTube", title: it.snippet?.title || "", thumb: it.snippet?.thumbnails?.medium?.url || "", url: `https://www.youtube.com/watch?v=${vid}` });
@@ -3868,11 +3876,15 @@ function updateSwipeStage() {
   const srcStatus=document.getElementById("swipeSourceStatus");
   if(srcStatus){
     if(swipeTerminal==="cooldown")updateSwipeStage._cooldownAt=Date.now();
-    const show=!empty&&(["cooldown","seeking","network","photos"].includes(swipeTerminal)||state.isLoadingDeck||!!swipeContinueTimer||Date.now()-(updateSwipeStage._cooldownAt||0)<60000);
+    // r48: background refill is silent — no "searching in background" text.
+    // Status line only on error/quota, with the card still visible.
+    const show=!empty&&(["cooldown","network","photos"].includes(swipeTerminal)||Date.now()-(updateSwipeStage._cooldownAt||0)<60000);
     srcStatus.hidden=!show;
-    if(show)srcStatus.textContent=(swipeTerminal==="cooldown"||Date.now()-(updateSwipeStage._cooldownAt||0)<60000)
-      ? langText("מקור אחד מגביל בקשות כרגע · ממשיכים ממקורות אחרים, החיפוש יתחדש אוטומטית","One source is rate-limiting · continuing from other sources, search resumes automatically")
-      : langText("מחפש עוד מתכונים ברקע…","Looking for more recipes in the background…");
+    if(show)srcStatus.textContent=swipeTerminal==="network"
+      ? langText("חלק מהמקורות לא הגיבו · ממשיכים ממקורות אחרים","Some sources did not respond · continuing from other sources")
+      : swipeTerminal==="photos"
+      ? langText("חלק מתמונות המקור לא נטענו · ממשיכים לנסות מהמקור","Some source photos did not load · still retrying from the source")
+      : langText("מקור אחד מגביל בקשות כרגע · ממשיכים ממקורות אחרים, החיפוש יתחדש אוטומטית","One source is rate-limiting · continuing from other sources, search resumes automatically");
   }
 }
 
@@ -3943,8 +3955,86 @@ function balanceDeckTail(){
 }
 // r44: AI image for recipes with NO source image. Clearly labeled, never a source photo.
 const AI_IMAGE_CACHE_KEY='tastelab:ai-images-v1';
-function aiImageCacheRead(){try{return JSON.parse(localStorage.getItem(AI_IMAGE_CACHE_KEY)||'{}')||{};}catch{return{};}}
+function aiImageCacheRead(){try{const c=JSON.parse(localStorage.getItem(AI_IMAGE_CACHE_KEY)||'{}')||{};let dirty=false;for(const k of Object.keys(c)){if(String(c[k]?.url||'').includes('image.pollinations.ai')){delete c[k];dirty=true;}}if(dirty)localStorage.setItem(AI_IMAGE_CACHE_KEY,JSON.stringify(c));return c;}catch{return{};}}
+// r46: Pollinations free limit returns a placeholder bee image ("Free limit
+// reached, 1 free image every 45 seconds") that LOADS fine, so a load check
+// passed it and it was displayed/cached as the recipe image. Fetch once,
+// validate dimensions/hash, pace 46s, never cache/display the placeholder.
+const POLLI_PACE_MS=()=>Number(globalThis.TASTELAB_POLLI_PACE_MS??46000);
+let polliLastAt=0,polliChain=Promise.resolve();
+function polliGate(){const run=async()=>{const wait=polliLastAt+POLLI_PACE_MS()-Date.now();if(wait>0)await new Promise(r=>setTimeout(r,wait));polliLastAt=Date.now();};polliChain=polliChain.then(run,run);return polliChain;}
+function blobHash(buf){let h=5381;const b=new Uint8Array(buf);for(let i=0;i<b.length;i+=97)h=((h<<5)+h+b[i])>>>0;return b.length+':'+h;}
+function badImageHashes(){try{return new Set(JSON.parse(localStorage.getItem('tastelab:bad-ai-images')||'[]'));}catch{return new Set();}}
+function rememberBadImageHash(h){try{const s=badImageHashes();s.add(h);localStorage.setItem('tastelab:bad-ai-images',JSON.stringify([...s].slice(-20)));}catch{}}
+async function fetchValidatedAiImage(url){
+  await polliGate();
+  const res=await fetch(url,{referrerPolicy:'no-referrer'});
+  if(!res.ok)return null;
+  const type=res.headers.get('content-type')||'';
+  if(type&&!type.startsWith('image/'))return null;
+  const blob=await res.blob();
+  if(blob.size<8000)return null;
+  const hash=blobHash(await blob.arrayBuffer());
+  if(badImageHashes().has(hash))return null;
+  let bmp=null;try{bmp=await createImageBitmap(blob);}catch{}
+  const w=bmp?.width||0,h=bmp?.height||0;
+  // Requested 768x768; the limit placeholder has different dimensions.
+  if(w&&h&&(w!==768||h!==768)){rememberBadImageHash(hash);return null;}
+  const dataUrl=await new Promise((resolve,reject)=>{const fr=new FileReader();fr.onload=()=>resolve(fr.result);fr.onerror=reject;fr.readAsDataURL(blob);});
+  return downscaleDataUrl(dataUrl).catch(()=>dataUrl);
+}
 function aiImageCacheWrite(id,url){try{const c=aiImageCacheRead();c[id]={url,at:Date.now()};const keys=Object.keys(c).sort((a,b)=>(c[b].at||0)-(c[a].at||0));for(const k of keys.slice(24))delete c[k];localStorage.setItem(AI_IMAGE_CACHE_KEY,JSON.stringify(c));}catch{}}
+
+// r47: persistent SOURCE image cache. A recipe that has a source photo must
+// never lose it when a provider quota ends: the image bytes are cached in
+// IndexedDB (keyed by source URL, attribution kept with the recipe) and
+// served from cache first; network only refreshes in the background.
+// Quota/network failure NEVER deletes a cached image. LRU cap ~60 images /
+// ~24MB. CORS-blocked hosts fall back to the service-worker runtime image
+// cache (opaque responses). Cloud: recipe+source-URL metadata already syncs
+// with saved recipes; image bytes stay local (Firestore doc limits).
+const SRC_IMG_MEM=new Map(); let srcImgDb=null, srcImgLoaded=false; const srcImgWork=new Set();
+function srcImgOpen(){return new Promise(res=>{try{const q=indexedDB.open('tastelab-images',1);q.onupgradeneeded=()=>q.result.createObjectStore('src',{keyPath:'url'});q.onsuccess=()=>res(q.result);q.onerror=()=>res(null);}catch{res(null);}});}
+async function loadSrcImageCache(){
+  if(srcImgLoaded)return; srcImgLoaded=true;
+  srcImgDb=await srcImgOpen(); if(!srcImgDb)return;
+  const rows=await new Promise(res=>{try{const out=[];const cur=srcImgDb.transaction('src').objectStore('src').openCursor();cur.onsuccess=()=>{const c=cur.result;if(c){out.push(c.value);c.continue();}else res(out);};cur.onerror=()=>res(out);}catch{res([]);}});
+  rows.sort((a,b)=>(b.at||0)-(a.at||0));
+  let bytes=0; const keep=[];
+  for(const r of rows){if(keep.length>=60||bytes+(r.dataUrl?.length||0)>24*1024*1024)continue;keep.push(r);bytes+=r.dataUrl.length;SRC_IMG_MEM.set(r.url,r.dataUrl);}
+  const keepUrls=new Set(keep.map(r=>r.url));
+  for(const r of rows)if(!keepUrls.has(r.url))try{srcImgDb.transaction('src','readwrite').objectStore('src').delete(r.url);}catch{}
+  paintCachedSrcImages();
+}
+function paintCachedSrcImages(){
+  document.querySelectorAll('img[data-src-url]').forEach(img=>{const c=SRC_IMG_MEM.get(img.dataset.srcUrl);if(c&&img.src!==c)img.src=c;});
+}
+async function cacheSourceImage(url){
+  if(!url||!/^https?:/.test(url)||SRC_IMG_MEM.has(url)||srcImgWork.has(url))return SRC_IMG_MEM.get(url)||null;
+  srcImgWork.add(url);
+  try{
+    const res=await fetch(url,{referrerPolicy:'no-referrer'}); // CORS hosts; SW caches opaque otherwise
+    if(!res.ok)return null;
+    const blob=await res.blob();
+    if(!blob.type.startsWith('image/')||blob.size<2000||blob.size>8*1024*1024)return null;
+    const raw=await new Promise((resolve,reject)=>{const fr=new FileReader();fr.onload=()=>resolve(fr.result);fr.onerror=reject;fr.readAsDataURL(blob);});
+    const dataUrl=await downscaleDataUrl(raw).catch(()=>raw);
+    SRC_IMG_MEM.set(url,dataUrl);
+    if(!srcImgDb)srcImgDb=await srcImgOpen();
+    if(srcImgDb)try{srcImgDb.transaction('src','readwrite').objectStore('src').put({url,dataUrl,at:Date.now()});}catch{}
+    paintCachedSrcImages();
+    return dataUrl;
+  }catch{return null;}finally{srcImgWork.delete(url);}
+}
+// Serve cached bytes first; otherwise the source URL while caching behind it.
+function cachedSrc(url){
+  if(!url||url.startsWith('data:')||url.startsWith('./'))return url;
+  const hit=SRC_IMG_MEM.get(url);
+  if(hit)return hit;
+  void loadSrcImageCache().then(()=>{if(!SRC_IMG_MEM.has(url))void cacheSourceImage(url);});
+  return url;
+}
+
 function aiImagePrompt(r){
   const ings=(r.ingredients||[]).slice(0,8).map(i=>i.name).filter(Boolean).join(', ');
   return `Professional food photography of ${r.originalTitle||r.title}, a kosher dish made with ${ings}. Served on a simple plate, natural light, appetizing, no text, no people, no pork, no shellfish, no meat and dairy together.`;
@@ -3957,7 +4047,7 @@ async function generateAiRecipeImage(r){
   // Quota/auth failure rotates to the next key in the same pool and retries
   // THIS card, then the next provider, then one full retry round — a card is
   // never left with an empty hero while any pool key/provider can answer.
-  for(let round=0;round<2;round++){
+  for(let round=0;round<3;round++){
     // 1) Gemini image model, his own key pool, cooled-down keys last
     let pool=[]; try{pool=[...(poolFor('geminiKey')||[])];}catch{}
     try{pool.sort((a,b)=>(keyCooldowns['geminiKey:'+a]||0)-(keyCooldowns['geminiKey:'+b]||0));}catch{}
@@ -3977,9 +4067,11 @@ async function generateAiRecipeImage(r){
     // 2) Pollinations free image (no key), verified; 3) turbo model route
     for(const model of ['flux','turbo']){
       const url=`https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=768&height=768&nologo=true&seed=${seed+round*7919}&model=${model}`;
-      if(await verifyImageLoads(url,25000)){aiImageCacheWrite(r.id,url);return url;}
+      try{const dataUrl=await fetchValidatedAiImage(url);if(dataUrl){aiImageCacheWrite(r.id,dataUrl);return dataUrl;}}catch{}
     }
-    if(round===0)await new Promise(res=>setTimeout(res,1500));
+    // Limit placeholder / quota: pacing gate already waits 46s before the
+    // next Pollinations request; retry rounds until a real image arrives.
+    if(round<2)await new Promise(res=>setTimeout(res,2000));
   }
   throw new Error('ai-image-unavailable');
 }
@@ -3999,7 +4091,7 @@ function markAiImageCard(r,url){
 }
 const aiImageWork=new Set();
 function ensureAiImage(r){
-  if(!r||r._aiImageUrl||aiImageWork.has(r.id))return;
+  if(!r||r._aiImageUrl||aiImageWork.has(r.id)||sourceImageOf(r))return; // source image exists: never AI
   aiImageWork.add(r.id);
   generateAiRecipeImage(r).then(url=>{
     if(!url)return;markAiImageCard(r,url);
@@ -4011,15 +4103,17 @@ function ensureAiImage(r){
 // (quota), cached, clearly labeled; Gemini pool rotation -> Pollinations ->
 // turbo model inside generateAiRecipeImage, so quota end never dead-ends.
 const aiCardRecipes=new Map(); const aiCardQueue=[]; let aiCardActive=0, aiCardObserver=null;
+function sourceImageOf(r){const c=[r?.image,r?._sourcePhoto];for(const v of c)if(isRealPhotoUrl(v))return v;return '';}
 function aiCardHeroHtml(r,photo,title){
-  if(photo)return `<img src="${esc(photo)}" alt="${esc(title||r.title)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" data-card-photo-for="${esc(r.id)}" />`;
+  if(!photo)photo=sourceImageOf(r); // has source image: always it first, retry it, never AI
+  if(photo)return `<img src="${esc(cachedSrc(photo))}" data-src-url="${esc(photo)}" alt="${esc(title||r.title)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" data-card-photo-for="${esc(r.id)}" />`;
   aiCardRecipes.set(r.id,r);
   const cached=aiImageCacheRead()[r.id]?.url;
   if(cached)return `<img src="${esc(cached)}" alt="${esc(title||r.title)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" data-ai-image-img="${esc(r.id)}" />`;
   return `<span class="saved-photo-note ai-image-pending" data-ai-image-for="${esc(r.id)}">${langText('⏳ יוצר תמונה ב־AI לפי המתכון…','⏳ Creating an AI image for this recipe…')}</span>`;
 }
 function aiCardBadgeHtml(r,photo){
-  if(photo)return '';
+  if(photo||sourceImageOf(r))return '';
   return aiImageCacheRead()[r.id]?.url?`<span class="badge source-card-badge ai-image-badge">${langText('תמונה שנוצרה ב־AI לפי המתכון','AI-generated image')}</span>`:'';
 }
 function paintAiCardImage(id,url){
@@ -4042,15 +4136,34 @@ function pumpAiCardQueue(){
 }
 function observeAiImageCards(root){
   if(!root?.querySelectorAll)return;
-  // A real source photo that fails to load falls back to AI generation.
+  // r46: a real source photo that fails (quota/network) is retried as a
+  // SOURCE photo with backoff — AI generation is only for recipes with no
+  // source image at all. Status shown while retrying.
   root.querySelectorAll('img[data-card-photo-for]').forEach(img=>{
-    if(img.dataset.aiFallbackBound)return; img.dataset.aiFallbackBound='1';
+    if(img.dataset.sourceRetryBound)return; img.dataset.sourceRetryBound='1';
+    img.addEventListener('load',()=>{const u=img.dataset.srcUrl||img.dataset.sourceSrc;if(u&&!img.src.startsWith('data:'))void cacheSourceImage(u);});
     img.addEventListener('error',()=>{
-      const id=img.dataset.cardPhotoFor, wrap=img.closest('.recipe-img-wrap'); if(!wrap)return;
-      const card=wrap.closest('[data-card-open]'); const r=aiCardRecipes.get(id)||state.discoverList.find(x=>x.id===id)||state.savedRecipes[id];
-      img.remove();
-      if(r){aiCardRecipes.set(id,r);const note=document.createElement('span');note.className='saved-photo-note ai-image-pending';note.dataset.aiImageFor=id;note.textContent=langText('⏳ יוצר תמונה ב־AI לפי המתכון…','⏳ Creating an AI image for this recipe…');wrap.prepend(note);observeAiImageCards(wrap);}
-    },{once:true});
+      const cached=SRC_IMG_MEM.get(img.dataset.srcUrl||img.dataset.sourceSrc||'');
+      if(cached&&img.src!==cached){img.src=cached;return;} // quota ended: cached source image stays
+      const wrap=img.closest('.recipe-img-wrap'); if(!wrap||img.dataset.retrying)return;
+      img.dataset.retrying='1';
+      const original=img.dataset.srcUrl||img.dataset.sourceSrc||img.src; img.dataset.sourceSrc=original;
+      let note=wrap.querySelector('.source-photo-retry-note');
+      if(!note){note=document.createElement('span');note.className='saved-photo-note source-photo-retry-note';wrap.prepend(note);}
+      const delays=[5000,15000,45000,60000];
+      const attempt=n=>{
+        if(!img.isConnected)return;
+        note.textContent=langText(`⏳ טוען תמונה מהמקור… ניסיון נוסף בעוד ${Math.round(delays[Math.min(n,delays.length-1)]/1000)} שנ׳`,'⏳ Loading source photo… retrying soon');
+        setTimeout(()=>{
+          if(!img.isConnected)return;
+          const sep=original.includes('?')?'&':'?';
+          img.onload=()=>{note.remove();delete img.dataset.retrying;};
+          img.onerror=()=>attempt(n+1);
+          img.src=original+sep+'retry='+(n+1)+'-'+Date.now();
+        },delays[Math.min(n,delays.length-1)]);
+      };
+      attempt(0);
+    });
   });
   const pending=[...root.querySelectorAll('[data-ai-image-for]')];
   if(!pending.length)return;
@@ -4248,6 +4361,7 @@ const readyRecipePhotos=new Map(), preparedSwipeImages=new Map(), badRecipePhoto
 function canShowRecipePhoto(r) {if(r?._aiImageCard)return true;const src=recommendationPhoto(r);return Boolean(isRealPhotoUrl(src)&&!badRecipePhotos.has(src));}
 async function checkRecipePhoto(r) {
   const src=recommendationPhoto(r);
+  if (src&&SRC_IMG_MEM.has(src)) return true; // cached source image survives quota end
   if (!src || badRecipePhotos.has(src)) return false;
   if (readyRecipePhotos.has(src)) return readyRecipePhotos.get(src);
   const promise=new Promise(resolve=>{
@@ -4257,7 +4371,7 @@ async function checkRecipePhoto(r) {
       if(resolved) return;
       resolved=true;
       clearTimeout(timer);image.onload=image.onerror=null;
-      if(ok) rememberSource(preparedSwipeImages,src,image,14);
+      if(ok){rememberSource(preparedSwipeImages,src,image,14);void cacheSourceImage(src);}
       else badRecipePhotos.add(src);
       resolve(ok);
     };
@@ -4267,7 +4381,7 @@ async function checkRecipePhoto(r) {
       // Keep the loaded element for the first card so no-store image servers need only one request.
       image.decode().then(()=>finish(true),()=>finish(false));
     };
-    image.onerror=()=>finish(false);image.src=src;
+    image.onerror=()=>finish(SRC_IMG_MEM.has(src));image.src=cachedSrc(src);
   });
   rememberSource(readyRecipePhotos,src,promise,64);
   return promise;
@@ -4304,6 +4418,7 @@ function rememberPhotoCache(recipe){
   if(!['themealdb','myplate','wikibooks_he','cocktaildb'].includes(recipe?.source)||recipe._emergencyLocal)return; // cache source recipes only
   const photo=recommendationPhoto(recipe);
   if(!validCachedPhoto(recipe,photo))return;
+  void cacheSourceImage(photo);
   const rows=loadPhotoCache().filter(e=>e.recipe.id!==recipe.id);
   rows.push({recipe:compactCachedRecipe(recipe),photo,meta:swipePhotoProof.get(recipe)?.meta||{},ts:Date.now()});
   photoCacheMemo=rows.slice(-PHOTO_CACHE_MAX);
@@ -4447,7 +4562,7 @@ function buildSwipeCardHtml(r) {
       <div class="card-gradient-overlay"></div>
       <div class="card-top-bar">
         <span class="badge badge-gold" dir="auto">${esc(type)}</span>
-        ${meta.aiImage?`<span class="badge source-card-badge ai-image-badge">${langText('תמונה שנוצרה ב־AI לפי המתכון','AI-generated image')}</span>`:photo?`<span class="badge source-card-badge">${(meta.emergency||r._emergencyLocal)?langText('חירום · צילום מהאתר','Emergency · on-site photo'):meta.local?(r.source==='starter'?langText('צילום מהאתר','Site photo'):'Wikibooks · '+langText('שמור באתר','offline copy')):r.source==='myplate'?'MyPlate.food':r.source==='spoonacular'?'Spoonacular':r.source==='wikibooks_he'?langText('ויקיספר בעברית','Hebrew Wikibooks'):r.source==='cocktaildb'?'TheCocktailDB':'TheMealDB'}</span>`:""}
+        ${meta.aiImage?`<span class="badge source-card-badge ai-image-badge">${langText('תמונה שנוצרה ב־AI לפי המתכון','AI-generated image')}</span>`:(meta.emergency||r._emergencyLocal)?`<span class="badge source-card-badge">${langText('חירום · צילום מהאתר','Emergency · on-site photo')}</span>`:""}
         ${r.matchScore ? `<span class="badge badge-match">${t("matchPct", r.matchScore)}</span>` : ""}
       </div>
     </div>
@@ -4461,7 +4576,7 @@ function buildSwipeCardHtml(r) {
       ${swipeMetadataHtml(r,meta)}
       ${meta.description && r.description ? `<p class="card-overview" dir="auto">${esc(r.description)}</p>` : ""}
       <div class="card-language-note" ${hasUntranslatedCardFields(r) ? "" : "hidden"}>${langText("⏳ מתרגם לעברית…", "⏳ Translating…")}</div>
-      <div class="card-tap-hint">${langText("למתכון המלא ›", "Full recipe ›")}</div>
+      <div class="card-source-row">${recipeSourceChipHtml(r)}<span class="card-tap-hint">${langText("למתכון המלא ›", "Full recipe ›")}</span></div>
     </div>`;
 }
 
@@ -4482,11 +4597,12 @@ function createSwipeCardEl(r, isTop) {
       poster.replaceWith(prepared);poster=prepared;
     } else {
       if (isTop) poster.fetchPriority="high";
-      poster.src=photo;
+      poster.dataset.srcUrl=photo; poster.src=cachedSrc(photo); void cacheSourceImage(photo);
     }
   }
   const omitImage=()=>{
     if(r._aiImageCard){r._aiImageError=true;const st=card.querySelector('.card-ai-image-status');if(st)st.textContent=langText('יצירת תמונת AI לא הצליחה כרגע · המתכון זמין','AI image failed for now · recipe available');return;}
+    if(photo&&SRC_IMG_MEM.has(photo)){const im=card.querySelector('img');if(im&&im.src!==SRC_IMG_MEM.get(photo)){im.src=SRC_IMG_MEM.get(photo);return;}}
     if(photo) {badRecipePhotos.add(photo);preparedSwipeImages.delete(photo);}
     if(!card.isConnected) return;
     rememberSource(getSwipeSearchRun(state.deckCats).photoHeld,r.id,r,32);
@@ -4962,7 +5078,7 @@ function renderRecipeModalContent() {
   const dietCheck = checkRecipeDietaryCompliance(r);
 
   content.innerHTML = `
-    ${(() => {const photo=state.activeView==="swipe" ? recommendationPhoto(r) : (myPlateRecipePhoto(r) || (isRealPhotoUrl(r.image) ? r.image : ""));return photo ? `<img class="modal-hero-img" ${state.activeView==="swipe" ? "data-source-only" : ""} src="${esc(photo)}" alt="${esc(r.title)}" referrerpolicy="no-referrer" />` : "";})()}
+    ${(() => {const photo=state.activeView==="swipe" ? recommendationPhoto(r) : (myPlateRecipePhoto(r) || sourceImageOf(r));return photo ? `<img class="modal-hero-img" ${state.activeView==="swipe" ? "data-source-only" : ""} src="${esc(cachedSrc(photo))}" data-src-url="${esc(photo)}" alt="${esc(r.title)}" referrerpolicy="no-referrer" />` : "";})()}
     <div class="modal-body">
       ${r._catalogIssue === "antiguan-source-gap" ? `<p class="translation-note muted-text" role="note">${langText("הערת מקור: הכותרת מזכירה דג מומלח, אבל המקור אינו מפרט אותו. רשימת הרכיבים מציינת עלי קאללו, ואילו ההוראות מציינות תרד. התרגום שומר על ההבדלים האלה ולא משלים כמויות או שלבים.","Source note: the title mentions saltfish but the source does not list it. The ingredient list names callaloo while the instructions name spinach. Both are shown as written in the source.")}</p>` : ""}
       ${r._translationIncomplete ? `<p class="translation-note muted-text" role="status">${langText("תרגום אינו זמין לכל חלקי המתכון. הטקסט בעמוד שעדיין לא תורגם נשאר בשפת המקור.","Some parts could not be translated and are shown in the original language.")}</p>` : ""}
@@ -5431,7 +5547,7 @@ function renderCookStep() {
   const steps = r?.steps || [];
   if (!steps.length) return;
   const st = steps[state.cookStepIdx];
-  document.getElementById("cookModeCounter").textContent = t("cookStepOf", state.cookStepIdx + 1, steps.length) + ` · ${langText('מקור','Source')}: ${recipeSourceName(r)}` + ((r._aiImage||r._aiImageCard||(!isRealPhotoUrl(savedCardPhoto(r)||r.image)&&aiImageCacheRead()[r.id]?.url))?` · ${langText('תמונה שנוצרה ב־AI לפי המתכון','AI-generated image')}`:'');
+  document.getElementById("cookModeCounter").textContent = t("cookStepOf", state.cookStepIdx + 1, steps.length) + ` · ${langText('מקור','Source')}: ${recipeSourceName(r)}` + ((r._aiImage||r._aiImageCard||(!sourceImageOf(r)&&!savedCardPhoto(r)&&aiImageCacheRead()[r.id]?.url))?` · ${langText('תמונה שנוצרה ב־AI לפי המתכון','AI-generated image')}`:'');
   document.getElementById("cookModeStepText").textContent = st.text;
   const extra = document.getElementById("cookModeExtra");
   if (state.settings.lang==="he" && r && !isRecommendationReady(r,"he") && !extra.querySelector(".cook-translate-status")) {
@@ -5706,6 +5822,7 @@ function savedCardPresentation(r) {
 function savedCardPhoto(r) {
   const photo=VALID_TEXT(r.image);
   if (isRealPhotoUrl(photo)) return photo;
+  if (isRealPhotoUrl(r._sourcePhoto)) return r._sourcePhoto; // source image first, any provider
   // A saved public MyPlate record may carry its matching original source photo separately.
   if (r.isMine || r.source!=="myplate" || !String(r.id).startsWith("usp_")) return "";
   const slug=String(r.id).slice(4);
@@ -5910,7 +6027,7 @@ function renderFavoritesGridNow() {
       const img = card.querySelector("img[data-card-photo-for]");
       if (img) {
         img.referrerPolicy = "no-referrer";
-        img.src = savedCardPhoto(batch[i]);
+        img.dataset.srcUrl = savedCardPhoto(batch[i]); img.src = cachedSrc(img.dataset.srcUrl);
       }
     });
     at += batch.length;
@@ -5989,19 +6106,64 @@ const KEY_INPUTS_BY_NAME = {geminiKey:'inpGeminiKey',groqKey:'inpGroqKey',openro
 let keySyncProblem = '';
 // r43 key pools: multiple own keys per provider, encoded in the existing synced string
 // (plain key if one, "pool:[...]" if many) so Firestore rules/shape stay unchanged.
-const keyPools = {}; const keyCooldowns = {}; const keyStatus = {};
+const keyPools = {}; const keyStatus = {};
+const keyCooldowns = (()=>{try{const o=JSON.parse(localStorage.getItem('tastelab:key-cooldowns')||'{}');const now=Date.now();for(const k of Object.keys(o))if(!(o[k]>now))delete o[k];return o;}catch{return{};}})();
+function saveKeyCooldowns(){try{localStorage.setItem('tastelab:key-cooldowns',JSON.stringify(keyCooldowns));}catch{}}
 function decodeKeyPool(v){ v=typeof v==='string'?v.trim():''; if(v.startsWith('pool:')){try{const a=JSON.parse(v.slice(5)); if(Array.isArray(a))return [...new Set(a.map(x=>String(x).trim()).filter(Boolean))];}catch{}} return v?[v]:[]; }
 function encodeKeyPool(a){ a=[...new Set((a||[]).map(x=>String(x).trim()).filter(Boolean))]; return a.length<=1?(a[0]||''):'pool:'+JSON.stringify(a); }
 function poolFor(field){ if(!keyPools[field]) keyPools[field]=decodeKeyPool(state.settings[field]); return keyPools[field]; }
 function activePoolKey(field){ const pool=poolFor(field), now=Date.now(); return pool.find(k=>(keyCooldowns[field+':'+k]||0)<=now)||pool[0]||''; }
-function rotateKey(field,failedKey,status){ const pool=poolFor(field); const mins=status===429||status===402?60:status===401||status===403?1440:15; keyCooldowns[field+':'+failedKey]=Date.now()+mins*60000; keyStatus[field+':'+failedKey]='HTTP '+status+' · '+new Date(keyCooldowns[field+':'+failedKey]).toLocaleTimeString('he-IL',{hour:'2-digit',minute:'2-digit'}); const next=pool.find(k=>k!==failedKey&&(keyCooldowns[field+':'+k]||0)<=Date.now()); if(next){state.settings[field]=next; renderKeyPools();} return next||''; }
+function rotateKey(field,failedKey,status){ const pool=poolFor(field); const mins=status===429||status===402?60:status===401||status===403?1440:15; keyCooldowns[field+':'+failedKey]=Date.now()+mins*60000; saveKeyCooldowns(); keyStatus[field+':'+failedKey]='HTTP '+status+' · '+new Date(keyCooldowns[field+':'+failedKey]).toLocaleTimeString('he-IL',{hour:'2-digit',minute:'2-digit'}); const next=pool.find(k=>k!==failedKey&&(keyCooldowns[field+':'+k]||0)<=Date.now()); if(next){state.settings[field]=next;} renderKeyPools(); try{showToast(next?langText('🔑 המכסה במפתח נגמרה · עברתי למפתח הבא במאגר','🔑 Key quota ended · switched to next key in pool'):langText('🔑 כל המפתחות במאגר בקירור · יתחדשו אוטומטית','🔑 All pool keys cooling down · will renew automatically'));}catch{} return next||''; }
 window.__tasteLabKeyPool={rotateKey,poolFor,decodeKeyPool,encodeKeyPool,activePoolKey};
 function maskKey(k){ return k.length<=8?'••••':k.slice(0,4)+'…'+k.slice(-4); }
 async function saveKeyPool(field,pool){ keyPools[field]=[...new Set(pool.filter(Boolean))]; const enc=encodeKeyPool(keyPools[field]); const syncing=Boolean(keyConfirmedHere()); const ok=syncing?queueKeyChanges({[field]:enc}):writeLocalProviderKeys({[field]:enc}); if(ok){state.settings[field]=activePoolKey(field); keyInputBaseline[field]=state.settings[field]; const inp=document.getElementById(KEY_INPUTS_BY_NAME[field]); if(inp)inp.value=state.settings[field]; if(syncing)void flushKeyQueue();} renderKeyPools(); return ok; }
-function renderKeyPools(){ for(const [field,inputId] of Object.entries(KEY_INPUTS_BY_NAME)){ const input=document.getElementById(inputId); if(!input)continue; let box=document.getElementById('pool-'+field); if(!box){ box=document.createElement('div'); box.id='pool-'+field; box.className='key-pool'; input.closest('label,div')?.appendChild(box);} const pool=poolFor(field); box.innerHTML=''; const title=document.createElement('div'); title.textContent=langText(`מפתחות נוספים (${pool.length}) · מעבר אוטומטי בכשל/מכסה`,`Extra keys (${pool.length}) · auto-switch on failure/quota`); box.appendChild(title);
- pool.forEach((k,i)=>{ const row=document.createElement('div'); row.className='key-pool-row'; const lab=document.createElement('span'); lab.textContent=(i+1)+'. '+maskKey(k)+(state.settings[field]===k?' ●':'')+(keyStatus[field+':'+k]?' · '+keyStatus[field+':'+k]:''); const ver=document.createElement('button'); ver.type='button'; ver.textContent='✓'; ver.title=langText('בדוק מפתח','Verify key'); ver.onclick=async()=>{ const prov=Object.values(providerChecks).find(x=>x.cfg===field); try{await verifyProviderKey(prov,k); keyStatus[field+':'+k]='✓';}catch(e){keyStatus[field+':'+k]='✕ '+(e.checkStatus||'');} renderKeyPools(); }; const del=document.createElement('button'); del.type='button'; del.textContent='✕'; del.onclick=()=>{void saveKeyPool(field,pool.filter(x=>x!==k));}; row.append(lab,ver,del); box.appendChild(row); });
- const add=document.createElement('input'); add.type='password'; add.placeholder=langText('הוסף מפתח נוסף…','Add another key…'); add.className='key-pool-add'; const btn=document.createElement('button'); btn.type='button'; btn.textContent=langText('➕ הוסף מפתח','➕ Add key'); btn.onclick=()=>{ const v=add.value.trim(); if(v&&!pool.includes(v))void saveKeyPool(field,[...pool,v]); }; box.append(add,btn); } }
-
+function renderKeyPools(){
+  for(const [field,inputId] of Object.entries(KEY_INPUTS_BY_NAME)){
+    const input=document.getElementById(inputId); if(!input)continue;
+    let box=document.getElementById('pool-'+field);
+    if(!box){box=document.createElement('div');box.id='pool-'+field;box.className='key-pool';input.closest('label,div')?.appendChild(box);}
+    const pool=poolFor(field), active=activePoolKey(field), now=Date.now();
+    if(active&&state.settings[field]!==active&&(String(state.settings[field]||'').startsWith('pool:')||(keyCooldowns[field+':'+state.settings[field]]||0)>now))state.settings[field]=active; // cloud-restored pool -> active key
+    box.innerHTML='';
+    const title=document.createElement('div'); title.className='key-pool-title';
+    title.textContent=langText(`🔑 מאגר מפתחות (${pool.length}) — מעבר אוטומטי כשהמכסה נגמרת`,`🔑 Key pool (${pool.length}) — auto-switch when quota ends`);
+    const hint=document.createElement('div'); hint.className='key-pool-hint';
+    hint.textContent=pool.length>1?langText('המפתח הפעיל מסומן בירוק. מפתח שנגמרה לו המכסה עובר לקירור עם שעת חזרה, והבא בתור נכנס מיד.','Active key is green. A key out of quota cools down with a return time; the next takes over immediately.')
+      :langText('הוסף מפתח נוסף כדי שכשהמכסה תיגמר, האתר יעבור אליו לבד בלי לעצור.','Add another key so the site switches automatically when quota ends.');
+    box.append(title,hint);
+    if(!pool.length){const e=document.createElement('div');e.className='key-pool-empty';e.textContent=langText('אין עדיין מפתח שמור לספק הזה.','No saved key for this provider yet.');box.appendChild(e);}
+    pool.forEach((k,i)=>{
+      const cd=keyCooldowns[field+':'+k]||0, cooling=cd>now, isActive=k===active&&!cooling;
+      const row=document.createElement('div'); row.className='key-pool-row'+(isActive?' is-active':'')+(cooling?' is-cooling':'');
+      const lab=document.createElement('span'); lab.className='key-pool-label';
+      const when=cooling?new Date(cd).toLocaleString('he-IL',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'';
+      lab.textContent=`${i+1}. ${maskKey(k)} `;
+      const badge=document.createElement('span'); badge.className='key-pool-badge '+(isActive?'on':cooling?'cool':'ready');
+      badge.textContent=isActive?langText('● פעיל עכשיו','● Active now'):cooling?langText(`⏳ בקירור · חוזר ${when}`,`⏳ Cooling · back ${when}`):langText('מוכן','Ready');
+      lab.appendChild(badge);
+      if(keyStatus[field+':'+k]){const st=document.createElement('span');st.className='key-pool-status';st.textContent=' '+keyStatus[field+':'+k];lab.appendChild(st);}
+      const ver=document.createElement('button'); ver.type='button'; ver.className='btn btn-xs btn-glass'; ver.textContent=langText('✓ בדוק','✓ Verify');
+      ver.onclick=async()=>{ver.disabled=true;ver.textContent=langText('בודק…','Checking…');const prov=Object.values(providerChecks).find(x=>x.cfg===field);
+        try{await verifyProviderKey(prov,k);keyStatus[field+':'+k]=langText('✓ תקין','✓ OK');delete keyCooldowns[field+':'+k];saveKeyCooldowns();}
+        catch(e){const st=e.checkStatus||0;keyStatus[field+':'+k]='✕ '+(st?'HTTP '+st:langText('נכשל','failed'));if([401,402,403,429].includes(st))rotateKey(field,k,st);}
+        renderKeyPools();};
+      const use=document.createElement('button'); use.type='button'; use.className='btn btn-xs btn-glass'; use.textContent=langText('הפעל','Use'); use.disabled=isActive;
+      use.onclick=()=>{delete keyCooldowns[field+':'+k];saveKeyCooldowns();state.settings[field]=k;const inp=document.getElementById(inputId);if(inp)inp.value=k;renderKeyPools();};
+      const del=document.createElement('button'); del.type='button'; del.className='btn btn-xs btn-danger'; del.textContent=langText('🗑 מחק','🗑 Delete');
+      del.onclick=()=>{if(confirm(langText('למחוק את המפתח הזה מהמאגר?','Delete this key from the pool?')))void saveKeyPool(field,pool.filter(x=>x!==k));};
+      row.append(lab,ver,use,del); box.appendChild(row);
+    });
+    const addRow=document.createElement('div'); addRow.className='key-pool-add-row';
+    const add=document.createElement('input'); add.type='password'; add.autocomplete='off';
+    add.placeholder=langText('הדבק מפתח נוסף מאותו ספק…','Paste another key from this provider…'); add.className='key-pool-add input-glass';
+    const btn=document.createElement('button'); btn.type='button'; btn.className='btn btn-xs btn-accent'; btn.textContent=langText('➕ הוסף למאגר','➕ Add to pool');
+    const doAdd=()=>{const v=add.value.trim();if(!v)return;
+      if(pool.includes(v)){try{showToast(langText('המפתח הזה כבר במאגר','This key is already in the pool'));}catch{}return;}
+      void saveKeyPool(field,[...pool,v]);};
+    btn.onclick=doAdd; add.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();doAdd();}};
+    addRow.append(add,btn); box.appendChild(addRow);
+  }
+}
 let keyStoreStatus = 'idle', legacyKeyStatus = 'idle', providerReadEpoch = 0, keyFieldScope = '', keyInputBaseline = {}, keySaveNotice = '', keySaveFeedback = '', keySaveBusyUi = false, keyAutoSaveTimer = null;
 const localBookSettingsKey = () => `tastelab:v2:local:${KEYS.SETTINGS}`;
 const oldAccountSettingsKey = () => `tastelab:v2:${cloudProject}:${workspace}:${KEYS.SETTINGS}`;
@@ -7797,7 +7959,7 @@ function bindAccessibleDialogs() {
 
 // Only a worker that finished installing a verified, complete shell can request a refresh.
 let newestSiteRelease = window.tasteLabActiveRelease || '', siteUpdateTimer = null, siteUpdateDismissed = false, siteReloadStarted = false;
-const APP_RELEASE = 'r45';
+const APP_RELEASE = 'r48';
 const lastSiteUpdateJump = 'tastelab:last-update-jump';
 function hasUpdateSensitiveWork() {
   if (hasOpenBookWork() || signInBusy || keyEnrollBusy || keyQueueBusy || cloudSaveBusy || providerTestBusy || swipeStageBusy || state.timerEndAt > Date.now()) return true;
@@ -10365,6 +10527,7 @@ function initFullCmsEngine() {
   if (!state.isAdmin && state.cms?.legal?.showPopupToGuests !== false && readRaw(KEYS.LEGAL, null) !== 1 && !openOnBoot) {
     document.getElementById("legalModalOverlay").classList.remove("hidden");
   }
+  void loadSrcImageCache();
   document.documentElement.dataset.tastelabReady = APP_RELEASE;
   document.getElementById("bootFallback").hidden = true;
   if (damagedLocalKeys.size) document.getElementById("localRecoveryNotice").hidden = false;

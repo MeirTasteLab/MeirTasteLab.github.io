@@ -1506,6 +1506,9 @@ body.live-edit-mode #cardStack .top-card .card-poster-bg { pointer-events: auto;
 .swipe-shopping-note { border-inline-start:2px solid #fbbf24; padding-inline-start:7px; color:#fde68a; font-size:.76rem; line-height:1.35; }
 #cardStack .card-overview { font-size:.76rem; }
 #cardStack .card-tap-hint { text-align:end; line-height:1.2; }
+.card-source-row{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
+.card-source-row .recipe-source-chip{flex:1 1 auto}
+.card-source-row .card-tap-hint{flex:0 0 auto}
 .swipe-stage:not(.swipe-no-card) { min-height:345px; }
 @media (max-width:375px) {
   #cardStack .card-bottom-info { padding-inline:10px; }
@@ -1657,3 +1660,18 @@ body.live-edit-mode #cardStack .top-card .card-poster-bg { pointer-events: auto;
 
 .recipe-source-chip{font-size:.68rem;color:var(--text-muted,#94a3b8);opacity:.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-inline-size:100%}
 .recipe-source-credit{font-size:.72rem;color:var(--text-muted,#94a3b8);opacity:.9}
+
+/* r47 key pool */
+.key-pool{margin-top:10px;padding:10px;border:1px solid rgba(255,255,255,.12);border-radius:12px;background:rgba(255,255,255,.03)}
+.key-pool-title{font-weight:700;margin-bottom:2px}
+.key-pool-hint{opacity:.75;font-size:.82rem;margin-bottom:8px}
+.key-pool-empty{opacity:.7;font-size:.85rem;margin-bottom:8px}
+.key-pool-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:7px 8px;border-radius:10px;margin-bottom:6px;background:rgba(255,255,255,.04)}
+.key-pool-row.is-active{outline:1px solid #2ecc71;background:rgba(46,204,113,.10)}
+.key-pool-row.is-cooling{opacity:.75}
+.key-pool-label{flex:1;min-width:150px;font-family:monospace}
+.key-pool-badge{font-family:inherit;font-size:.78rem;padding:2px 8px;border-radius:999px;background:rgba(255,255,255,.12)}
+.key-pool-badge.on{background:#2ecc71;color:#062b16;font-weight:700}
+.key-pool-badge.cool{background:#e67e22;color:#2b1600}
+.key-pool-add-row{display:flex;gap:6px;flex-wrap:wrap}
+.key-pool-add{flex:1;min-width:180px}
