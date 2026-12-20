@@ -17,7 +17,7 @@
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
-html { scroll-behavior: smooth; background: #090d16; }
+html { scroll-behavior: smooth; background: #090d16; overflow-x: clip; overscroll-behavior-x: none; }
 body {
   min-height: 100dvh;
   background: radial-gradient(circle at top right, #172038 0%, #090d16 55%, #05070d 100%);
@@ -25,6 +25,8 @@ body {
   font-family: "Heebo", "Outfit", system-ui, -apple-system, sans-serif;
   line-height: 1.55;
   overflow-x: clip;
+  overscroll-behavior-x: none;
+  touch-action: pan-y;
 }
 .hidden, [hidden] { display: none !important; }
 .glass {
@@ -514,7 +516,7 @@ body.is-swipe-view .main-container {
 
 .swipe-stage {
   position: relative; width: 100%; flex: 1; min-height: 270px; max-height: 630px;
-  margin: 0 auto; touch-action: none; user-select: none;
+  margin: 0 auto; touch-action: none; user-select: none; overflow: clip; overscroll-behavior: none;
 }
 .deck-loader {
   position: absolute; inset: 0; display: flex; flex-direction: column;
@@ -1634,3 +1636,6 @@ body.live-edit-mode #cardStack .top-card .card-poster-bg { pointer-events: auto;
   .recipe-card-actions select{flex:1 1 100%}
   #favoritesGrid{grid-template-columns:1fr 1fr;gap:10px}
 }
+
+#view-swipe{overflow-x:clip;overscroll-behavior-x:none;}
+.cook-translate-status{padding:10px 14px;border:1px solid var(--border);border-radius:14px;margin:8px 0;font-weight:700;}

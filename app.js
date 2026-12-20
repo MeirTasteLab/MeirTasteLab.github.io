@@ -451,7 +451,18 @@ const STARTER_RECIPES = [
   houseRecipe("lemon_mint","Drinks","לימונדה עם נענע","Mint lemonade","לימונדה צוננת עם מיץ לימון טרי ונענע.",[["מים קרים",450,"מ״ל"],["מיץ לימון",60,"מ״ל"],["סוכר",2,"כף"],["עלי נענע",8,"יחידות"]],["ערבבו את מיץ הלימון והסוכר עד שהסוכר נמס.","הוסיפו מים קרים ונענע, וערבבו. הגישו עם קרח אם רוצים."],"#5c754b"),
   houseRecipe("apple_ginger","Drinks","משקה תפוחים וג׳ינג׳ר","Apple ginger cooler","משקה תפוחים קר עם ג׳ינג׳ר ולימון.",[["מיץ תפוחים",250,"מ״ל"],["סודה",200,"מ״ל"],["מיץ לימון",1,"כף"],["ג׳ינג׳ר מגורר",1,"כפית"]],["ערבבו מיץ תפוחים, מיץ לימון וג׳ינג׳ר. סננו אם רוצים.","חלקו לכוסות, השלימו בסודה קרה והגישו מיד."],"#6d4131"),
   houseRecipe("tomato_cucumber","Salad","סלט עגבניות ומלפפונים","Tomato and cucumber salad","סלט ירקות קצוץ עם לימון ושמן זית.",[["עגבניות",2,"יחידות"],["מלפפונים",2,"יחידות"],["מיץ לימון",2,"כף"],["שמן זית",1,"כף"],["מלח",1,"קורט"]],["שטפו את הירקות וקצצו לקוביות קטנות.","ערבבו עם מיץ לימון, שמן זית ומלח, והגישו."],"#41573f"),
-  houseRecipe("chickpea_herb","Salad","סלט חומוס ועשבי תיבול","Chickpea and herb salad","סלט גרגירי חומוס מבושלים, מלפפון ופטרוזיליה.",[["גרגירי חומוס מבושלים",250,"גרם"],["מלפפון",1,"יחידה"],["פטרוזיליה קצוצה",3,"כף"],["מיץ לימון",2,"כף"],["שמן זית",1,"כף"]],["סננו את החומוס המבושל וחתכו את המלפפון לקוביות.","ערבבו עם הפטרוזיליה, הלימון ושמן הזית. טעמו ותקנו תיבול."],"#7a6542")
+  houseRecipe("chickpea_herb","Salad","סלט חומוס ועשבי תיבול","Chickpea and herb salad","סלט גרגירי חומוס מבושלים, מלפפון ופטרוזיליה.",[["גרגירי חומוס מבושלים",250,"גרם"],["מלפפון",1,"יחידה"],["פטרוזיליה קצוצה",3,"כף"],["מיץ לימון",2,"כף"],["שמן זית",1,"כף"]],["סננו את החומוס המבושל וחתכו את המלפפון לקוביות.","ערבבו עם הפטרוזיליה, הלימון ושמן הזית. טעמו ותקנו תיבול."],"#7a6542"),
+  houseRecipe("chicken_paprika","Chicken","עוף בפפריקה ובצל","Paprika chicken with onion","עוף ביתי ברוטב פפריקה עשיר.",[["שוקי עוף",4,"יחידות"],["בצל פרוס",2,"יחידות"],["פפריקה מתוקה",1,"כף"],["שמן",2,"כף"],["מלח ופלפל",1,"לפי הטעם"]],["טגנו את הבצל בשמן עד הזהבה.","הוסיפו פפריקה ואת העוף, כסו במים ובשלו כ־45 דקות עד שהעוף רך."],"#6d4131"),
+  houseRecipe("beef_stew","Beef","תבשיל בקר עם ירקות שורש","Beef stew with root vegetables","בקר רך בבישול איטי עם גזר ותפוחי אדמה.",[["בקר לקוביות",600,"גרם"],["גזר",3,"יחידות"],["תפוחי אדמה",3,"יחידות"],["בצל",1,"יחידה"],["פפריקה",1,"כפית"]],["צרבו את הבקר מכל הצדדים.","הוסיפו ירקות, תבלינים ומים, ובשלו על אש קטנה כשעתיים עד ריכוך."],"#5c3a2e"),
+  houseRecipe("fish_lemon","Seafood","דג אפוי בלימון ועשבי תיבול","Baked fish with lemon and herbs","פילה דג עדין בתנור עם לימון.",[["פילה דג לבן",4,"יחידות"],["לימון",1,"יחידה"],["שמן זית",2,"כף"],["פטרוזיליה",2,"כף"]],["הניחו את הדג בתבנית עם לימון, שמן זית ועשבי תיבול.","אפו ב־200 מעלות כ־15 דקות עד שהדג מתפרק בקלות."],"#3f5a6d"),
+  houseRecipe("pasta_tomato","Pasta","פסטה ברוטב עגבניות ושום","Pasta in tomato garlic sauce","פסטה פשוטה וטעימה ברוטב עגבניות.",[["פסטה",400,"גרם"],["עגבניות מרוסקות",400,"גרם"],["שום",3,"שיניים"],["שמן זית",2,"כף"],["בזיליקום",1,"חופן"]],["בשלו את הפסטה במים מומלחים לפי הוראות היצרן.","טגנו שום בשמן זית, הוסיפו עגבניות ובשלו 10 דקות. ערבבו עם הפסטה והבזיליקום."],"#7a3b2e"),
+  houseRecipe("chocolate_cake","Dessert","עוגת שוקולד רכה","Soft chocolate cake","עוגת שוקולד ביתית, רכה ועשירה.",[["קמח",2,"כוסות"],["סוכר",1.5,"כוסות"],["קקאו",0.75,"כוס"],["ביצים",2,"יחידות"],["שמן",0.5,"כוס"],["מים חמים",1,"כוס"]],["ערבבו את כל החומרים לבלילה חלקה.","אפו בתבנית משומנת ב־175 מעלות כ־35 דקות, עד שקיסם יוצא עם פירורים לחים."],"#4a3226"),
+  houseRecipe("veggie_soup","Soup","מרק ירקות ביתי","Homemade vegetable soup","מרק ירקות חם ומנחם.",[["גזר",2,"יחידות"],["קישוא",1,"יחידה"],["תפוח אדמה",1,"יחידה"],["בצל",1,"יחידה"],["פטרוזיליה",2,"כף"]],["קצצו את הירקות וטגנו קלות את הבצל.","הוסיפו ירקות ומים, בשלו 30 דקות ותבלו במלח ופלפל."],"#6d5a2e"),
+  houseRecipe("shakshuka","Breakfast","שקשוקה ביתית","Homemade shakshuka","ביצים ברוטב עגבניות ופלפלים.",[["עגבניות",4,"יחידות"],["פלפל אדום",1,"יחידה"],["ביצים",4,"יחידות"],["שום",2,"שיניים"],["פפריקה",1,"כפית"]],["בשלו עגבניות, פלפל ושום לרוטב סמיך.","שברו את הביצים לרוטב, כסו ובשלו עד שהחלבון מתייצב."],"#7a3b2e"),
+  houseRecipe("lentil_veg","Vegetarian","תבשיל עדשים וירקות","Lentil and vegetable stew","עדשים כתומות עם ירקות ותבלינים.",[["עדשים כתומות",1.5,"כוסות"],["גזר",2,"יחידות"],["בצל",1,"יחידה"],["כמון",1,"כפית"]],["טגנו בצל וגזר, הוסיפו עדשים ומים.","בשלו כ־25 דקות עד שהעדשים רכות, ותבלו."],"#5c6d3a"),
+  houseRecipe("quinoa_vegan","Vegan","קינואה עם ירקות צלויים","Quinoa with roasted vegetables","קינואה אוורירית עם ירקות בתנור.",[["קינואה",1,"כוס"],["בטטה",1,"יחידה"],["קישוא",1,"יחידה"],["שמן זית",2,"כף"]],["צלו את הירקות ב־200 מעלות כ־25 דקות.","בשלו את הקינואה, ערבבו עם הירקות ושמן הזית."],"#4f6d4a"),
+  houseRecipe("rice_side","Side","אורז לבן אוורירי","Fluffy white rice","אורז בסיסי שמתאים לכל מנה.",[["אורז",2,"כוסות"],["מים",3,"כוסות"],["מלח",1,"כפית"],["שמן",1,"כף"]],["שטפו את האורז וטגנו קלות בשמן.","הוסיפו מים ומלח, כסו ובשלו על אש קטנה 18 דקות. הניחו 10 דקות וערבבו במזלג."],"#6d6a4a"),
+  houseRecipe("bruschetta","Starter","ברוסקטה עגבניות","Tomato bruschetta","לחם קלוי עם עגבניות ובזיליקום.",[["לחם",4,"פרוסות"],["עגבניות",2,"יחידות"],["שום",1,"שן"],["בזיליקום",6,"עלים"],["שמן זית",1,"כף"]],["קלו את הלחם ושפשפו בשום.","קצצו עגבניות עם בזיליקום ושמן זית, והניחו על הלחם."],"#6d4a3a")
 ];
 
 // Original TasteLab recipes, in both site languages. No key, external image, or duplicate shuffle IDs.
@@ -2087,12 +2098,19 @@ async function fetchGlobalRecipes({query='',category='all',area='',more=false}={
       if(!candidate.length)return;
       for(let i=0;i<candidate.length&&current();i+=4){
         const batch=candidate.slice(i,i+4);
-        const prepared=lang==='he'?await Promise.all(batch.map(r=>prepareHebrewRecommendation(r).catch(()=>null))):batch.map(r=>bundledDrinkLanguage(r,lang));
+        const prepared=lang==='he'?batch:batch.map(r=>bundledDrinkLanguage(r,lang));
         if(!current())return;
-        run.held ||= prepared.includes(null);
-        batch.forEach((r,n)=>{if (prepared[n]) run.used.add(r.id);});
-        state.discoverList=uniqueCatalogRecipes([...state.discoverList,...prepared.filter(r=>r&&isRecipeAllowedForFeed(r)&&isRecommendationReady(r,lang))]);
+        batch.forEach(r=>run.used.add(r.id));
+        state.discoverList=uniqueCatalogRecipes([...state.discoverList,...prepared.filter(r=>r&&isRecipeAllowedForFeed(r))]);
         if(state.discoverList.length)renderDiscoverGrid();
+        if(lang==='he')for(const r of batch){
+          if(isRecommendationReady(r,lang))continue;
+          void prepareHebrewRecommendation(r).then(item=>{
+            if(!item||!current())return;
+            const idx=state.discoverList.findIndex(x=>x.id===r.id);
+            if(idx>=0){state.discoverList[idx]=item;renderDiscoverGrid();}
+          }).catch(()=>{});
+        }
       }
     };
     if(!append&&!area){
@@ -3302,7 +3320,7 @@ function localDiscoverPhotoCredit(r) {
   return `<p class="recipe-photo-credit">${esc(langText('צילום מהמתכון המקורי','Photo from the original recipe'))}: <a href="${esc(original)}" target="_blank" rel="noopener noreferrer">${esc(row.photo)} · ${esc(row.author)}</a> · <a href="${esc(row.photoLicense[1])}" target="_blank" rel="noopener noreferrer">${esc(row.photoLicense[0])}</a> · WebP</p>`;
 }
 
-const SWIPE_QUEUE_GOAL=4;
+const SWIPE_QUEUE_GOAL=10;
 const SWIPE_RATE={meal:{minute:16,burst:5,spacing:450},plate:{minute:14,burst:3,spacing:1150,day:80}};
 const swipeRateMemory=new Map(), swipeSourcePaused=new Map();
 const swipePauseStorage=source=>`tastelab:recipe-backoff-v1:${source}`;
@@ -3334,7 +3352,7 @@ async function swipeApiRead(source,url,detail,signal) {
   swipeRateMemory.set(source,entries.slice(-130));
   try {localStorage.setItem(`tastelab:recipe-read-budget-v1:${source}`,JSON.stringify(entries.slice(-130)));} catch {}
   try {
-    return await fetchWithTimeout(url,{signal,credentials:'omit',referrerPolicy:'no-referrer'},5000,async r=>{
+    return await fetchWithTimeout(url,{signal,credentials:'omit',referrerPolicy:'no-referrer'},3000,async r=>{
       if(r.status===429||r.status===402){
         const value=r.headers.get('retry-after'), num=value?Number(value):NaN;
         const parsed=Number.isFinite(num)?num*1000:Date.parse(value||'')-Date.now();
@@ -3598,7 +3616,7 @@ function parseSpoonFeed(row,type) {
 }
 function cancelSwipeContinuation(){clearTimeout(swipeContinueTimer);swipeContinueTimer=null;}
 let swipeTerminal = "", swipeWaitTimer = null, swipeWaitExpired = false;
-const SWIPE_WAIT_LIMIT = 2500;
+const SWIPE_WAIT_LIMIT = 900;
 
 function swipeContextPending() {
   return dietaryProfilePending() || (navigator.onLine && isAccountWorkspace() && !state.cloudLoaded);
@@ -3616,8 +3634,7 @@ async function withSwipeTranslationSlot(work) {
 }
 function visibleSwipeCard() {
   const top=state.deck[0], card=document.querySelector('#cardStack .top-card:not(.exiting-card)');
-  const poster=card?.querySelector('.card-poster-bg');
-  return top && card?.swipeRecipe===top && poster?.complete && poster.naturalWidth>0 && poster.currentSrc===recommendationPhoto(top) && canShowRecipePhoto(top) && matchesSwipeTypes(top) && isRecipeAllowedForFeed(top) && isRecommendationReady(top) ? card : null;
+  return top && card?.swipeRecipe===top && matchesSwipeTypes(top) && isRecipeAllowedForFeed(top) ? card : null;
 }
 function clearSwipeWait() { clearTimeout(swipeWaitTimer);swipeWaitTimer=null;swipeWaitExpired=false; }
 function updateSwipeStage() {
@@ -3654,7 +3671,7 @@ function updateSwipeStage() {
     document.getElementById("swipeEmptyHint").textContent=langText(copy[1],copy[3]);
   }
   const retry=document.getElementById("btnRetrySwipeDeck");
-  retry.hidden=!["network","photos","hebrew"].includes(status);
+  retry.hidden=!status||status==="blocked";
   retry.textContent=langText("נסה שוב","Retry unavailable sources");
   const book=document.getElementById("btnSwipeOpenCookbook");
   book.textContent = status==="profile" ? langText("לחשבון","Open Account") : langText("ספר המתכונים", "Cookbook");
@@ -3678,7 +3695,7 @@ function patchSwipeTranslation(recipe) {
     const item = recipe.ingredients?.[Number(el.dataset.ingredientIndex)];
     if (item) el.textContent = item.name;
   }
-  const hint = card.querySelector(".card-language-note"); if (hint) hint.hidden = !hasUntranslatedCardFields(recipe);
+  const hint = card.querySelector(".card-language-note"); if (hint) { hint.hidden = !hasUntranslatedCardFields(recipe); hint.textContent = langText("⏳ מתרגם לעברית…","⏳ Translating…"); }
 }
 
 async function refillSwipeDeck({manual=false}={}) {
@@ -3700,7 +3717,7 @@ async function refillSwipeDeck({manual=false}={}) {
   const aliases=existingRecipeAliases([...state.deck,...Object.values(state.savedRecipes).filter(r=>r?.isMine!==true)]);
   const skipTitle=title=>{const alias=recipeTextKey(title);return Boolean(alias&&(aliases.has(alias)||currentShownSwipeTitles().has(alias)));};
   const publish=r=>{
-    if(!current()||!isRecipeAllowedForFeed(r)||!matchesSwipeTypes(r,selected)||!canShowRecipePhoto(r)||!isRecommendationReady(r,lang)||state.savedRecipes[r.id]||state.seenIds.has(r.id)||state.deck.some(x=>x.id===r.id))return;
+    if(!current()||!isRecipeAllowedForFeed(r)||!matchesSwipeTypes(r,selected)||!canShowRecipePhoto(r)||state.savedRecipes[r.id]||(state.seenIds.has(r.id)&&!r._recycledSeed)||state.deck.some(x=>x.id===r.id))return;
     const alias=sourceTitleKey(r);
     if(alias&&(aliases.has(alias)||currentShownSwipeTitles().has(alias)))return;
     if(alias) aliases.add(alias);
@@ -3712,68 +3729,64 @@ async function refillSwipeDeck({manual=false}={}) {
     if(!current())return;
     const candidates=[];
     for(const r of items){
-      if(!r?.id||!canShowRecipePhoto(r)||queued.has(r.id)||state.savedRecipes[r.id]||state.seenIds.has(r.id)||!matchesSwipeTypes(r,selected)||!isRecipeAllowedForFeed(r)||skipTitle(r.originalTitle||r.title))continue;
+      if(!r?.id||!canShowRecipePhoto(r)||queued.has(r.id)||state.savedRecipes[r.id]||(state.seenIds.has(r.id)&&!r._recycledSeed)||!matchesSwipeTypes(r,selected)||!isRecipeAllowedForFeed(r)||skipTitle(r.originalTitle||r.title))continue;
       queued.add(r.id);
       candidates.push(carrySwipePhotoProof(r,{...structuredClone(r),...scoreRecipeForUser(r,profile)}));
     }
     if(selected.length<2)candidates.sort((a,b)=>b.rawScore-a.rawScore);
-    await Promise.all(candidates.map(async r=>{
+    for(const r of candidates){
       if(!current())return;
-      const previous=run.held.get(r.id), ready=isRecommendationReady(r,lang);
-      const translation=ready?Promise.resolve(r):withSwipeTranslationSlot(()=>current()?prepareHebrewRecommendation(r,{current,signal:ctrl.signal}):null).catch(()=>null);
-      const [photo,item]=await Promise.all([checkRecipePhoto(r),translation]);
-      if(!current())return;
-      if(!photo){run.held.delete(r.id);rememberSource(run.photoHeld,r.id,r,32);return;}
-      run.photoHeld.delete(r.id);
-      if(item){run.held.delete(r.id);publish(carrySwipePhotoProof(r,item));}
-      else{
-        const retries=previous?previous.retries+1:0;
-        rememberSource(run.held,r.id,{r,retries,at:Date.now()+(retries?45000:14000)},30);
+      publish(r); // Card first. Photo load and Hebrew translation finish in the background.
+      void checkRecipePhoto(r).then(ok=>{
+        if(ok||!state.deck.some(x=>x.id===r.id))return;
+        run.held.delete(r.id);rememberSource(run.photoHeld,r.id,r,32);
+        state.deck=state.deck.filter(x=>x.id!==r.id);
+        if(state.activeView==='swipe'){renderSwipeDeck();void refillSwipeDeck();}
+      }).catch(()=>{});
+      if(lang==='he'&&!isRecommendationReady(r,lang)){
+        void withSwipeTranslationSlot(()=>prepareHebrewRecommendation(r,{current,signal:ctrl.signal})).then(item=>{
+          if(!item)return;
+          const idx=state.deck.findIndex(x=>x.id===r.id);
+          if(idx<0)return;
+          const ready=carrySwipePhotoProof(r,{...item,rawScore:r.rawScore,matchScore:r.matchScore});
+          state.deck[idx]=ready;
+          if(state.activeView==='swipe'){patchSwipeTranslation(ready);updateSwipeStage();}
+        }).catch(()=>{});
       }
-    }));
+    }
+    if(state.activeView==='swipe')queueSwipeCardLanguage();
   };
   const read=(source,url,detail)=>current()&&!document.hidden&&state.activeView==='swipe'?swipeApiRead(source,url,detail,ctrl.signal):Promise.resolve({wait:Date.now()+1500});
   try{
-    const tasks=[], now=Date.now(), key=swipeKeyedTranslator();
+    const tasks=[], now=Date.now();
     for(const [id,r] of run.photoHeld)if(manual&&navigator.onLine&&tasks.length<2){
       const src=recommendationPhoto(r);
       badRecipePhotos.delete(src);readyRecipePhotos.delete(src);run.photoHeld.delete(id);tasks.push(add([r]));
     }
-    const translateReady=(Date.now()>=trRetryAfter)||(key&&Date.now()>=Math.max(nextFreeSwipeTranslation,nextProviderTranslate.get(key)||0));
-    if(navigator.onLine&&translateReady){
-      const due=[...run.held.values()].filter(e=>e.retries<2&&e.at<=now).slice(0,1);
-      if(due.length)tasks.push(add(due.map(e=>e.r)));
+    if(!state.deck.length){
+      // Local exact-photo recipes immediately, in parallel with live sources.
+      const candidates=LOCAL_PHOTO_RECIPES.filter(row=>!state.savedRecipes[localPhotoRecipeId(row)]);
+      tasks.push(add(candidates.map(row=>localPhotoRecipe(row,lang))));
     }
     if(navigator.onLine){
-      for(const source of ['plate','meal']){
-        const job=nextSwipeJob(run,source,now);
-        if(!job)continue;
-        if(run.held.size&&lang==='he'&&!translateReady&&job.kind!=='seed')continue;
-        tasks.push((source==='plate'?readSwipePlate:readSwipeMeal)(job,{run,read,current,add,skipTitle}));
-      }
-    }
-    // Give a responsive live source first pick. If there is still no eligible card,
-    // show the small local source collection while rate-limited jobs keep their schedule.
-    if (!state.deck.length) {
-      const fallback=async()=>{
-        if (!current() || document.hidden || state.activeView!=='swipe' || state.deck.length) return;
-        // Use the exact same photo, dietary, language, category and history gates.
-        const candidates=LOCAL_PHOTO_RECIPES.filter(row=>!row.id || (!state.savedRecipes['enwb_'+row.slug] && !state.seenIds.has('enwb_'+row.slug)));
-        await add(candidates.map(row=>localPhotoRecipe(row,lang)).filter(r=>isRecommendationReady(r,lang)));
-      };
-      if (!tasks.length) tasks.push(fallback());
-      else {
-        const live=Promise.allSettled(tasks);
-        tasks.push((async()=>{
-          let timeout;
-          try {await Promise.race([live,new Promise(resolve=>{timeout=setTimeout(resolve,1400);})]);}
-          finally {clearTimeout(timeout);}
-          await fallback();
-        })());
+      for(let round=0;round<6&&current()&&state.deck.length<SWIPE_QUEUE_GOAL;round++){
+        const jobs=[];
+        for(const source of ['plate','meal']){
+          for(let k=0;k<3;k++){
+            const job=nextSwipeJob(run,source,Date.now());
+            if(!job)break;
+            jobs.push((source==='plate'?readSwipePlate:readSwipeMeal)(job,{run,read,current,add,skipTitle}));
+          }
+        }
+        if(!jobs.length)break;
+        const before=state.deck.length+run.seen.size;
+        const settled=await Promise.allSettled(jobs);
+        if(settled.some(x=>x.status==='rejected')){run.failures=true;run.notBefore=Date.now()+3000;}
+        if(state.deck.length+run.seen.size===before)break; // all waiting on rate budget; continuation timer resumes
       }
     }
     const results=await Promise.allSettled(tasks);
-    if(results.some(x=>x.status==='rejected')) {run.failures=true;run.notBefore=Date.now()+5000;}
+    if(results.some(x=>x.status==='rejected')) {run.failures=true;run.notBefore=Date.now()+3000;}
   } finally{
     if(current()){
       state.isLoadingDeck=false;
@@ -3983,7 +3996,7 @@ function buildSwipeCardHtml(r) {
       ${getEnglishSubtitle(r) ? `<div class="swipe-en-sub" dir="ltr">${esc(getEnglishSubtitle(r))}</div>` : ""}
       ${swipeMetadataHtml(r,meta)}
       ${meta.description && r.description ? `<p class="card-overview" dir="auto">${esc(r.description)}</p>` : ""}
-      <div class="card-language-note" ${hasUntranslatedCardFields(r) ? "" : "hidden"}>${langText("מציג מקור עד שתרגום זמין", "Original shown until translation is available")}</div>
+      <div class="card-language-note" ${hasUntranslatedCardFields(r) ? "" : "hidden"}>${langText("⏳ מתרגם לעברית…", "⏳ Translating…")}</div>
       <div class="card-tap-hint">${langText("למתכון המלא ›", "Full recipe ›")}</div>
     </div>`;
 }
@@ -4019,7 +4032,7 @@ function createSwipeCardEl(r, isTop) {
   else if (!poster.complete) {
     poster.addEventListener("load",updateSwipeStage,{once:true});
     poster.addEventListener("error",omitImage,{once:true});
-    setTimeout(()=>{if(card.isConnected && (!poster.complete || !poster.naturalWidth))omitImage();},3800);
+    setTimeout(()=>{if(card.isConnected && poster.complete && !poster.naturalWidth)omitImage();},8000);
   }
   if (isTop) makeSwipeCardActive(card, r);
   else card.setAttribute("aria-hidden", "true");
@@ -4121,8 +4134,7 @@ function tryApplyPendingScroll() {
 const swipeTranslationWork = new WeakMap(), swipeTranslationRetry = new WeakSet();
 function queueSwipeCardLanguage() {
   const lang = state.settings.lang;
-  if (lang==="he") return; // The full-content gate already validated these cards.
-  const eligible = state.deck.slice(0,6).filter(r => canAutoTranslateCard(r) && (swipeTranslationWork.get(r)||0) <= Date.now() && useLocalCardLanguage(r,lang).length);
+  const eligible = state.deck.slice(0,10).filter(r => canAutoTranslateCard(r) && (swipeTranslationWork.get(r)||0) <= Date.now() && useLocalCardLanguage(r,lang).length);
   if (!eligible.length || !navigator.onLine) return;
   const translated = structuredClone(eligible);
   for (const item of eligible) swipeTranslationWork.set(item,Infinity);
@@ -4154,15 +4166,29 @@ function renderSwipeDeck() {
     updateSwipeStage();
     return;
   }
-  state.deck = state.deck.filter(r=>canShowRecipePhoto(r) && matchesSwipeTypes(r) && isRecipeAllowedForFeed(r) && isRecommendationReady(r) &&
-    (swipeStageBusy || (!state.savedRecipes[r.id] && !state.seenIds.has(r.id))));
-  if (!state.deck.length && !renderSwipeDeck._instantSeeded) {
-    // Instant local/cached card first, once; remote sources keep filling in background.
-    renderSwipeDeck._instantSeeded = true;
-    const instant = starterRecipesForTypes(state.deckCats).filter(r =>
-      canShowRecipePhoto(r) && matchesSwipeTypes(r) && isRecipeAllowedForFeed(r) && isRecommendationReady(r) &&
-      !state.savedRecipes[r.id] && !state.seenIds.has(r.id));
-    if (instant.length) state.deck = instant.slice(0, 3);
+  state.deck = state.deck.filter(r=>canShowRecipePhoto(r) && matchesSwipeTypes(r) && isRecipeAllowedForFeed(r) &&
+    (swipeStageBusy || r._recycledSeed || (!state.savedRecipes[r.id] && !state.seenIds.has(r.id))));
+  if (state.deck.length < SWIPE_QUEUE_GOAL) {
+    // Instant local cards first, every time: exact-photo local recipes, starter and bundled
+    // drinks (own recipes, own images). Strict category + dietary filters. Remote sources
+    // keep filling the queue in the background and never block the first card.
+    const lang=state.settings.lang;
+    const pool=[
+      ...LOCAL_PHOTO_RECIPES.map(row=>localPhotoRecipe(row,lang)),
+      ...starterRecipesForTypes(state.deckCats.length?state.deckCats:['Drinks']).map(r=>structuredClone(r)),
+      ...(!state.deckCats.length||state.deckCats.includes('Drinks')?BUNDLED_DRINKS.map(r=>structuredClone(r)):[])
+    ];
+    for(const r of pool){
+      if(state.deck.length>=SWIPE_QUEUE_GOAL)break;
+      if(state.deck.some(x=>x.id===r.id)||state.savedRecipes[r.id])continue;
+      if(!matchesSwipeTypes(r)||!isRecipeAllowedForFeed(r))continue;
+      if(!canShowRecipePhoto(r)&&r.image)giveSwipePhotoProof(r,r.image,{category:r.category||'',cuisine:r.area||'',description:Boolean(r.description),times:{},ingredientNames:(r.ingredients||[]).map(i=>i.name),local:true});
+      if(!canShowRecipePhoto(r))continue;
+      if(state.seenIds.has(r.id))r._recycledSeed=true; // recycle local only rather than a dead empty state
+      state.deck.push(r);
+    }
+    // Unseen local cards before recycled ones.
+    state.deck.sort((a,b)=>Number(Boolean(a._recycledSeed))-Number(Boolean(b._recycledSeed)));
   }
   const [current,next]=state.deck;
   let top=stack.querySelector('.top-card'), back=stack.querySelector('.under-card');
@@ -4196,7 +4222,7 @@ function makeSwipeCardActive(card, recipe) {
 }
 
 function attachRecipeSwipePhysics(card, recipe) {
-  let startX = 0, startY = 0, dx = 0, dy = 0, dragging = false, rafId = null, activeStamp = null;
+  let startX = 0, startY = 0, dx = 0, dy = 0, dragging = false, rafId = null, activeStamp = null, suppressClickUntil = 0;
   const sLike = card.querySelector(".stamp-like");
   const sNope = card.querySelector(".stamp-nope");
   const sCooked = card.querySelector(".stamp-cooked");
@@ -4230,6 +4256,7 @@ function attachRecipeSwipePhysics(card, recipe) {
   });
   card.addEventListener("pointermove", (e) => {
     if (!dragging) return;
+    e.preventDefault();
     dx = e.clientX - startX; dy = e.clientY - startY;
     if (!rafId) rafId = requestAnimationFrame(applyFrame);
   });
@@ -4243,6 +4270,7 @@ function attachRecipeSwipePhysics(card, recipe) {
 
     if (Math.hypot(dx, dy) < 12) {
       card.style.transform = ""; clearStamps();
+      suppressClickUntil = Date.now()+600;
       openRecipeModal(recipe);
       return;
     }
@@ -4258,6 +4286,12 @@ function attachRecipeSwipePhysics(card, recipe) {
   };
   card.addEventListener("pointerup", finish);
   card.addEventListener("pointercancel", finish);
+  card.addEventListener("click", (e) => {
+    if (Date.now()<suppressClickUntil) return;
+    if (e.target.closest(".live-edit-pencil,button,a,select,input")) return;
+    if (Math.hypot(dx,dy)>=12) { suppressClickUntil=Date.now()+400; return; }
+    openRecipeModal(recipe);
+  });
 }
 
 let swipeStageBusy = false;
@@ -4867,6 +4901,27 @@ function renderRecipeModalContent() {
   if (state.liveEditMode) mountVisualTargets();
 }
 
+async function ensureCookingTranslation(r) {
+  const lang=state.settings.lang;
+  if (lang!=="he" || !r || isRecommendationReady(r,"he")) return true;
+  const extra=document.getElementById("cookModeExtra");
+  if (extra) extra.innerHTML=`<div class="cook-translate-status" role="status">⏳ מתרגם את המתכון לעברית…</div>`;
+  try {
+    const ready=await prepareHebrewRecommendation(r);
+    if (ready && isRecommendationReady(ready,"he")) {
+      Object.assign(r, ready);
+      if (state.currentRecipe?.id===r.id) state.currentRecipe=r;
+      document.getElementById("cookModeTitle").textContent=`👨‍🍳 ${r.title}`;
+      renderCookStep();
+      return true;
+    }
+    throw new Error("incomplete");
+  } catch {
+    if (extra) extra.innerHTML=`<div class="cook-translate-status" role="alert">⚠️ התרגום לעברית לא הושלם. <button class="btn btn-accent" id="btnCookRetryTranslate">נסה לתרגם שוב</button></div>`;
+    document.getElementById("btnCookRetryTranslate")?.addEventListener("click",()=>ensureCookingTranslation(r));
+    return false;
+  }
+}
 async function openCookingMode(r, startIdx = 0, fromRestore = false) {
   state.cookStepIdx = Math.max(0, Math.min(startIdx, (r?.steps?.length || 1) - 1));
   document.getElementById("cookModeTitle").textContent = `👨‍🍳 ${r.title}`;
@@ -4875,6 +4930,7 @@ async function openCookingMode(r, startIdx = 0, fromRestore = false) {
   overlay.classList.remove("hidden");
   if (wasHidden && !fromRestore) pushNavHistoryEntry("modal", "cookingModeOverlay");
   renderCookStep();
+  void ensureCookingTranslation(r);
   saveRecipeModalSession();
   try { if ("wakeLock" in navigator) state.wakeLock = await navigator.wakeLock.request("screen"); } catch {}
 }
@@ -4887,8 +4943,11 @@ function renderCookStep() {
   document.getElementById("cookModeCounter").textContent = t("cookStepOf", state.cookStepIdx + 1, steps.length);
   document.getElementById("cookModeStepText").textContent = st.text;
   const extra = document.getElementById("cookModeExtra");
+  if (state.settings.lang==="he" && r && !isRecommendationReady(r,"he") && !extra.querySelector(".cook-translate-status")) {
+    extra.innerHTML=`<div class="cook-translate-status" role="status">⏳ מתרגם את המתכון לעברית…</div>`;
+  }
   const mins = detectMinutesInStep(st.text);
-  extra.innerHTML = mins > 0 ? `<button class="btn btn-accent" id="btnCookStepTimer">${t("startTimerBtn", mins)}</button>` : "";
+  if (!(state.settings.lang==="he" && r && !isRecommendationReady(r,"he"))) extra.innerHTML = mins > 0 ? `<button class="btn btn-accent" id="btnCookStepTimer">${t("startTimerBtn", mins)}</button>` : "";
   document.getElementById("btnCookStepTimer")?.addEventListener("click", () => startTimer(mins * 60, `${state.settings.lang === "en" ? "Step" : "שלב"} ${state.cookStepIdx + 1}`));
   document.getElementById("cookPrevBtn").disabled = state.cookStepIdx === 0;
   document.getElementById("cookPrevBtn").textContent = t("cookPrev");
@@ -7185,7 +7244,7 @@ function bindAccessibleDialogs() {
 
 // Only a worker that finished installing a verified, complete shell can request a refresh.
 let newestSiteRelease = window.tasteLabActiveRelease || '', siteUpdateTimer = null, siteUpdateDismissed = false, siteReloadStarted = false;
-const APP_RELEASE = 'r34';
+const APP_RELEASE = 'r37';
 const lastSiteUpdateJump = 'tastelab:last-update-jump';
 function hasUpdateSensitiveWork() {
   if (hasOpenBookWork() || signInBusy || keyEnrollBusy || keyQueueBusy || cloudSaveBusy || providerTestBusy || swipeStageBusy || state.timerEndAt > Date.now()) return true;
@@ -7243,6 +7302,7 @@ function bindEvents() {
   const updateNotice = document.getElementById("siteUpdateNotice");
   document.getElementById("btnDismissSiteUpdate").onclick = () => { siteUpdateDismissed = true; clearTimeout(siteUpdateTimer); updateNotice.hidden = true; };
   document.getElementById("btnSiteUpdate").onclick = () => applySiteUpdate({manual:true});
+  const _rl=document.getElementById("appReleaseLabel"); if(_rl)_rl.textContent=`TasteLab ${APP_RELEASE}`;
   document.getElementById("btnCheckSiteUpdate").onclick = async () => {
     siteUpdateDismissed = false;
     if (newestSiteRelease) { updateNotice.hidden = false; queueSiteUpdate(); return; }

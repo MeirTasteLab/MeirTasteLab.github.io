@@ -1,12 +1,12 @@
 // TasteLab release installer. Versions are cache keys, never repository filenames.
-const RELEASE = "r34";
+const RELEASE = "r37";
 const SCOPE = new URL(self.registration.scope);
 const PREFIX = `tastelab-stable:${SCOPE.href}:`;
 const LEGACY = `tastelab-shell:${SCOPE.href}:`;
 const ENTRIES = {
   "app.js": {
-    "url": "app.js?v=744e337bd266e287f65a",
-    "integrity": "sha256-dE4ze9Jm4of2WtedYmGaq6MoBdu8AMN28EpJO2VCdVg="
+    "url": "app.js?v=a480f9c8592d21d433f8",
+    "integrity": "sha256-pID5yFktIdQz+Db0Vr50POfep0aeqDEN3absHJCf4o4="
   },
   "icon-192.png": {
     "url": "icon-192.png",
@@ -18,7 +18,7 @@ const ENTRIES = {
   },
   "index.html": {
     "url": "index.html",
-    "integrity": "sha256-q+Sv1uXw9f++WzlaHNUCpvdq/v9dyLSc5wvv8cahij0="
+    "integrity": "sha256-lgXaMOh5/mudlO38KjLYW7KuFYWPknyycUcxIayQptc="
   },
   "manifest.json": {
     "url": "manifest.json",
@@ -37,8 +37,8 @@ const ENTRIES = {
     "integrity": "sha256-Q5nbZWuPUzoWjhiDuO+18fns/nmTAcyQqDMadvOOqN8="
   },
   "styles.css": {
-    "url": "styles.css?v=abfd9a059a9359bda5b6",
-    "integrity": "sha256-q/2aBZqTWb2ltuqz48yc7G3QDE9P5iapEGW2aY6f/ZI="
+    "url": "styles.css?v=57cbefe22b69a936ba68",
+    "integrity": "sha256-V8vv4itpqTa6aDLagQwJUQC3T7TqQnhj7WN3anviBEg="
   },
   "discover-source-frenchtoast.webp": {
     "url": "discover-source-frenchtoast.webp",
@@ -53,7 +53,7 @@ const ENTRIES = {
     "integrity": "sha256-Hm2jctVbrYLAXUJHtxRUgTC9Asugc1wL440UQOGbyOg="
   }
 };
-const CACHE = PREFIX + RELEASE + ':' + "ab7ba5bf8a0610c6a37a7bc2c1cebfc5e903c03f4a11193de312f0faa50bc93b";
+const CACHE = PREFIX + RELEASE + ':' + "bf973a6c260c88c6bcf3f2d941b3794daed3d953087b5a8290e1c44662a4c5c0";
 const absolute = file => new URL(file, SCOPE).href;
 const SHELL = absolute('index.html');
 const COMPLETE = absolute('__tastelab_ready__');
@@ -92,7 +92,7 @@ self.addEventListener('message', event => {
 });
 
 // Keep old caches while tabs/installations using their files can still be open.
-self.addEventListener('activate', event => event.waitUntil(self.clients.claim()));
+self.addEventListener('activate', event => event.waitUntil((async()=>{await self.clients.claim();const names=await caches.keys();await Promise.all(names.filter(n=>n!==CACHE&&(n.startsWith(PREFIX)||n.startsWith(LEGACY))).map(n=>caches.delete(n)));})()));
 
 function navigationResponse(response) {
   const headers = new Headers(response.headers);
