@@ -1,5 +1,5 @@
 let initializeApp, getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, signOut, onAuthStateChanged;
-let initializeFirestore, memoryLocalCache, doc, setDoc, deleteDoc, getDoc, collection, onSnapshot, runTransaction, getDocFromServer, serverTimestamp;
+let initializeFirestore, memoryLocalCache, persistentLocalCache, persistentMultipleTabManager, doc, setDoc, deleteDoc, getDoc, collection, onSnapshot, runTransaction, getDocFromServer, getDocsFromServer, serverTimestamp;
 let firebaseReady;
 const CLOUD_TAB = "mcc_workspace_v2";
 const DEVICE_PROJECT = "mcc_firebase_project_v2";
@@ -2234,7 +2234,7 @@ const aiTargets = {
   gemini: { name: "Gemini", model: GEMINI_MODEL, url: `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent` },
   groq: { name: "Groq", model: GROQ_MODEL, url: "https://api.groq.com/openai/v1/chat/completions" },
   openrouter: { name: "OpenRouter", model: OPENROUTER_MODEL, url: "https://openrouter.ai/api/v1/chat/completions" },
-  requesty: { name: "Requesty (free)", model: "nvidia/nemotron-3-nano-30b-a3b", url: "https://router.requesty.ai/v1/chat/completions" },
+  requesty: { name: "Requesty (free)", model: "google/gemma-4-31b-it", url: "https://router.requesty.ai/v1/chat/completions" },
   free: { name: "Pollinations", model: "openai", url: "https://text.pollinations.ai/" }
 };
 async function callAiProvider(name, key, systemPrompt, userPrompt, { imageBase64, withSearch = false } = {}) {
@@ -6283,7 +6283,7 @@ function renderKeyPools(){
   for(const [field,inputId] of Object.entries(KEY_INPUTS_BY_NAME)){
     const input=document.getElementById(inputId); if(!input)continue;
     let box=document.getElementById('pool-'+field);
-    if(!box){box=document.createElement('div');box.id='pool-'+field;box.className='key-pool';input.closest('label,div')?.appendChild(box);}
+    if(!box){box=document.createElement('div');box.id='pool-'+field;box.className='key-pool';} const card=input.closest('.api-key-card')||input.parentElement?.parentElement; if(card&&box.parentElement!==card)card.appendChild(box); // r59 pool full-width below input row, never inside flex row squeezing input to ellipse
     const pool=poolFor(field), active=activePoolKey(field), now=Date.now();
     if(active&&state.settings[field]!==active&&(String(state.settings[field]||'').startsWith('pool:')||(keyCooldowns[field+':'+state.settings[field]]||0)>now))state.settings[field]=active; // cloud-restored pool -> active key
     box.innerHTML='';
@@ -6319,7 +6319,7 @@ function renderKeyPools(){
     const add=document.createElement('input'); add.type='password'; add.autocomplete='off';
     add.placeholder=langText('הדבק מפתח נוסף מאותו ספק…','Paste another key from this provider…'); add.className='key-pool-add input-glass';
     const btn=document.createElement('button'); btn.type='button'; btn.className='btn btn-xs btn-accent'; btn.textContent=langText('➕ הוסף למאגר','➕ Add to pool');
-    const doAdd=()=>{const v=add.value.trim();if(!v)return;
+    const doAdd=()=>{const v=cleanProviderKey(add.value);if(!v)return; const pid=Object.keys(providerChecks).find(x=>providerChecks[x].cfg===field); if(pid&&providerKeyFormatError(pid,v)){try{showToast(langText('המפתח לא בפורמט תקין: העתק את המפתח המלא בלבד, בלי קישור ובלי רווחים','Key format invalid: paste only the full key, no link, no spaces'));}catch{}return;} if(pid)clearProviderTest(pid);
       if(pool.includes(v)){try{showToast(langText('המפתח הזה כבר במאגר','This key is already in the pool'));}catch{}return;}
       void saveKeyPool(field,[...pool,v]);};
     btn.onclick=doAdd; add.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();doAdd();}};
@@ -6418,10 +6418,11 @@ function startKeySync() {
     }
     if (!keyConfirmedHere()) void restoreExistingProviderKeys();
   };
-  feed.timer = setTimeout(() => failed('keys-timeout'), 30000);
+  feed.timer = setTimeout(() => failed('keys-timeout'), 10000);
+  getDocFromServer(feed.ref).then(snap => { if (current() && !feed.ready) feed.onSnap?.(snap); }).catch(err => { if (current() && !feed.ready && (err?.code === 'permission-denied' || err?.code === 'unauthenticated')) failed('keys-denied'); });
   // A fresh server-authorized read of the private account document is sufficient.
   // A missing document means this account has not opted in. Never create it here.
-  feed.unsub = onSnapshot(feed.ref, {includeMetadataChanges:true}, snap => {
+  feed.onSnap = snap => {
     if (!current()) return;
     feed.docFresh = !snap.metadata.hasPendingWrites && !snap.metadata.fromCache;
     feed.docPending = snap.metadata.hasPendingWrites;
@@ -6445,7 +6446,8 @@ function startKeySync() {
     }
     if (booted) refreshProviderKeyFields();
     if (keyConfirmed && keyPending().length && !keyConflict && !keyQueueBusy && keyStoreStatus !== 'write-error') void flushKeyQueue();
-  }, err => failed(err?.code === 'permission-denied' || err?.code === 'unauthenticated' ? 'keys-denied' : 'keys-unavailable'));
+  };
+  feed.unsub = onSnapshot(feed.ref, {includeMetadataChanges:true}, feed.onSnap, err => failed(err?.code === 'permission-denied' || err?.code === 'unauthenticated' ? 'keys-denied' : 'keys-unavailable'));
   if (booted) renderProviderKeyCloud();
 }
 async function enrollKeySync() {
@@ -7233,11 +7235,12 @@ function initFirebase() {
     ]);
     ({ initializeApp } = app);
     ({ getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, signOut, onAuthStateChanged } = auth);
-    ({ initializeFirestore, memoryLocalCache, doc, setDoc, deleteDoc, getDoc, collection, onSnapshot, runTransaction, getDocFromServer, serverTimestamp } = fire);
+    ({ initializeFirestore, memoryLocalCache, persistentLocalCache, persistentMultipleTabManager, doc, setDoc, deleteDoc, getDoc, collection, onSnapshot, runTransaction, getDocFromServer, getDocsFromServer, serverTimestamp } = fire);
     cloudProject = String(cfg.projectId);
     state.fbApp = initializeApp(cfg);
     state.auth = getAuth(state.fbApp);
-    state.db = initializeFirestore(state.fbApp, { localCache: memoryLocalCache() });
+    try { state.db = initializeFirestore(state.fbApp, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) }); }
+    catch { state.db = initializeFirestore(state.fbApp, { localCache: memoryLocalCache() }); }
     subscribeCmsFromCloud();
     getRedirectResult(state.auth).then(r=>{if(r?.user)showToast(langText('הכניסה הצליחה. פותח את ספר החשבון אחרי בדיקת ההרשאה.','Signed in. Opening your account cookbook after the access check.'));}).catch(e=>{if(e?.code&&e.code!=='auth/no-auth-event')showToast(langText('כניסת Google במובייל לא הושלמה ('+e.code+'). נסו שוב בדפדפן Chrome רגיל, לא בתוך אפליקציה.','Mobile Google sign-in did not finish ('+e.code+'). Retry in regular Chrome, not inside an app.'));});
     return new Promise(resolve => {
@@ -7323,7 +7326,16 @@ function initFirebase() {
             if (booted) renderAccountUI();
             setTimeout(() => { if (state.auth?.currentUser?.uid === u.uid && cloudAccessState !== "approved") refreshAccess(); }, Math.min(30000, 5000 * window.__tlAccessRetry));
           }
-        }, 20000);
+        }, 8000);
+        // Fast path: parallel server reads, approve on own-doc read; admin/legacy stay background.
+        Promise.allSettled([getDocFromServer(refs[0]), getDocFromServer(doc(state.db, "users", u.uid))]).then(([a, own]) => {
+          if (request !== seq) return;
+          if (a.status === 'fulfilled') checked.set(0, { data: a.value.exists() ? a.value.data() : null });
+          else if (own.status === 'fulfilled') { checked.set(0, { data: null }); checked.set(3, { ok: true }); }
+          else checked.set(0, { err: own.reason?.code || a.reason?.code || 'unavailable' });
+          if (own.status === 'rejected' && a.status === 'fulfilled' && !a.value.exists()) { checked.set(0, { err: own.reason?.code || 'unavailable' }); checked.set(3, { err: own.reason?.code || 'unavailable' }); }
+          update();
+        });
         const unsubs = refs.map((ref, i) => onSnapshot(ref, { includeMetadataChanges: true }, snap => {
           if (request !== seq || snap.metadata.fromCache || snap.metadata.hasPendingWrites) return;
           checked.set(i, { data: snap.exists() ? snap.data() : null }); update();
@@ -7410,7 +7422,15 @@ function startCloudListeners(uid) {
       window.__tlCloudRetry = (window.__tlCloudRetry || 0) + 1;
       const wait = Math.min(60000, 8000 * 2 ** Math.min(3, window.__tlCloudRetry - 1));
       setTimeout(() => { if (canSync() && !state.cloudLoaded) startCloudListeners(uid); }, wait); }
-  }, 20000);
+  }, 8000);
+  // Fast parallel server reads; onSnapshot below keeps live updates.
+  Promise.allSettled([getDocFromServer(doc(state.db, "users", uid)), getDocsFromServer(collection(state.db, "users", uid, "recipes"))]).then(([prof, recs]) => {
+    if (!current()) return;
+    if (prof.status === 'fulfilled') { const data = prof.value.exists() ? prof.value.data() : null; const fp = !profileReady; const ch = fp || !equalData(data, remoteProfile); remoteProfile = data; profileReady = profileOnline = true; ready(ch, true, fp); }
+    else if (!profileReady) failed("profile", prof.reason);
+    if (recs.status === 'fulfilled') { const data = new Map(recs.value.docs.filter(d => validRecipeId(d.id)).map(d => [d.id, d.data()])); const ch = !recipesReady || data.size !== remoteRecipes.size; remoteRecipes = data; recipesReady = recipesOnline = true; ready(ch, true); }
+    else if (!recipesReady) failed("recipes", recs.reason);
+  });
   state.unsubUser = onSnapshot(doc(state.db, "users", uid), { includeMetadataChanges: true }, snap => {
     if (!current()) return;
     profileSnapPending = snap.metadata.hasPendingWrites;
@@ -7753,7 +7773,7 @@ function providerFixGuide(id,reason){
 function providerCheckReason(reason,id) {
   return ({
     empty:langText("לא הוזן מפתח", "No key entered"), offline:langText("אין חיבור לאינטרנט", "Offline"),
-    timeout:langText("הספק לא ענה בזמן", "Provider timed out"), format:langText("תשובת הספק לא תאמה לבדיקה", "Unexpected provider response"),
+    timeout:langText("הספק לא ענה בזמן", "Provider timed out"), format:langText("המפתח לא בפורמט תקין או תשובת הספק לא תאמה: העתק רק את המפתח המלא, בלי קישור ובלי רווחים", "Key format invalid: paste only the full key, no link, no spaces"),
     auth:langText("המפתח נדחה או חסר אישור", "Key rejected or access denied"), quota:langText("הספק הגביל את המכסה (429)", "Provider quota or rate limit (429)"),
     billing:langText("המכסה החינמית נגמרה כרגע · המפתח שמור, האתר ממשיך ממקורות אחרים", "Free quota ended for now · key saved, site continues from other sources"), spoonQuota:spoonQuotaText(),
     unavailable:langText("לא התקבלה תשובה תקינה מהספק", "No valid response from provider"),
@@ -7783,7 +7803,7 @@ function renderProviderCheckUI() {
     const label = result.state === "working" ? langText("בודק…", "Checking…")
       : result.state === "ok" ? (modelCheck ? langText("✓ המודל הגיב", "✓ Model responded") : langText("✓ המפתח עבר", "✓ Key passed"))
       : result.state === "quota" ? `⏳ ${providerCheckReason(result.reason,id)+(providerFixGuide(id,result.reason)?' · '+providerFixGuide(id,result.reason):'')}` : `✕ ${modelCheck ? langText("בדיקת המודל", "Model test") + ": " : ""}${providerCheckReason(result.reason,id)+(providerFixGuide(id,result.reason)?' · '+providerFixGuide(id,result.reason):'')}`;
-    el.textContent = label;
+    el.textContent = label + (result.http?` (HTTP ${result.http}${result.message?': '+result.message:''})`:'');
     el.setAttribute("aria-label", `${p.name}: ${label}`);
   }
 }
@@ -7795,10 +7815,12 @@ function rejectedCheckReason(error, id) {
   if (code === 402) return id === "spoonacular" ? "spoonQuota" : "billing";
   return code || (error?.checkFormat ? "format" : "unavailable");
 }
+function cleanProviderKey(k){return String(k||'').trim().replace(/^Bearer\s+/i,'').replace(/^["']|["']$/g,'').trim();}
+function providerKeyFormatError(id,key){const k=cleanProviderKey(key);if(!k)return 'empty';if(/\s/.test(k)||/^https?:\/\//i.test(k)||k.length<20)return 'format';if(id==='requesty'&&!/^[A-Za-z0-9._~+\/-]+$/.test(k))return 'format';return '';}
 async function verifyProviderKey(provider, key) {
   const [url, headers] = provider.request(key);
   await fetchWithTimeout(url, { method:"GET", headers, cache:"no-store", credentials:"omit", redirect:"error", referrerPolicy:"no-referrer" }, 8500, async res => {
-    if (!res.ok) throw Object.assign(new Error("test response rejected"), {checkStatus:res.status});
+    if (!res.ok) { let msg=''; try{const b=await res.clone().json(); msg=String(b?.error?.message||b?.message||b?.error||'').slice(0,180);}catch{} throw Object.assign(new Error(msg||"test response rejected"), {checkStatus:res.status,checkMessage:msg}); }
     let body;
     try { body = await res.json(); } catch (e) {
       if (e.name === "AbortError") throw e;
@@ -7812,7 +7834,7 @@ async function runProviderChecks(kind = "key", target = document.getElementById(
   const bulk = target === "all" && kind === "key";
   if (!bulk && (!Object.hasOwn(providerChecks, target) || (kind === "model" && !providerChecks[target].model))) return;
   const ids = bulk ? Object.keys(providerChecks) : [target];
-  const inputs = ids.map(id => ({ id, key:document.getElementById(providerChecks[id].input).value.trim(), rev:providerTestRevisions.get(id) || 0 }));
+  const inputs = ids.map(id => ({ id, key:cleanProviderKey(document.getElementById(providerChecks[id].input).value), rev:providerTestRevisions.get(id) || 0 }));
   const tests = bulk ? inputs.filter(item => item.key) : inputs;
   if (bulk) for (const item of inputs) if (!item.key) providerTestResults.delete(item.id);
   if (!tests.length) {
@@ -7825,14 +7847,16 @@ async function runProviderChecks(kind = "key", target = document.getElementById(
   try {
     const results = await Promise.all(tests.map(async ({id, key, rev}) => {
       let result;
+      const fmtErr=providerKeyFormatError(id,key);
       if (!key) result = {state:"fail", reason:"empty", kind};
+      else if (fmtErr) result = {state:"fail", reason:fmtErr, kind};
       else if (!navigator.onLine) result = {state:"fail", reason:"offline", kind};
       else {
         try {
           if (kind === "model") await callAiProvider(id, key, "Reply with OK.", "OK");
           else await verifyProviderKey(providerChecks[id], key);
           result = {state:"ok", kind};
-        } catch (error) { const _r=rejectedCheckReason(error,id); result = {state:(_r==="spoonQuota"||_r==="billing"||_r==="quota")?"quota":"fail", reason:_r, kind}; if(result.state==="quota"&&id==="spoonacular")rotateKey(providerChecks[id].cfg,key,402); }
+        } catch (error) { const _r=rejectedCheckReason(error,id); result = {state:(_r==="spoonQuota"||_r==="billing"||_r==="quota")?"quota":"fail", reason:_r, kind, http:Number(error?.checkStatus||0)||undefined, message:error?.checkMessage||''}; if(result.state==="quota"&&id==="spoonacular")rotateKey(providerChecks[id].cfg,key,402); }
       }
       if ((providerTestRevisions.get(id) || 0) !== rev || document.getElementById(providerChecks[id].input).value.trim() !== key) return { state:"changed" };
       if(result.state==='ok')clearKeyCooldown(providerChecks[id].cfg,key);
@@ -8165,7 +8189,7 @@ function bindAccessibleDialogs() {
 
 // Only a worker that finished installing a verified, complete shell can request a refresh.
 let newestSiteRelease = window.tasteLabActiveRelease || '', siteUpdateTimer = null, siteUpdateDismissed = false, siteReloadStarted = false;
-const APP_RELEASE = 'r56';
+const APP_RELEASE = 'r59';
 const lastSiteUpdateJump = 'tastelab:last-update-jump';
 function hasUpdateSensitiveWork() {
   if (hasOpenBookWork() || signInBusy || keyEnrollBusy || keyQueueBusy || cloudSaveBusy || providerTestBusy || swipeStageBusy || state.timerEndAt > Date.now()) return true;

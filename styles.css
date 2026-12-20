@@ -1694,3 +1694,11 @@ body.live-edit-mode #cardStack .top-card .card-poster-bg { pointer-events: auto;
 .recipe-source-status{color:var(--gold,#f5c542);font-size:.75rem;white-space:nowrap}
 .recipe-source-house{background:none;border:0;color:var(--accent,#38bdf8);font:inherit;font-weight:700;cursor:pointer;padding:6px 0;text-align:start}
 @media(max-width:560px){.recipe-source-row{grid-template-columns:1fr auto}.recipe-source-what{grid-column:1/-1;order:3}.recipe-source-status{white-space:normal;text-align:end}}
+
+/* r59 mobile key field: full-width input, pool below, no ellipse squeeze */
+.api-input-wrap{width:100%;box-sizing:border-box}
+.api-input-wrap .input-glass{flex:1 1 auto;min-width:0;width:100%}
+.api-eye-btn{flex:0 0 44px}
+.key-pool{width:100%;box-sizing:border-box;min-width:0}
+.key-pool-add-row .key-pool-add{min-width:0}
+@media (max-width:600px){.api-keys-grid{grid-template-columns:minmax(0,1fr)}.api-key-card{min-width:0}.key-pool-add-row{flex-wrap:nowrap}.key-pool-add-row .btn{flex:0 0 auto}}
