@@ -1682,3 +1682,15 @@ body.live-edit-mode #cardStack .top-card .card-poster-bg { pointer-events: auto;
 .card-source-row{flex-wrap:wrap}
 .recipe-meta-row .recipe-source-link{flex:0 0 auto}
 #cookModeExtra .recipe-source-link{align-self:center}
+
+/* r54 compact sources */
+.recipe-sources-box{padding:12px}
+.recipe-sources-box h3{margin:0 0 4px;font-size:1rem}
+.recipe-sources-box .muted-text{margin:0 0 8px;font-size:.8rem}
+.recipe-source-group h4{margin:10px 0 2px;font-size:.82rem;color:var(--gold,#f5c542)}
+.recipe-source-row{display:grid;grid-template-columns:minmax(110px,1.1fr) 1.4fr auto;gap:6px;align-items:center;padding:5px 2px;border-bottom:1px solid var(--border);font-size:.82rem}
+.recipe-source-row strong a{color:var(--accent,#38bdf8);text-decoration:none;overflow-wrap:anywhere}
+.recipe-source-what{color:var(--text-muted,#94a3b8);font-size:.78rem}
+.recipe-source-status{color:var(--gold,#f5c542);font-size:.75rem;white-space:nowrap}
+.recipe-source-house{background:none;border:0;color:var(--accent,#38bdf8);font:inherit;font-weight:700;cursor:pointer;padding:6px 0;text-align:start}
+@media(max-width:560px){.recipe-source-row{grid-template-columns:1fr auto}.recipe-source-what{grid-column:1/-1;order:3}.recipe-source-status{white-space:normal;text-align:end}}

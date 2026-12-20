@@ -1,4 +1,4 @@
-let initializeApp, getAuth, GoogleAuthProvider, signInWithPopup, getRedirectResult, signOut, onAuthStateChanged;
+let initializeApp, getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, signOut, onAuthStateChanged;
 let initializeFirestore, memoryLocalCache, doc, setDoc, deleteDoc, getDoc, collection, onSnapshot, runTransaction, getDocFromServer, serverTimestamp;
 let firebaseReady;
 const CLOUD_TAB = "mcc_workspace_v2";
@@ -6371,8 +6371,10 @@ function readKeySyncDoc(snap) {
   if (!snap.exists()) return null;
   const data = snap.data();
   const p = data?.providers, r = data?.revisions;
-  if (data?.schemaVersion !== 2 || !p || !r || Object.keys(p).length !== Object.keys(r).length || !Object.entries(p).every(([k,v]) => keyNames.includes(k) && validSavedKey(v) && keyOwn(r,k) && /^[\da-f-]{36}$/.test(r[k]))) throw new Error('invalid key sync document');
-  return data;
+  if (data?.schemaVersion !== 2 || !p || !r || typeof p !== 'object' || typeof r !== 'object') throw new Error('invalid key sync document');
+  // Tolerate unknown/future providers (e.g. Requesty added later): keep only known valid entries.
+  const providers = Object.fromEntries(Object.entries(p).filter(([k,v]) => keyNames.includes(k) && validSavedKey(v) && /^[\da-f-]{36}$/.test(r[k]||'')));
+  return { ...data, providers, revisions: Object.fromEntries(Object.keys(providers).map(k=>[k,r[k]])) };
 }
 function stopKeySync({forget = false} = {}) {
   providerReadEpoch++;
@@ -6416,7 +6418,7 @@ function startKeySync() {
     }
     if (!keyConfirmedHere()) void restoreExistingProviderKeys();
   };
-  feed.timer = setTimeout(() => failed('keys-timeout'), 15000);
+  feed.timer = setTimeout(() => failed('keys-timeout'), 30000);
   // A fresh server-authorized read of the private account document is sufficient.
   // A missing document means this account has not opted in. Never create it here.
   feed.unsub = onSnapshot(feed.ref, {includeMetadataChanges:true}, snap => {
@@ -6610,7 +6612,7 @@ function renderProviderKeyCloud() {
   const synced = keyConfirmedHere(), pending = keyPending(), dirty = Object.keys(keyDrafts()).length;
   const canUse = canReadKeysLocally(), canEnroll = keyFeed?.ready && keyAuthenticated() && !synced;
   const keyState = accountKeySyncInfo();
-  const countText = langText(`${count} מתוך 5 מפתחות שמורים`, `${count} of 5 keys saved`);
+  const countText = langText(`${count} מתוך ${keyNames.length} מפתחות שמורים`, `${count} of ${keyNames.length} keys saved`);
   const detail = !isAccountWorkspace() ? langText('שמירה בדפדפן הזה בלבד. סנכרון מפתחות זמין רק לאחר הפעלה בחשבון Google.', 'Saved in this browser only. Key sync requires enabling it in your Google account.')
     : !canUse ? langText('מפתחות החשבון אינם זמינים עד לאימות החשבון.', 'Account keys are unavailable until the account is verified.')
     : keyState.code !== 'off' ? keyState.detail
@@ -6776,7 +6778,7 @@ async function restoreExistingProviderKeys() {
   const current = () => epoch === providerReadEpoch && workspace === uid && cloudProject === project && verifiedKeyAccount() && navigator.onLine && !keyConfirmedHere();
   const read = async (ref) => {
     let timer;
-    try { return await Promise.race([getDocFromServer(ref),new Promise((_,reject) => {timer = setTimeout(() => reject(new Error('timeout')), 5500);})]); }
+    try { return await Promise.race([getDocFromServer(ref),new Promise((_,reject) => {timer = setTimeout(() => reject(new Error('timeout')), 12000);})]); }
     finally { clearTimeout(timer); }
   };
   legacyKeyStatus = 'checking'; renderProviderKeyCloud();
@@ -7101,7 +7103,7 @@ async function flushPersonalChanges({ retry = false, retryConflicts = false } = 
               else patch[key] = after;
               changed = true;
             }
-            if (changed && (!now?.settings || typeof now.settings !== "object" || Array.isArray(now.settings))) patch.settings ??= {};
+            if (changed && (!now?.settings || typeof now.settings !== "object" || Array.isArray(now.settings))) patch.settings = { ...structuredClone(accountDefaults), ...(patch.settings||{}) };
             observed = changed ? { ...now, ...patch, settings: { ...now?.settings, ...patch.settings } } : now;
             if (changed) tx.set(ref, patch, { merge: true });
           } else {
@@ -7230,14 +7232,14 @@ function initFirebase() {
       import("https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js")
     ]);
     ({ initializeApp } = app);
-    ({ getAuth, GoogleAuthProvider, signInWithPopup, getRedirectResult, signOut, onAuthStateChanged } = auth);
+    ({ getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, signOut, onAuthStateChanged } = auth);
     ({ initializeFirestore, memoryLocalCache, doc, setDoc, deleteDoc, getDoc, collection, onSnapshot, runTransaction, getDocFromServer, serverTimestamp } = fire);
     cloudProject = String(cfg.projectId);
     state.fbApp = initializeApp(cfg);
     state.auth = getAuth(state.fbApp);
     state.db = initializeFirestore(state.fbApp, { localCache: memoryLocalCache() });
     subscribeCmsFromCloud();
-    getRedirectResult(state.auth).catch(() => {});
+    getRedirectResult(state.auth).then(r=>{if(r?.user)showToast(langText('הכניסה הצליחה. פותח את ספר החשבון אחרי בדיקת ההרשאה.','Signed in. Opening your account cookbook after the access check.'));}).catch(e=>{if(e?.code&&e.code!=='auth/no-auth-event')showToast(langText('כניסת Google במובייל לא הושלמה ('+e.code+'). נסו שוב בדפדפן Chrome רגיל, לא בתוך אפליקציה.','Mobile Google sign-in did not finish ('+e.code+'). Retry in regular Chrome, not inside an app.'));});
     return new Promise(resolve => {
       let seq = 0;
       const inspect = u => {
@@ -7289,7 +7291,7 @@ function initFirebase() {
           // Automatic: a verified Google sign-in is enough for the user's own
           // private data. Only an explicit suspension blocks access.
           else if (access) status = "approved";
-          if (status !== "checking") clearTimeout(accessTimer);
+          if (status !== "checking") { clearTimeout(accessTimer); if (status === "approved") window.__tlAccessRetry = 0; }
           cloudAccessState = status;
           cloudAccessError = reason; cloudAccessSource = source;
           authEligible = status === "approved";
@@ -7315,12 +7317,13 @@ function initFirebase() {
         };
         accessTimer = setTimeout(() => {
           if (request === seq && cloudAccessState === "checking") {
-            cloudAccessState = "check-failed"; cloudAccessError = "timeout";
+            // Mobile networks are slow: keep checking + retry, show local data meanwhile.
+            window.__tlAccessRetry = (window.__tlAccessRetry || 0) + 1;
+            if (window.__tlAccessRetry >= 3) { cloudAccessState = "check-failed"; cloudAccessError = "timeout"; resolve(false); }
             if (booted) renderAccountUI();
-            resolve(false);
-            setTimeout(() => { if (state.auth?.currentUser?.uid === u.uid && cloudAccessState === "check-failed") refreshAccess(); }, 8000);
+            setTimeout(() => { if (state.auth?.currentUser?.uid === u.uid && cloudAccessState !== "approved") refreshAccess(); }, Math.min(30000, 5000 * window.__tlAccessRetry));
           }
-        }, 6500);
+        }, 20000);
         const unsubs = refs.map((ref, i) => onSnapshot(ref, { includeMetadataChanges: true }, snap => {
           if (request !== seq || snap.metadata.fromCache || snap.metadata.hasPendingWrites) return;
           checked.set(i, { data: snap.exists() ? snap.data() : null }); update();
@@ -7407,7 +7410,7 @@ function startCloudListeners(uid) {
       window.__tlCloudRetry = (window.__tlCloudRetry || 0) + 1;
       const wait = Math.min(60000, 8000 * 2 ** Math.min(3, window.__tlCloudRetry - 1));
       setTimeout(() => { if (canSync() && !state.cloudLoaded) startCloudListeners(uid); }, wait); }
-  }, 6500);
+  }, 20000);
   state.unsubUser = onSnapshot(doc(state.db, "users", uid), { includeMetadataChanges: true }, snap => {
     if (!current()) return;
     profileSnapPending = snap.metadata.hasPendingWrites;
@@ -7859,11 +7862,7 @@ function renderRecipeSources(){
     ['MyPlate.food',langText('מתכונים + תמונות','Recipes + photos'),langText('חינם, בלי מפתח · פעיל','Free, no key · active')],
     ['rcpbx',langText('מתכונים לארכיון','Archive recipes'),langText('חינם, בלי מפתח · פעיל','Free, no key · active')],
     ['TheCocktailDB',langText('שתייה בלי אלכוהול + תמונות','Non-alcoholic drinks + photos'),langText('חינם, בלי מפתח · פעיל','Free, no key · active')],
-    ['Spoonacular',langText('מתכונים + תמונות (תוספת)','Recipes + photos (supplement)'),has('spoonacularKey')?langText('מפתח חינמי שמור · פעיל','Free key saved · active'):langText('צריך מפתח חינמי','Free key needed')],
-    ['Edamam',langText('מקור מתכונים נוסף','Extra recipe source'),langText('הרשמה בלבד כרגע','Signup link only for now')],
-    [langText('מתכוני בית של TasteLab','TasteLab house recipes'),langText('מתכונים מובנים בעברית','Built-in Hebrew recipes'),langText('מובנה · פעיל','Built-in · active')],
-    [langText('תמונות מקומיות מהאתר','On-site local photos'),langText('גיבוי חירום בלבד','Emergency fallback only'),langText('מובנה','Built-in')],
-    ['Dailymotion',langText('וידאו הכנה','Preparation video'),langText('חינם, בלי מפתח · פעיל','Free, no key · active')],
+    ['Spoonacular',langText('מתכונים + תמונות (תוספת)','Recipes + photos (supplement)'),has('spoonacularKey')?langText('מפתח חינמי שמור · פעיל','Free key saved · active'):langText('צריך מפתח חינמי','Free key needed')],    [langText('מתכוני בית של TasteLab','TasteLab house recipes'),langText('מתכונים מובנים בעברית · במאגר','Built-in Hebrew recipes · in archive'),langText('מובנה · פעיל','Built-in · active'),'house'],    ['Dailymotion',langText('וידאו הכנה','Preparation video'),langText('חינם, בלי מפתח · פעיל','Free, no key · active')],
     ['PeerTube',langText('וידאו הכנה','Preparation video'),langText('חינם, בלי מפתח · פעיל','Free, no key · active')],
     ['YouTube',langText('וידאו הכנה (תוספת)','Preparation video (supplement)'),has('youtubeKey')?langText('מפתח שמור · פעיל','Key saved · active'):langText('צריך מפתח','Key needed')],
     ['Google Gemini',langText('תרגום, AI ותמונות AI','Translation, AI and AI images'),has('geminiKey')?langText('מפתח שמור · פעיל','Key saved · active'):langText('צריך מפתח חינמי','Free key needed')],
@@ -7874,7 +7873,12 @@ function renderRecipeSources(){
     [langText('מאקו אוכל','Mako Food'),langText('חיפוש חיצוני בקישור בלבד — אין API ציבורי, לא מגרדים','External link-out search only — no public API, no scraping'),langText('קישור חיצוני','Link-out')],
     [langText('אתרי מתכונים ישראליים','Israeli recipe sites'),langText('קישור חיצוני בלבד — אין API/RSS לשימוש חוזר','Link-out only — no reusable API/RSS'),langText('קישור חיצוני','Link-out')],
   ];
-  const LINKS={"TheMealDB": "https://www.themealdb.com", "MyPlate.food": "https://myplate.food", "rcpbx": "https://rcpbx.com", "TheCocktailDB": "https://www.thecocktaildb.com", "Spoonacular": "https://spoonacular.com/food-api", "Edamam": "https://developer.edamam.com", "Dailymotion": "https://www.dailymotion.com", "PeerTube": "https://joinpeertube.org", "YouTube": "https://www.youtube.com", "Google Gemini": "https://aistudio.google.com/apikey", "Groq": "https://console.groq.com/keys", "OpenRouter": "https://openrouter.ai/keys", "Pollinations": "https://pollinations.ai", "Requesty": "https://app.requesty.ai/api-keys", "Wikibooks Cookbook (EN)": "https://en.wikibooks.org/wiki/Cookbook:Table_of_Contents", "Open Recipe Corpus": "https://github.com/open-recipe-corpus"};const html=rows.map(([n,w,st])=>{const u=LINKS[n]||(String(n).includes('ויקיספר')?'https://he.wikibooks.org/wiki/ספר_בישול':String(n).includes('מאקו')||String(n).includes('ישראליים')?'https://www.mako.co.il/food-recipes':'');return `<div class="recipe-source-row"><strong>${u?`<a href="${u}" target="_blank" rel="noopener noreferrer">${esc(n)} ↗</a>`:esc(n)}</strong><span>${esc(w)}</span><span class="recipe-source-status">${esc(st)}</span></div>`}).join('');boxes.forEach(b=>b.innerHTML=html);
+  const LINKS={"TheMealDB": "https://www.themealdb.com", "MyPlate.food": "https://myplate.food", "rcpbx": "https://rcpbx.com", "TheCocktailDB": "https://www.thecocktaildb.com", "Spoonacular": "https://spoonacular.com/food-api", "Edamam": "https://developer.edamam.com", "Dailymotion": "https://www.dailymotion.com", "PeerTube": "https://joinpeertube.org", "YouTube": "https://www.youtube.com", "Google Gemini": "https://aistudio.google.com/apikey", "Groq": "https://console.groq.com/keys", "OpenRouter": "https://openrouter.ai/keys", "Pollinations": "https://pollinations.ai", "Requesty": "https://app.requesty.ai/api-keys", "Wikibooks Cookbook (EN)": "https://en.wikibooks.org/wiki/Cookbook:Table_of_Contents", "Open Recipe Corpus": "https://github.com/open-recipe-corpus"};const groups=[[langText('🍳 מתכונים','🍳 Recipes'),0,9],[langText('🎬 וידאו','🎬 Video'),9,12],[langText('🤖 AI ותרגום','🤖 AI & translation'),12,17],[langText('🔗 קישורים חיצוניים','🔗 External links'),17,99]];
+const rowHtml=([n,w,st,kind])=>{const u=LINKS[n]||(String(n).includes('ויקיספר')?'https://he.wikibooks.org/wiki/ספר_בישול':String(n).includes('מאקו')||String(n).includes('ישראליים')?'https://www.mako.co.il/food-recipes':'');
+const name=kind==='house'?`<button type="button" class="recipe-source-house" data-house-link="1">${esc(n)} ←</button>`:u?`<a href="${u}" target="_blank" rel="noopener noreferrer">${esc(n)} ↗</a>`:esc(n);
+return `<div class="recipe-source-row"><strong>${name}</strong><span class="recipe-source-what">${esc(w)}</span><span class="recipe-source-status">${esc(st)}</span></div>`};
+const html=groups.map(([t,a,b])=>`<div class="recipe-source-group"><h4>${esc(t)}</h4>${rows.slice(a,b).map(rowHtml).join('')}</div>`).join('');
+boxes.forEach(b=>{b.innerHTML=html;b.querySelector('[data-house-link]')?.addEventListener('click',()=>switchView('discover'));});
 }
 function updateApiKeyStatusDots() {
   renderRecipeSources();
@@ -8161,7 +8165,7 @@ function bindAccessibleDialogs() {
 
 // Only a worker that finished installing a verified, complete shell can request a refresh.
 let newestSiteRelease = window.tasteLabActiveRelease || '', siteUpdateTimer = null, siteUpdateDismissed = false, siteReloadStarted = false;
-const APP_RELEASE = 'r53';
+const APP_RELEASE = 'r56';
 const lastSiteUpdateJump = 'tastelab:last-update-jump';
 function hasUpdateSensitiveWork() {
   if (hasOpenBookWork() || signInBusy || keyEnrollBusy || keyQueueBusy || cloudSaveBusy || providerTestBusy || swipeStageBusy || state.timerEndAt > Date.now()) return true;
@@ -8573,11 +8577,13 @@ function bindEvents() {
     try {
       if (!state.auth) {
         showToast(langText("טוען את חיבור Google...", "Loading Google sign-in..."));
-        await Promise.race([initFirebase(), new Promise(r => setTimeout(r, 6500))]);
+        await Promise.race([initFirebase(), new Promise(r => setTimeout(r, 15000))]);
         if (attempt !== loginAttempt) return;
         if (!state.auth) return showToast(langText("הענן לא זמין כרגע. הספר המקומי עדיין עובד.", "Cloud is unavailable. The local cookbook still works."));
       }
       const p = new GoogleAuthProvider(); p.setCustomParameters({ prompt: "select_account" });
+      const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+      if (standalone && signInWithRedirect) { showToast(langText('מעביר לכניסת Google…','Redirecting to Google sign-in…')); await signInWithRedirect(state.auth, p); return; }
       const result = await signInWithPopup(state.auth, p);
       if (attempt !== loginAttempt) return;
       const uid = result?.user?.uid;
@@ -8586,8 +8592,11 @@ function bindEvents() {
     } catch (e) {
       if (attempt !== loginAttempt || e.code === "auth/popup-closed-by-user") return;
       if (["auth/popup-blocked", "auth/cancelled-popup-request", "auth/operation-not-supported-in-this-environment"].includes(e.code)) {
-        return showToast(langText("לא ניתן לפתוח חלון Google. אפשרו חלונות קופצים ופתחו את האתר בדפדפן רגיל, לא מתוך אפליקציה.", "The Google window could not open. Allow pop-ups and open the site in a standalone browser."));
+        // Mobile/installed-app: popup cannot work, fall back to redirect (domain is authorized).
+        try { const p2 = new GoogleAuthProvider(); p2.setCustomParameters({ prompt: "select_account" }); showToast(langText('מעביר לכניסת Google…','Redirecting to Google sign-in…')); await signInWithRedirect(state.auth, p2); return; }
+        catch { return showToast(langText("לא ניתן לפתוח חלון Google. פתחו את האתר ב־Chrome רגיל, לא מתוך אפליקציה.", "The Google window could not open. Open the site in regular Chrome, not inside an app.")); }
       }
+      if (e.code === "auth/unauthorized-domain") return showToast(langText("הדומיין לא מורשה ב־Firebase. הוסיפו meirtastelab.github.io ב־Authentication ← Settings ← Authorized domains.", "Domain not authorized in Firebase. Add meirtastelab.github.io under Authentication > Settings > Authorized domains."));
       showToast(langText("הכניסה עם Google לא הושלמה. הספר המקומי לא השתנה.", "Google sign-in did not finish. Your local cookbook is unchanged."));
     } finally { signInBusy = false; maybeAutoOpenAccount(); }
   };
