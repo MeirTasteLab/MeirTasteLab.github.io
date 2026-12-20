@@ -1643,3 +1643,17 @@ body.live-edit-mode #cardStack .top-card .card-poster-bg { pointer-events: auto;
 .swipe-source-status{font-size:12px;opacity:.75;text-align:center;padding:4px 10px}
 
 .timer-dock button{pointer-events:auto;min-width:44px;min-height:44px;cursor:pointer;position:relative;z-index:1}
+
+.recipe-source-row{display:flex;gap:8px;flex-wrap:wrap;justify-content:space-between;padding:7px 2px;border-bottom:1px solid var(--border)}
+.recipe-source-status{color:var(--gold,#f5c542);font-size:.85em}
+.card-ai-image-status{display:flex;align-items:center;justify-content:center;min-height:220px;padding:24px;text-align:center;color:#fff;background:linear-gradient(160deg,#1e293b,#0f172a)}
+.ai-image-badge{background:rgba(124,58,237,.85)!important;color:#fff!important}
+
+/* r45: archive/saved/search no-photo cards — AI image pending, no badge overlap */
+.recipe-img-wrap .saved-photo-note{display:grid;place-content:center;block-size:100%;padding:3rem 1rem 1rem;text-align:center;font-size:.85rem;color:#cbd5e1;background:linear-gradient(160deg,#1e293b,#0f172a)}
+.recipe-img-wrap .saved-photo-note[hidden]{display:none}
+.recipe-badges-top{z-index:2;pointer-events:none}
+.recipe-badges-top .badge{max-inline-size:100%}
+
+.recipe-source-chip{font-size:.68rem;color:var(--text-muted,#94a3b8);opacity:.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-inline-size:100%}
+.recipe-source-credit{font-size:.72rem;color:var(--text-muted,#94a3b8);opacity:.9}
