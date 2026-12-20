@@ -6317,8 +6317,8 @@ function renderKeyPools(){
     });
     const addRow=document.createElement('div'); addRow.className='key-pool-add-row';
     const add=document.createElement('input'); add.type='password'; add.autocomplete='off';
-    add.placeholder=langText('הדבק מפתח נוסף מאותו ספק…','Paste another key from this provider…'); add.className='key-pool-add input-glass';
-    const btn=document.createElement('button'); btn.type='button'; btn.className='btn btn-xs btn-accent'; btn.textContent=langText('➕ הוסף למאגר','➕ Add to pool');
+    add.placeholder=pool.length?langText('הדבק מפתח נוסף מאותו ספק…','Paste another key from this provider…'):langText('הדבק כאן את המפתח…','Paste your key here…'); add.className='key-pool-add input-glass';
+    const btn=document.createElement('button'); btn.type='button'; btn.className='btn btn-xs btn-accent'; btn.textContent=pool.length?langText('➕ הוסף למאגר','➕ Add to pool'):langText('➕ הוסף מפתח','➕ Add key');
     const doAdd=()=>{const v=cleanProviderKey(add.value);if(!v)return; const pid=Object.keys(providerChecks).find(x=>providerChecks[x].cfg===field); if(pid&&providerKeyFormatError(pid,v)){try{showToast(langText('המפתח לא בפורמט תקין: העתק את המפתח המלא בלבד, בלי קישור ובלי רווחים','Key format invalid: paste only the full key, no link, no spaces'));}catch{}return;} if(pid)clearProviderTest(pid);
       if(pool.includes(v)){try{showToast(langText('המפתח הזה כבר במאגר','This key is already in the pool'));}catch{}return;}
       void saveKeyPool(field,[...pool,v]);};
@@ -7759,7 +7759,7 @@ function clearProviderTest(id) {
 
 function providerFixGuide(id,reason){
  const g={
-  requesty:langText('איך לתקן: 1) היכנס ל-app.requesty.ai/api-keys וצור מפתח חדש. 2) העתק את המפתח המלא בלי רווחים. 3) הדבק כאן ולחץ בדוק. האתר משתמש רק במודלים חינמיים.','Fix: 1) Go to app.requesty.ai/api-keys and create a new key. 2) Copy the full key, no spaces. 3) Paste here and press Check. Site uses free models only.'),
+  requesty:langText('איך לתקן (403 Invalid authorization token = Requesty לא מזהה את המפתח הזה): 1) היכנס ל-app.requesty.ai/api-keys וצור מפתח חדש. 2) העתק אותו מיד כשהוא מוצג, מלא ובלי רווחים. 3) מחק כאן מהמאגר את המפתח הישן, הוסף את החדש ולחץ ✓ בדוק לידו. האתר משתמש רק במודלים חינמיים, בלי כרטיס.','Fix (403 Invalid authorization token = Requesty does not recognize this key): 1) Go to app.requesty.ai/api-keys and create a new key. 2) Copy it immediately when shown, full, no spaces. 3) Delete the old key from the pool here, add the new one and press Verify beside it. Free models only, no card.'),
   spoonacular:spoonQuotaText(),
   gemini:langText('איך לתקן: צור מפתח ב-aistudio.google.com/apikey, העתק מלא, הדבק ובדוק שוב.','Fix: create a key at aistudio.google.com/apikey, copy fully, paste and check again.'),
   groq:langText('איך לתקן: צור מפתח ב-console.groq.com/keys, העתק מלא, הדבק ובדוק שוב.','Fix: create a key at console.groq.com/keys, copy fully, paste and check again.'),
@@ -8190,7 +8190,7 @@ function bindAccessibleDialogs() {
 
 // Only a worker that finished installing a verified, complete shell can request a refresh.
 let newestSiteRelease = window.tasteLabActiveRelease || '', siteUpdateTimer = null, siteUpdateDismissed = false, siteReloadStarted = false;
-const APP_RELEASE = 'r60';
+const APP_RELEASE = 'r61';
 const lastSiteUpdateJump = 'tastelab:last-update-jump';
 function hasUpdateSensitiveWork() {
   if (hasOpenBookWork() || signInBusy || keyEnrollBusy || keyQueueBusy || cloudSaveBusy || providerTestBusy || swipeStageBusy || state.timerEndAt > Date.now()) return true;
