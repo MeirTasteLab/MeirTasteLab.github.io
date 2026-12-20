@@ -1711,15 +1711,39 @@ function cachedLanguageText(src, lang, keepNumbers = false) {
   const hit = transCache[`v4_text:${lang}:${src}`] || transCache[`v3_text:${lang}:${src}`];
   return usableTranslation(hit,src,lang,keepNumbers) ? hit : local;
 }
+let mmRetryAfter = 0;
 async function requestTranslation(text, lang) {
-  if (!navigator.onLine || Date.now() < trRetryAfter) return "";
+  if (!navigator.onLine) return "";
+  // Provider 1: Google Translate (no key). Its cooldown must not block other providers.
+  if (Date.now() >= trRetryAfter) {
+    try {
+      const out = await fetchWithTimeout(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${encodeURIComponent(lang)}&dt=t&q=${encodeURIComponent(text)}`, {}, 5500, async r => {
+        if ([429,503].includes(r.status)) trRetryAfter = Date.now() + 12000;
+        if (!r.ok) return "";
+        const data = await r.json();
+        return Array.isArray(data?.[0]) ? data[0].map(x => x?.[0] || "").join("") : "";
+      });
+      if (out && out.trim() && out.trim() !== text.trim()) return out;
+    } catch {}
+  }
+  // Provider 2: MyMemory (no key, CORS). 500-char query limit: split by sentences.
+  if (Date.now() < mmRetryAfter) return "";
   try {
-    return await fetchWithTimeout(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${encodeURIComponent(lang)}&dt=t&q=${encodeURIComponent(text)}`, {}, 5500, async r => {
-      if ([429,503].includes(r.status)) trRetryAfter = Date.now() + 12000;
-      if (!r.ok) return "";
-      const data = await r.json();
-      return Array.isArray(data?.[0]) ? data[0].map(x => x?.[0] || "").join("") : "";
-    });
+    const pieces = text.length <= 480 ? [text] : (text.match(/[^.!?]+[.!?]*\s*/g) || [text]).reduce((a,p)=>{ if(a.length && (a[a.length-1]+p).length<=480) a[a.length-1]+=p; else a.push(p); return a; },[]);
+    const outs = [];
+    for (const piece of pieces) {
+      const out = await fetchWithTimeout(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(piece)}&langpair=${encodeURIComponent("autodetect|"+lang)}`, {}, 7000, async r => {
+        if ([429,503].includes(r.status)) mmRetryAfter = Date.now() + 60000;
+        if (!r.ok) return "";
+        const data = await r.json();
+        const t = data?.responseData?.translatedText || "";
+        return /QUERY LENGTH LIMIT|INVALID|MYMEMORY WARNING/i.test(t) ? "" : t;
+      });
+      if (!out) return "";
+      outs.push(out);
+    }
+    const joined = outs.join(" ").trim();
+    return joined && joined !== text.trim() ? joined : "";
   } catch { return ""; }
 }
 function storeLanguageText(src, tr, lang) {
@@ -1765,7 +1789,7 @@ async function translateRecipeSlots(slots, lang, {strict=false,maxIndividual=Inf
   // A few compact requests first; if a provider drops delimiters, validate and retry each missing field.
   for (let i = 0; i < chunks.length; i += 2) await Promise.all(chunks.slice(i,i+2).map(async group => {
     const joined = group.map(s => s.source.replace(/\s+/g," ")).join(sep);
-    if (scope!==workspace || Date.now()<trRetryAfter) return;
+    if (scope!==workspace) return;
     const result = group.length > 1 ? (await requestTranslation(joined,lang)).split(/\s*§§§\s*/) : [];
     for (let j=0; j<group.length && scope===workspace; j+=4) await Promise.all(group.slice(j,j+4).map(async (s,index) => {
       const maybe = result.length === group.length ? localRecipeText(result[j+index],lang) : "";
@@ -1777,6 +1801,15 @@ async function translateRecipeSlots(slots, lang, {strict=false,maxIndividual=Inf
       }
     }));
   }));
+  // Still untranslated: rotate every AI provider and every key in each pool until success.
+  const left=slots.filter(s=>needs(cachedLanguageText(s.source,lang,s.numeric))&&needs(s.current??s.source));
+  if(left.length&&scope===workspace&&hasAnyAiKey()){
+    try{
+      const {text}=await runAI(`Translate each string in the JSON array to ${lang==="he"?"natural Israeli culinary Hebrew":"English"}. Keep numbers, order and count exact. Return ONLY a JSON array of strings, same length.` ,JSON.stringify(left.map(s=>s.source)));
+      const arr=JSON.parse(String(text).replace(/```json|```/gi,"").trim().match(/\[[\s\S]*\]/)?.[0]||"[]");
+      left.forEach((s,i)=>{const v=localRecipeText(arr[i]||"",lang); if(accept(v,s)){storeLanguageText(s.source,v,lang);s.set(v);}});
+    }catch{}
+  }
 }
 function originalCard(c) {
   const prior = c._origCard || {};
@@ -1871,7 +1904,7 @@ async function prepareHebrewRecommendation(input, swipeOptions=null, {forceFull=
     // Try the whole recipe in a few groups before making individual calls. Do not fan out a long
     // retry for entries which still have many fields missing; keep scanning for complete cards.
     await translateRecipeSlots(pending,"he",{strict:true,maxIndividual:forceFull?Infinity:4});
-    if(forceFull){for(let round=0;round<2;round++){const left=pending.filter(x=>hebrewGateNeedsTranslation(x.current));if(!left.length)break;trRetryAfter=0;await translateRecipeSlots(left,"he",{strict:true,maxIndividual:Infinity});}}
+    if(forceFull){for(let round=0;round<2;round++){const left=pending.filter(x=>hebrewGateNeedsTranslation(x.current));if(!left.length)break;trRetryAfter=0;mmRetryAfter=0;await translateRecipeSlots(left,"he",{strict:true,maxIndividual:Infinity});}}
     if(swipeOptions)await translateSwipeSlots(pending.filter(s=>hebrewGateNeedsTranslation(s.current)),swipeOptions);
     if (scope!==workspace) return null;
     if (slots.some(s=>hebrewGateNeedsTranslation(s.current))) { if(!forceFull) return null; preserveExistingHebrew(input,out); out._translationIncomplete=true; out._hebrewReady=0; return out; }
@@ -2304,7 +2337,7 @@ async function runAI(systemPrompt, userPrompt, { imageBase64 = null, useWebSearc
         let result; const tried=new Set();
         while(true){ const cur=provider==='free'?'':activePoolKey(fieldOf[provider])||keys[provider]; if(tried.has(cur))throw lastErr||Error('key pool exhausted'); tried.add(cur);
           try{ result=await callAiProvider(provider,cur,systemPrompt,userPrompt,{imageBase64,withSearch}); break; }
-          catch(e){ lastErr=e; const st=Number(/HTTP (\d{3})/.exec(e.message||'')?.[1]||0); if(provider!=='free'&&[401,402,403,429].includes(st)&&rotateKey(fieldOf[provider],cur,st))continue; throw e; } }
+          catch(e){ lastErr=e; const st=Number(/HTTP (\d{3})/.exec(e.message||'')?.[1]||0); if(provider!=='free'&&rotateKey(fieldOf[provider],cur,st||403))continue; throw e; } }
         if (provider !== providers[0]) result.engine = `${result.engine} · ${langText("ספק חלופי", "fallback provider")}`;
         if (useWebSearch && !withSearch) result.engine = `${result.engine} · ${langText("ללא חיפוש חי", "without live search")}`;
         return result;
@@ -8546,7 +8579,7 @@ function bindAccessibleDialogs() {
 
 // Only a worker that finished installing a verified, complete shell can request a refresh.
 let newestSiteRelease = window.tasteLabActiveRelease || '', siteUpdateTimer = null, siteUpdateDismissed = false, siteReloadStarted = false;
-const APP_RELEASE = 'r70';
+const APP_RELEASE = 'r71';
 const lastSiteUpdateJump = 'tastelab:last-update-jump';
 function hasUpdateSensitiveWork() {
   if (hasOpenBookWork() || signInBusy || keyEnrollBusy || keyQueueBusy || cloudSaveBusy || providerTestBusy || swipeStageBusy || state.timerEndAt > Date.now()) return true;
