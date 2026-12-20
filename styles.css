@@ -375,7 +375,7 @@ body {
 
 /* Floating Cooking Timer Dock + Compact Finish Alert */
 .timer-dock {
-  position: fixed; bottom: 82px; inset-inline-end: 14px; z-index: 190;
+  position: fixed; bottom: 82px; inset-inline-end: 14px; z-index: 400; pointer-events: auto;
   padding: 10px 14px; border-radius: 16px; background: rgba(15,23,42,0.96);
   border: 1.5px solid var(--accent); box-shadow: var(--shadow);
   display: flex; align-items: center; gap: 12px; max-width: calc(100vw - 28px);
@@ -1639,3 +1639,7 @@ body.live-edit-mode #cardStack .top-card .card-poster-bg { pointer-events: auto;
 
 #view-swipe{overflow-x:clip;overscroll-behavior-x:none;}
 .cook-translate-status{padding:10px 14px;border:1px solid var(--border);border-radius:14px;margin:8px 0;font-weight:700;}
+
+.swipe-source-status{font-size:12px;opacity:.75;text-align:center;padding:4px 10px}
+
+.timer-dock button{pointer-events:auto;min-width:44px;min-height:44px;cursor:pointer;position:relative;z-index:1}

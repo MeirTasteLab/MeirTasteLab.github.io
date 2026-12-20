@@ -3673,6 +3673,15 @@ function updateSwipeStage() {
   book.textContent = status==="profile" ? langText("לחשבון","Open Account") : langText("ספר המתכונים", "Cookbook");
   book.dataset.view=status==="profile" ? "account" : "favorites";
   document.querySelectorAll("[data-swipe-action]").forEach(btn => { btn.disabled = empty; });
+  const srcStatus=document.getElementById("swipeSourceStatus");
+  if(srcStatus){
+    if(swipeTerminal==="cooldown")updateSwipeStage._cooldownAt=Date.now();
+    const show=!empty&&(["cooldown","seeking","network","photos"].includes(swipeTerminal)||state.isLoadingDeck||!!swipeContinueTimer||Date.now()-(updateSwipeStage._cooldownAt||0)<60000);
+    srcStatus.hidden=!show;
+    if(show)srcStatus.textContent=(swipeTerminal==="cooldown"||Date.now()-(updateSwipeStage._cooldownAt||0)<60000)
+      ? langText("המקורות מגבילים בקשות כרגע · מציג מתכונים שמורים עם תמונה, החיפוש יתחדש אוטומטית","Sources are rate-limiting · showing saved photo recipes, search resumes automatically")
+      : langText("מחפש עוד מתכונים ברקע…","Looking for more recipes in the background…");
+  }
 }
 
 function patchSwipeTranslation(recipe) {
@@ -3691,7 +3700,10 @@ function patchSwipeTranslation(recipe) {
     const item = recipe.ingredients?.[Number(el.dataset.ingredientIndex)];
     if (item) el.textContent = item.name;
   }
-  const hint = card.querySelector(".card-language-note"); if (hint) { hint.hidden = !hasUntranslatedCardFields(recipe); hint.textContent = langText("⏳ מתרגם לעברית…","⏳ Translating…"); }
+  const hint = card.querySelector(".card-language-note"); if (hint) { const un=hasUntranslatedCardFields(recipe); hint.hidden = !un;
+    hint.textContent = recipe._cardTranslationFailed ? langText("התרגום לא הושלם · לחץ לנסות שוב","Translation incomplete · tap to retry") : langText("⏳ מתרגם לעברית…","⏳ Translating…");
+    hint.style.cursor = recipe._cardTranslationFailed ? "pointer" : "";
+    hint.onclick = recipe._cardTranslationFailed ? (e)=>{ e.stopPropagation(); recipe._cardTranslationFailed=false; swipeTranslationWork.set(recipe,0); patchSwipeTranslation(recipe); queueSwipeCardLanguage(); } : null; }
 }
 
 async function refillSwipeDeck({manual=false}={}) {
@@ -3717,7 +3729,7 @@ async function refillSwipeDeck({manual=false}={}) {
     const alias=sourceTitleKey(r);
     if(alias&&(aliases.has(alias)||currentShownSwipeTitles().has(alias)))return;
     if(alias) aliases.add(alias);
-    state.deck.push(r); // The first eligible result wins, later results never replace it.
+    state.deck.push(r); rememberPhotoCache(r); // The first eligible result wins, later results never replace it.
     resumeSwipeId='';
     if(state.activeView==='swipe')renderSwipeDeck();
   };
@@ -3745,7 +3757,7 @@ async function refillSwipeDeck({manual=false}={}) {
           const idx=state.deck.findIndex(x=>x.id===r.id);
           if(idx<0)return;
           const ready=carrySwipePhotoProof(r,{...item,rawScore:r.rawScore,matchScore:r.matchScore});
-          state.deck[idx]=ready;
+          state.deck[idx]=ready; rememberPhotoCache(ready);
           if(state.activeView==='swipe'){patchSwipeTranslation(ready);updateSwipeStage();}
         }).catch(()=>{});
       }
@@ -3788,6 +3800,7 @@ async function refillSwipeDeck({manual=false}={}) {
       state.isLoadingDeck=false;
       const dietaryBlock=selected.length>0&&selected.every(k=>['Chicken','Beef'].includes(k))&&!selectedSourceKeys(selected).length;
       const now=Date.now(), at=nextSwipeWorkAt(run,now);
+      if(!state.deck.length&&state.activeView==='swipe')renderSwipeDeck(); // cache/local seed before any waiting state
       if(!navigator.onLine)swipeTerminal='offline';
       else if(dietaryBlock)swipeTerminal='blocked';
       else if(at>now+2500&&Number.isFinite(at))swipeTerminal='cooldown';
@@ -3877,6 +3890,50 @@ async function checkRecipePhoto(r) {
   rememberSource(readyRecipePhotos,src,promise,64);
   return promise;
 }
+
+// r39: persistent photo-recipe cache. Fetched recipes with a verified exact-source
+// photo survive visits, so a rate-limited source can never produce a dead waiting
+// screen while any cached photo recipe matches the filters. Seen recipes recycle.
+const PHOTO_CACHE_MAX=80;
+const photoCacheKey=()=>'tastelab:photo-deck-cache-v1:'+(workspace==='local'?'local':cloudProject+':'+workspace);
+let photoCacheMemo=null, photoCacheMemoKey='';
+function validCachedPhoto(r,photo){
+  if(!r?.id||!r.title||r.isMine||!Array.isArray(r.ingredients)||!r.ingredients.length||!Array.isArray(r.steps)||!r.steps.length)return false;
+  if(r.source==='themealdb')return /^mdb_\d+$/.test(r.id)&&mealDbPhoto(photo)===photo;
+  if(r.source==='myplate')return /^usp_[-a-z0-9]+$/.test(r.id)&&myPlatePhoto({image_url:photo},r.id.slice(4))===photo;
+  if(r.source==='spoonacular'){try{const u=new URL(photo);return /^sp_\d+$/.test(r.id)&&u.protocol==='https:'&&u.hostname==='img.spoonacular.com'&&/\.(?:jpe?g|png|webp)$/i.test(u.pathname);}catch{return false;}}
+  if(r.source==='wikibooks_en'||r.source==='starter')return /^\.\/(?:discover-source-(?:mint|hummus|frenchtoast)|mint-lemonade|tomato-cucumber-salad)\.webp$/.test(photo);
+  return false;
+}
+function compactCachedRecipe(r){
+  const keep=['id','source','category','area','title','originalTitle','description','image','servings','prepTime','cookTime','calories','videoUrl','ingredients','steps','tips','prepAhead','sourceUrl','_sourceLang','_translatedLang','_hebrewReady','_exactSourceMeta','_fixedSourceMeasures','_openTypes','_sourceTime','_sourceYield','_sourcePhoto','_allergenSignals','_recipeCredit','_orig','_origCard'];
+  const out={};for(const k of keep)if(r[k]!==undefined)out[k]=r[k];return out;
+}
+function loadPhotoCache(){
+  const key=photoCacheKey();
+  if(photoCacheMemo&&photoCacheMemoKey===key)return photoCacheMemo;
+  let rows=[];try{const v=JSON.parse(localStorage.getItem(key)||'[]');if(Array.isArray(v))rows=v;}catch{}
+  photoCacheMemo=rows.filter(e=>e&&validCachedPhoto(e.recipe,e.photo)).slice(-PHOTO_CACHE_MAX);
+  photoCacheMemoKey=key;return photoCacheMemo;
+}
+function rememberPhotoCache(recipe){
+  const photo=recommendationPhoto(recipe);
+  if(!validCachedPhoto(recipe,photo))return;
+  const rows=loadPhotoCache().filter(e=>e.recipe.id!==recipe.id);
+  rows.push({recipe:compactCachedRecipe(recipe),photo,meta:swipePhotoProof.get(recipe)?.meta||{},ts:Date.now()});
+  photoCacheMemo=rows.slice(-PHOTO_CACHE_MAX);
+  let payload=JSON.stringify(photoCacheMemo);
+  while(payload.length>900000&&photoCacheMemo.length>10){photoCacheMemo=photoCacheMemo.slice(10);payload=JSON.stringify(photoCacheMemo);}
+  try{localStorage.setItem(photoCacheKey(),payload);}catch{try{photoCacheMemo=photoCacheMemo.slice(-20);localStorage.setItem(photoCacheKey(),JSON.stringify(photoCacheMemo));}catch{}}
+}
+function cachedPhotoRecipes(){
+  // Newest first; unseen before seen is handled by the deck seeder.
+  return loadPhotoCache().slice().reverse().map(e=>{
+    const r=structuredClone(e.recipe);r.image=e.photo;
+    const m=e.meta&&typeof e.meta==='object'?e.meta:{};return giveSwipePhotoProof(r,e.photo,{category:m.category||r.category||'',cuisine:m.cuisine||r.area||'',description:Boolean(m.description),times:m.times&&typeof m.times==='object'?m.times:{},ingredientNames:Array.isArray(m.ingredientNames)?m.ingredientNames:(r.ingredients||[]).map(i=>i.name)});
+  });
+}
+
 function hasUntranslatedCardFields(recipe) {
   return canAutoTranslateCard(recipe) && [recipe.title,recipe.description,...(recipe.ingredients || []).slice(0,4).map(i=>i.name)].some(s=>needsTranslationTo(s,state.settings.lang));
 }
@@ -4170,7 +4227,7 @@ function queueSwipeCardLanguage() {
       if (current===state.deck[0] && !state.liveEditMode) saveSessionState({topSwipeRecipe:{id:current.id}});
     });
   }).catch(()=>{}).finally(()=>{
-    for (const item of eligible) swipeTranslationWork.set(item,Date.now()+12000);
+    for (const item of eligible) { swipeTranslationWork.set(item,Date.now()+12000); item._cardTranslationFailed = hasUntranslatedCardFields(item); if(state.deck.includes(item)) patchSwipeTranslation(item); }
     const top=state.deck[0];
     if (!eligible.includes(top) || swipeTranslationRetry.has(top) || !hasUntranslatedCardFields(top)) return;
     swipeTranslationRetry.add(top);
@@ -4196,21 +4253,33 @@ function renderSwipeDeck() {
     // keep filling the queue in the background and never block the first card.
     const lang=state.settings.lang;
     const pool=[
+      ...cachedPhotoRecipes(),
       ...LOCAL_PHOTO_RECIPES.map(row=>localPhotoRecipe(row,lang)),
       ...starterRecipesForTypes(state.deckCats.length?state.deckCats:['Drinks']).map(r=>structuredClone(r)),
       ...(!state.deckCats.length||state.deckCats.includes('Drinks')?BUNDLED_DRINKS.map(r=>structuredClone(r)):[])
     ];
-    for(const r of pool){
-      if(state.deck.length>=SWIPE_QUEUE_GOAL)break;
-      if(state.deck.some(x=>x.id===r.id)||state.savedRecipes[r.id])continue;
-      if(!matchesSwipeTypes(r)||!isRecipeAllowedForFeed(r))continue;
+    const eligible=r=>{
+      if(state.deck.some(x=>x.id===r.id))return false;
+      if(!matchesSwipeTypes(r)||!isRecipeAllowedForFeed(r))return false;
       if(!canShowRecipePhoto(r)&&isRealPhotoUrl(r.image))giveSwipePhotoProof(r,r.image,{category:r.category||'',cuisine:r.area||'',description:Boolean(r.description),times:{},ingredientNames:(r.ingredients||[]).map(i=>i.name),local:true});
-      if(!canShowRecipePhoto(r))continue;
-      if(state.seenIds.has(r.id))r._recycledSeed=true; // recycle local only rather than a dead empty state
-      state.deck.push(r);
+      return canShowRecipePhoto(r);
+    };
+    // Pass 1 unseen, pass 2 seen recycled, pass 3 saved as last resort.
+    // A matching cached/local photo recipe always beats a dead waiting screen;
+    // category + dietary filters stay strict in every pass.
+    for(const pass of [0,1,2]){
+      for(const r of pool){
+        if(state.deck.length>=SWIPE_QUEUE_GOAL)break;
+        const seen=state.seenIds.has(r.id), saved=Boolean(state.savedRecipes[r.id]);
+        if(pass===0&&(seen||saved))continue;
+        if(pass===1&&(!seen||saved))continue;
+        if(pass===2&&!saved)continue;
+        if(!eligible(r))continue;
+        if(seen||saved)r._recycledSeed=true;
+        state.deck.push(r);
+      }
+      if(state.deck.length)break;
     }
-    // Unseen local cards before recycled ones.
-    state.deck.sort((a,b)=>Number(Boolean(a._recycledSeed))-Number(Boolean(b._recycledSeed)));
   }
   const [current,next]=state.deck;
   let top=stack.querySelector('.top-card'), back=stack.querySelector('.under-card');
@@ -4420,6 +4489,15 @@ async function openRecipeModal(rawRecipe, restoreOpts = null) {
   if (reqSeq !== state.modalReqSeq) return;
 
   state.currentRecipe = !saved ? carrySwipePhotoProof(rawRecipe,full) : full;
+  // Share modal translation with the Discover card: same data, indicator clears.
+  const deckItem = state.deck.find(x=>x.id===full.id);
+  if (deckItem && full!==deckItem) {
+    deckItem.title=full.title; deckItem.description=full.description;
+    if (Array.isArray(full.ingredients)) deckItem.ingredients=structuredClone(full.ingredients);
+    deckItem._cardTranslationFailed=false;
+    patchSwipeTranslation(deckItem);
+    try{ rememberPhotoCache(deckItem); }catch{}
+  }
   state.scaleMode = restoreOpts?.scaleMode || "servings";
   state.scaleServings = Number(restoreOpts?.scaleServings) || Number(full.servings) || 4;
   state.scalePeople = Number(restoreOpts?.scalePeople) || Number(full.servings) || 2;
@@ -5012,6 +5090,7 @@ function playKitchenAlarmBurst() {
 }
 
 function stopTimerAlarmAndHide() {
+  state.timerPaused=false;
   clearInterval(state.timerInterval);
   clearInterval(state.timerRingInterval);
   state.timerInterval = null;
@@ -5076,6 +5155,21 @@ function triggerTimerFinished(label) {
   }
 }
 
+
+function toggleTimerPause() {
+  const btn=document.getElementById("timerPauseBtn");
+  if (state.timerPaused) {
+    state.timerPaused=false;
+    if(btn) btn.textContent="⏸";
+    startTimer(state.timerLeftSec||60, state.timerLabel);
+  } else if (state.timerEndAt>Date.now()) {
+    state.timerPaused=true;
+    state.timerLeftSec=Math.max(1,Math.ceil((state.timerEndAt-Date.now())/1000));
+    clearInterval(state.timerInterval); state.timerInterval=null;
+    saveSessionState({activeTimer:null});
+    if(btn) btn.textContent="▶";
+  }
+}
 function startTimer(sec, label, existingEndAt = null) {
   clearInterval(state.timerInterval);
   clearInterval(state.timerRingInterval);
@@ -5093,6 +5187,7 @@ function startTimer(sec, label, existingEndAt = null) {
 
   const dock = document.getElementById("timerDock");
   const stopBtn = document.getElementById("timerStopBtn");
+  state.timerPaused=false; const pb=document.getElementById("timerPauseBtn"); if(pb) pb.textContent="⏸";
   dock.classList.remove("hidden", "is-finished");
   if (stopBtn) stopBtn.textContent = "✕";
   document.getElementById("timerLabel").textContent = state.timerLabel;
@@ -7233,7 +7328,7 @@ function closeModal(id, { fromBack = false, skipHistoryBack = false } = {}) {
 function bindAccessibleDialogs() {
   const selectors = ["recipeModalOverlay", "cookingModeOverlay", "cmsStudioModal", "legalModalOverlay", "workspaceLoading"];
   const dialogs = selectors.map(id => document.getElementById(id));
-  const background = [...document.querySelectorAll(".top-header, main, .bottom-nav, #scrollDock, #timerDock, #cmsQuickMenu, #floatingEditDock, #siteAnnouncementBar")];
+  const background = [...document.querySelectorAll(".top-header, main, .bottom-nav, #scrollDock, #cmsQuickMenu, #floatingEditDock, #siteAnnouncementBar")];
   const restore = new WeakMap();
   let active = null;
   const canFocus = el => el && el.getClientRects().length && !el.disabled && !el.closest("[inert]");
@@ -7267,7 +7362,7 @@ function bindAccessibleDialogs() {
 
 // Only a worker that finished installing a verified, complete shell can request a refresh.
 let newestSiteRelease = window.tasteLabActiveRelease || '', siteUpdateTimer = null, siteUpdateDismissed = false, siteReloadStarted = false;
-const APP_RELEASE = 'r38';
+const APP_RELEASE = 'r40';
 const lastSiteUpdateJump = 'tastelab:last-update-jump';
 function hasUpdateSensitiveWork() {
   if (hasOpenBookWork() || signInBusy || keyEnrollBusy || keyQueueBusy || cloudSaveBusy || providerTestBusy || swipeStageBusy || state.timerEndAt > Date.now()) return true;
@@ -7648,6 +7743,7 @@ function bindEvents() {
     }
   };
   document.getElementById("timerStopBtn").onclick = stopTimerAlarmAndHide;
+  const _tp=document.getElementById("timerPauseBtn"); if(_tp) _tp.onclick = toggleTimerPause;
 
   // שמירה אוטומטית של גלילה, פילטרים ומיון להמשך מדויק בפתיחה הבאה
   let scrollTimer = null;
