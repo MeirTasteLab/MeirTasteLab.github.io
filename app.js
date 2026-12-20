@@ -6240,6 +6240,7 @@ let lastKeyToastAt=0;
 function clearKeyCooldown(field,key){ if(keyCooldowns[field+':'+key]){delete keyCooldowns[field+':'+key];saveKeyCooldowns();renderKeyPools();} }
 function clearStaleKeyCooldowns(){
   const now=Date.now();let dirty=false;
+  for(const k of Object.keys(keyCooldowns)) if(k.startsWith('spoonacularKey:')&&keyCooldowns[k]>now&&keyCooldowns[k]<spoonQuotaResetAt()){keyCooldowns[k]=spoonQuotaResetAt();dirty=true;} // r52: old 15-min spoon cooldown -> daily reset 02:00 IL
   for(const k of Object.keys(keyCooldowns)){
     const field=k.split(':')[0], key=k.slice(field.length+1);
     if(!(keyCooldowns[k]>now)||keyCooldowns[k]-now>24*3600000||!(keyPools[field]||[]).includes(key)){delete keyCooldowns[k];dirty=true;}
@@ -6255,7 +6256,7 @@ function rotateKey(field,failedKey,status){
   const pool=poolFor(field); clearStaleKeyCooldowns();
   const cools=[401,402,429].includes(status);
   if(cools){
-    const spoonQuota=field==='spoonacularKey'&&status===402;
+    const spoonQuota=field==='spoonacularKey'&&(status===402||status===429);
     const mins=status===401?60:15; // uncertain renewal: short cooldown, then probe again
     keyCooldowns[field+':'+failedKey]=spoonQuota?spoonQuotaResetAt():Date.now()+mins*60000; saveKeyCooldowns();
     keyStatus[field+':'+failedKey]=spoonQuota?spoonQuotaText():'HTTP '+status+' · '+new Date(keyCooldowns[field+':'+failedKey]).toLocaleTimeString('he-IL',{hour:'2-digit',minute:'2-digit'});
@@ -6264,7 +6265,7 @@ function rotateKey(field,failedKey,status){
   if(next)state.settings[field]=next;
   renderKeyPools();
   const now=Date.now();
-  if(cools&&now-lastKeyToastAt>30000){lastKeyToastAt=now;try{showToast(field==='spoonacularKey'&&status===402?(next?langText('🔑 Spoonacular: המכסה היומית במפתח נגמרה · עברתי למפתח הבא במאגר','🔑 Spoonacular: daily quota ended · switched to next key'):spoonQuotaText()):next?langText(`🔑 ${KEY_PROVIDER_NAMES[field]||field}: המכסה במפתח נגמרה · עברתי למפתח הבא במאגר`,`🔑 ${KEY_PROVIDER_NAMES[field]||field}: key quota ended · switched to next key`):langText(`🔑 ${KEY_PROVIDER_NAMES[field]||field}: המפתח בקירור קצר · ינסה שוב אוטומטית`,`🔑 ${KEY_PROVIDER_NAMES[field]||field}: key cooling briefly · will retry automatically`));}catch{}}
+  if(cools&&now-lastKeyToastAt>30000){lastKeyToastAt=now;try{showToast(field==='spoonacularKey'&&(status===402||status===429)?(next?langText('🔑 Spoonacular: המכסה היומית במפתח נגמרה · עברתי למפתח הבא במאגר','🔑 Spoonacular: daily quota ended · switched to next key'):spoonQuotaText()):next?langText(`🔑 ${KEY_PROVIDER_NAMES[field]||field}: המכסה במפתח נגמרה · עברתי למפתח הבא במאגר`,`🔑 ${KEY_PROVIDER_NAMES[field]||field}: key quota ended · switched to next key`):langText(`🔑 ${KEY_PROVIDER_NAMES[field]||field}: המפתח בקירור קצר · ינסה שוב אוטומטית`,`🔑 ${KEY_PROVIDER_NAMES[field]||field}: key cooling briefly · will retry automatically`));}catch{}}
   return next||'';
 }
 window.__tasteLabKeyPool={rotateKey,poolFor,decodeKeyPool,encodeKeyPool,activePoolKey,clearKeyCooldown};
@@ -6306,7 +6307,7 @@ function renderKeyPools(){
       const ver=document.createElement('button'); ver.type='button'; ver.className='btn btn-xs btn-glass'; ver.textContent=langText('✓ בדוק','✓ Verify');
       ver.onclick=async()=>{ver.disabled=true;ver.textContent=langText('בודק…','Checking…');const prov=Object.values(providerChecks).find(x=>x.cfg===field);
         try{await verifyProviderKey(prov,k);keyStatus[field+':'+k]=langText('✓ תקין','✓ OK');clearKeyCooldown(field,k);}
-        catch(e){const st=e.checkStatus||0;keyStatus[field+':'+k]='✕ '+(st?'HTTP '+st:langText('נכשל','failed'));} // manual verify never cools a key
+        catch(e){const st=e.checkStatus||0;keyStatus[field+':'+k]='✕ '+(st?'HTTP '+st:langText('נכשל','failed'))+' · '+providerFixGuide(Object.keys(providerChecks).find(i=>providerChecks[i].cfg===field),st===402&&field==='spoonacularKey'?'spoonQuota':[401,403].includes(st)?'auth':st===429?'quota':'unavailable');} // manual verify never cools a key
         renderKeyPools();};
       const use=document.createElement('button'); use.type='button'; use.className='btn btn-xs btn-glass'; use.textContent=langText('הפעל','Use'); use.disabled=isActive;
       use.onclick=()=>{delete keyCooldowns[field+':'+k];saveKeyCooldowns();state.settings[field]=k;const inp=document.getElementById(inputId);if(inp)inp.value=k;renderKeyPools();};
@@ -7731,7 +7732,22 @@ function clearProviderTest(id) {
   const out = document.getElementById("apiTestOut");
   if (!providerTestBusy && out) setProviderCheckSummary("");
 }
-function providerCheckReason(reason) {
+
+function providerFixGuide(id,reason){
+ const g={
+  requesty:langText('איך לתקן: 1) היכנס ל-app.requesty.ai/api-keys וצור מפתח חדש. 2) העתק את המפתח המלא בלי רווחים. 3) הדבק כאן ולחץ בדוק. האתר משתמש רק במודלים חינמיים.','Fix: 1) Go to app.requesty.ai/api-keys and create a new key. 2) Copy the full key, no spaces. 3) Paste here and press Check. Site uses free models only.'),
+  spoonacular:spoonQuotaText(),
+  gemini:langText('איך לתקן: צור מפתח ב-aistudio.google.com/apikey, העתק מלא, הדבק ובדוק שוב.','Fix: create a key at aistudio.google.com/apikey, copy fully, paste and check again.'),
+  groq:langText('איך לתקן: צור מפתח ב-console.groq.com/keys, העתק מלא, הדבק ובדוק שוב.','Fix: create a key at console.groq.com/keys, copy fully, paste and check again.'),
+  openrouter:langText('איך לתקן: צור מפתח ב-openrouter.ai/keys, העתק מלא, הדבק ובדוק שוב.','Fix: create a key at openrouter.ai/keys, copy fully, paste and check again.'),
+  youtube:langText('איך לתקן: ב-Google Cloud הפעל YouTube Data API v3, צור API key, הדבק ובדוק שוב.','Fix: enable YouTube Data API v3 in Google Cloud, create an API key, paste and check again.')};
+ if(reason==='spoonQuota')return ''; // reason text already full guidance
+ if(['auth','billing','quota','format'].includes(reason))return g[id]||'';
+ if(reason==='offline')return langText('איך לתקן: בדוק חיבור אינטרנט ונסה שוב.','Fix: check internet and retry.');
+ if(reason==='timeout'||reason==='unavailable')return langText('איך לתקן: המתן רגע ולחץ בדוק שוב; האתר ממשיך ממקורות אחרים.','Fix: wait a moment and check again; site continues from other sources.');
+ return '';
+}
+function providerCheckReason(reason,id) {
   return ({
     empty:langText("לא הוזן מפתח", "No key entered"), offline:langText("אין חיבור לאינטרנט", "Offline"),
     timeout:langText("הספק לא ענה בזמן", "Provider timed out"), format:langText("תשובת הספק לא תאמה לבדיקה", "Unexpected provider response"),
@@ -7763,7 +7779,7 @@ function renderProviderCheckUI() {
     const modelCheck = result.kind === "model";
     const label = result.state === "working" ? langText("בודק…", "Checking…")
       : result.state === "ok" ? (modelCheck ? langText("✓ המודל הגיב", "✓ Model responded") : langText("✓ המפתח עבר", "✓ Key passed"))
-      : result.state === "quota" ? `⏳ ${providerCheckReason(result.reason)}` : `✕ ${modelCheck ? langText("בדיקת המודל", "Model test") + ": " : ""}${providerCheckReason(result.reason)}`;
+      : result.state === "quota" ? `⏳ ${providerCheckReason(result.reason,id)+(providerFixGuide(id,result.reason)?' · '+providerFixGuide(id,result.reason):'')}` : `✕ ${modelCheck ? langText("בדיקת המודל", "Model test") + ": " : ""}${providerCheckReason(result.reason,id)+(providerFixGuide(id,result.reason)?' · '+providerFixGuide(id,result.reason):'')}`;
     el.textContent = label;
     el.setAttribute("aria-label", `${p.name}: ${label}`);
   }
@@ -7826,7 +7842,7 @@ async function runProviderChecks(kind = "key", target = document.getElementById(
       ? langText(`${passed} עברו${quotaN ? ` · ${quotaN} במכסה שנגמרה להיום (המפתח תקין)` : ""} · ${failed} לא עברו${changed ? ` · ${changed} שונו במהלך הבדיקה` : ""}. לא נשמרו הגדרות.`, `${passed} passed · ${failed} failed${changed ? ` · ${changed} changed during the check` : ""}. No settings were saved.`)
       : changed ? langText("המפתח השתנה. בדקו שוב.", "The key changed. Check again.")
         : passed ? langText("✓ הבדיקה הצליחה. ההגדרות לא השתנו.", "✓ Test passed. Settings unchanged.")
-          : results[0].state === "quota" ? `⏳ ${providerCheckReason(results[0].reason)}` : `✕ ${providerCheckReason(results[0].reason)}`);
+          : results[0].state === "quota" ? `⏳ ${providerCheckReason(results[0].reason,results[0].id||target)+(providerFixGuide(results[0].id||target,results[0].reason)?' · '+providerFixGuide(results[0].id||target,results[0].reason):'')}` : `✕ ${providerCheckReason(results[0].reason,results[0].id||target)+(providerFixGuide(results[0].id||target,results[0].reason)?' · '+providerFixGuide(results[0].id||target,results[0].reason):'')}`);
   } finally { providerTestBusy = false; renderProviderCheckUI(); }
 }
 
@@ -8145,7 +8161,7 @@ function bindAccessibleDialogs() {
 
 // Only a worker that finished installing a verified, complete shell can request a refresh.
 let newestSiteRelease = window.tasteLabActiveRelease || '', siteUpdateTimer = null, siteUpdateDismissed = false, siteReloadStarted = false;
-const APP_RELEASE = 'r51';
+const APP_RELEASE = 'r52';
 const lastSiteUpdateJump = 'tastelab:last-update-jump';
 function hasUpdateSensitiveWork() {
   if (hasOpenBookWork() || signInBusy || keyEnrollBusy || keyQueueBusy || cloudSaveBusy || providerTestBusy || swipeStageBusy || state.timerEndAt > Date.now()) return true;
