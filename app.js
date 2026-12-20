@@ -1793,7 +1793,7 @@ function useLocalCardLanguage(c, lang) {
 }
 function canAutoTranslateCard(rec) {
   // Only source recipes that are already public. No device-only drafts or private books.
-  return rec.isMine !== true && !state.savedRecipes[rec.id] && (rec.source === "themealdb" || rec.source === "themealdb_stub" || ADDED_PUBLIC.has(rec.source) || rec._publicStarter === true);
+  return rec.isMine !== true && !state.savedRecipes[rec.id] && (rec.source === "themealdb" || rec.source === "themealdb_stub" || rec.source === "spoonacular" || ADDED_PUBLIC.has(rec.source) || rec._publicStarter === true);
 }
 // Public Hebrew recommendations enter the deck only when their full displayed recipe can open in Hebrew.
 // The original ingredients and instructions remain attached and are rechecked by dietary filters.
@@ -2659,61 +2659,58 @@ async function discoverMultiPlatformVideos(recipeTitle, extraQuery = "", origina
   const qEn = /[A-Za-z]{3,}/.test(baseQ) && !/[\u0590-\u05FF]/.test(baseQ) ? baseQ : await translateTextSmart(baseQ, "en");
   const searchEn = `${qEn} recipe`.trim();
   const searchLocal = isHe ? `מתכון ${extraQuery || recipeTitle}`.trim() : searchEn;
-  const rawCandidates = [];
   const seen = new Set();
-
-  const pushCand = (v) => {
-    if (!v || !v.url || seen.has(v.url)) return;
-    seen.add(v.url);
-    rawCandidates.push(v);
+  const collect = (list) => (v) => { if (v?.url && !seen.has(v.url)) { seen.add(v.url); list.push(v); } };
+  // Exact-match verification shared by both phases.
+  const verifyExact = async (candidates) => {
+    const preFiltered = candidates.filter(c => !c.title || isExactRecipeVideoMatch(c.title, extraQuery || recipeTitle, extraQuery || targetOrig, isStepHint)).slice(0, 8);
+    const verified = (await Promise.all(preFiltered.map(async (c) => {
+      const check = await verifyVideoAvailabilityAndMatch(c.url, extraQuery || recipeTitle, extraQuery || targetOrig, { isStepHint, knownTitle: c.title });
+      return check.valid ? { ...c, ...check, canEmbed: true } : null;
+    }))).filter(Boolean);
+    const rank = { PeerTube: 1, Dailymotion: 2, Vimeo: 3, YouTube: 4 };
+    return verified.sort((a, b) => (rank[a.platform] || 9) - (rank[b.platform] || 9));
   };
-
-  const reqs = [
+  // Phase 1 (always, no key): Dailymotion + PeerTube exact recipe video search.
+  // Returned immediately when an exact match verifies — key sources never gate this.
+  const noKey = [], pushNoKey = collect(noKey);
+  await Promise.all([
     fetchWithTimeout(`https://api.dailymotion.com/videos?search=${encodeURIComponent(searchEn)}&fields=id,title,thumbnail_240_url&limit=6`, {}, 5000)
-      .then(r => r.json())
-      .then(d => (d.list || []).forEach(v => pushCand({ platform: "Dailymotion", title: v.title || "", thumb: v.thumbnail_240_url || "", url: `https://www.dailymotion.com/video/${v.id}` })))
+      .then(r => r.ok ? r.json() : null)
+      .then(d => (d?.list || []).forEach(v => { if (/^[A-Za-z0-9]+$/.test(v.id || "")) pushNoKey({ platform: "Dailymotion", title: v.title || "", thumb: v.thumbnail_240_url || "", url: `https://www.dailymotion.com/video/${v.id}` }); }))
       .catch(() => {}),
     fetchWithTimeout(`https://sepiasearch.org/api/v1/search/videos?search=${encodeURIComponent(searchEn)}&count=6&nsfw=false`, {}, 5000)
-      .then(r => r.json())
-      .then(d => (d.data || []).forEach(v => { if (v.embedUrl) pushCand({ platform: "PeerTube", title: v.name || "", thumb: v.thumbnailUrl || "", url: v.embedUrl }); }))
+      .then(r => r.ok ? r.json() : null)
+      .then(d => (d?.data || []).forEach(v => { if (v.embedUrl) pushNoKey({ platform: "PeerTube", title: v.name || "", thumb: v.thumbnailUrl || "", url: v.embedUrl }); }))
       .catch(() => {})
-  ];
-
+  ]);
+  const noKeyVerified = await verifyExact(noKey);
+  if (noKeyVerified.length) return noKeyVerified;
+  // Phase 2 (supplement only, when keys exist): YouTube / Gemini web search.
+  const keyed = [], pushKeyed = collect(keyed), reqs = [];
   if (state.settings.youtubeKey) {
     reqs.push(
       fetchWithTimeout(`https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoEmbeddable=true&maxResults=6&q=${encodeURIComponent(searchLocal)}&key=${encodeURIComponent(state.settings.youtubeKey)}`, {}, 5000)
-        .then(r => r.json())
-        .then(d => (d.items || []).forEach(it => {
+        .then(r => r.ok ? r.json() : null)
+        .then(d => (d?.items || []).forEach(it => {
           const vid = it.id?.videoId;
-          if (vid) pushCand({ platform: "YouTube", title: it.snippet?.title || "", thumb: it.snippet?.thumbnails?.medium?.url || "", url: `https://www.youtube.com/watch?v=${vid}` });
+          if (vid) pushKeyed({ platform: "YouTube", title: it.snippet?.title || "", thumb: it.snippet?.thumbnails?.medium?.url || "", url: `https://www.youtube.com/watch?v=${vid}` });
         })).catch(() => {})
     );
   }
-
   if (state.settings.geminiKey) {
     reqs.push((async () => {
       try {
         const sys = `Find ONLY exact-matching cooking tutorial video URLs for the exact dish requested (YouTube, Vimeo, Dailymotion). NEVER return generic or similar dishes. Return ONLY JSON: {"videos":[{"title":"","url":"https://..."}]}`;
         const { text } = await runAI(sys, `Exact dish video for: "${targetOrig}" (${recipeTitle})`, { useWebSearch: true });
         const parsed = extractJson(text);
-        (parsed.videos || []).forEach(v => { if (v?.url) pushCand({ platform: "Web", title: v.title || "", thumb: "", url: v.url }); });
+        (parsed.videos || []).forEach(v => { if (v?.url) pushKeyed({ platform: "Web", title: v.title || "", thumb: "", url: v.url }); });
       } catch {}
     })());
   }
-
+  if (!reqs.length) return [];
   await Promise.all(reqs);
-
-  // אימות קפדני: רק סרטונים שזמינים בפלטפורמה ותואמים ב-100% למתכון המדויק
-  const preFiltered = rawCandidates.filter(c => !c.title || isExactRecipeVideoMatch(c.title, extraQuery || recipeTitle, extraQuery || targetOrig, isStepHint)).slice(0, 8);
-  const verified = (await Promise.all(preFiltered.map(async (c) => {
-    const check = await verifyVideoAvailabilityAndMatch(c.url, extraQuery || recipeTitle, extraQuery || targetOrig, { isStepHint, knownTitle: c.title });
-    return check.valid ? { ...c, ...check, canEmbed: true } : null;
-  }))).filter(Boolean);
-
-  // עדיפות לפלטפורמות ללא פרסומות או YouTube נקי
-  const rank = { PeerTube: 1, Vimeo: 2, YouTube: 3, Dailymotion: 4 };
-  verified.sort((a, b) => (rank[a.platform] || 9) - (rank[b.platform] || 9));
-  return verified;
+  return verifyExact(keyed);
 }
 
 // =========================================================================
@@ -2951,7 +2948,7 @@ async function readRecipeSource(url,signal,kind='json',timeout=4500) {
     return await fetchWithTimeout(url,{signal,credentials:'omit',referrerPolicy:'no-referrer',integrity:url===OPEN_PACK_URL?OPEN_PACK_INTEGRITY:'',cache:host==='myplate.food'||host==='api.spoonacular.com'?'no-store':'default'},timeout,async response=>{
       if([402,429].includes(response.status)) {
         const retry=Number(response.headers.get('retry-after'))||60;
-        publicRatePause.set(host,Date.now()+Math.max(30,Math.min(3600,retry))*1000);
+        publicRatePause.set(host,Date.now()+Math.max(5,Math.min(60,retry))*1000); // r41: cooldown capped at 60s, other sources keep filling
       }
       if(!response.ok) throw Error('Recipe source unavailable');
       return kind==='text'?response.text():response.json();
@@ -3317,12 +3314,17 @@ function localDiscoverPhotoCredit(r) {
 }
 
 const SWIPE_QUEUE_GOAL=10;
-const SWIPE_RATE={meal:{minute:16,burst:5,spacing:450},plate:{minute:14,burst:3,spacing:1150,day:80}};
+// r41: no-key sources first/always (TheMealDB, MyPlate); key source (Spoonacular) only supplements.
+const SWIPE_RATE={meal:{minute:30,burst:8,spacing:250},plate:{minute:20,burst:4,spacing:800},spoon:{minute:20,burst:4,spacing:800}};
+const SWIPE_COOLDOWN_MAX_MS=60000;
 const swipeRateMemory=new Map(), swipeSourcePaused=new Map();
 const swipePauseStorage=source=>`tastelab:recipe-backoff-v1:${source}`;
 function swipePausedUntil(source) {
   const saved=readRaw(swipePauseStorage(source),0);
-  return Math.max(swipeSourcePaused.get(source)||0, Number.isFinite(saved)?saved:0);
+  let until=Math.max(swipeSourcePaused.get(source)||0, Number.isFinite(saved)?saved:0);
+  // r41 migration: a pause persisted by an older build (up to a day) is clamped once to <=60s.
+  if(until>Date.now()+SWIPE_COOLDOWN_MAX_MS){until=Date.now()+SWIPE_COOLDOWN_MAX_MS;swipeSourcePaused.set(source,until);try{localStorage.setItem(swipePauseStorage(source),JSON.stringify(until));}catch{}}
+  return until;
 }
 function swipeRateEntries(source,now) {
   let saved=[];
@@ -3333,11 +3335,9 @@ function swipeRateEntries(source,now) {
 }
 function swipeBudgetAt(source,detail,now=Date.now()) {
   const rules=SWIPE_RATE[source], entries=swipeRateEntries(source,now), minute=entries.filter(x=>x[0]>now-60000);
-  const details=rules.day&&detail?entries.filter(x=>x[1]===1):[];
   return Math.max(now,swipePausedUntil(source),
     minute.length>=rules.minute ? minute[minute.length-rules.minute][0]+60010:0,
-    minute.length>=rules.burst ? minute.at(-1)[0]+rules.spacing:0,
-    details.length>=rules.day ? details[details.length-rules.day][0]+86400010:0);
+    minute.length>=rules.burst ? minute.at(-1)[0]+rules.spacing:0);
 }
 let budgetSeq=0;
 async function swipeApiRead(source,url,detail,signal) {
@@ -3352,7 +3352,7 @@ async function swipeApiRead(source,url,detail,signal) {
       if(r.status===429||r.status===402){
         const value=r.headers.get('retry-after'), num=value?Number(value):NaN;
         const parsed=Number.isFinite(num)?num*1000:Date.parse(value||'')-Date.now();
-        const backoff=Date.now()+(Number.isFinite(parsed)?Math.max(1500,parsed):(r.status===402?86400000:60000));
+        const backoff=Date.now()+(Number.isFinite(parsed)?Math.min(SWIPE_COOLDOWN_MAX_MS,Math.max(1500,parsed)):SWIPE_COOLDOWN_MAX_MS);
         const until=Math.max(swipePausedUntil(source),backoff);
         swipeSourcePaused.set(source,until);
         try {localStorage.setItem(swipePauseStorage(source),JSON.stringify(until));} catch {}
@@ -3383,6 +3383,7 @@ function mealSourceCacheFresh(item) {return item&&Date.now()-item.ts<15*60*1000;
 const plateIndexCache=new Map(); // Temporary list indices only. No catalog mirror or storage of unused full MyPlate records.
 const REVIEWED_MEAL_IDS={53042:['Beef'],52959:['Seafood'],53453:['Chicken'],52869:['Vegetarian'],53091:['Vegetarian']};
 function recipeJob(source,kind,value,types) {return {source,kind,value,types,at:0,fails:0,offset:0,rows:null,done:false};}
+function shuffledRows(rows){const a=[...rows];for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;}
 function reviewedPlateList(selected) {
   return Object.entries(REVIEWED_PLATE_HE).flatMap(([slug,row])=>{
     const [title,category]=row;
@@ -3393,7 +3394,7 @@ function reviewedPlateList(selected) {
 }
 function getSwipeSearchRun(selected) {
   const keys=selectedSourceKeys(selected.length?selected:MEAL_DEFAULT_TYPES);
-  const signature=JSON.stringify([scopedKey(KEYS.SESSION),state.settings.lang,selected,state.settings.kosherMode,state.settings.noFishDairy,state.settings.allergies,state.settings.customExclusions,state.customExclusionsEn,getVerifiedTabDiet(),navigator.onLine]);
+  const signature=JSON.stringify([scopedKey(KEYS.SESSION),state.settings.lang,selected,state.settings.kosherMode,state.settings.noFishDairy,state.settings.allergies,state.settings.customExclusions,state.customExclusionsEn,getVerifiedTabDiet(),navigator.onLine,Boolean(state.settings.spoonacularKey)]);
   if(swipeSearchRun?.signature===signature) return swipeSearchRun;
   const enabled=selected.length?selected:MEAL_DEFAULT_TYPES;
   const seeds=reviewedPlateList(selected);
@@ -3404,16 +3405,20 @@ function getSwipeSearchRun(selected) {
   if(/^mdb_[1-9][0-9]{0,15}$/.test(resumeSwipeId)) mealSeeds.unshift(resumeSwipeId.slice(4));
   // The existing V1 personal-site integration stays low-volume. Do not mirror or bulk-enumerate it.
   const platePlans=openSourcePlan(selected,'','',true).filter(p=>p.provider==='myplate');
-  const plans={plate:[...seeds.map(x=>recipeJob('plate','seed',x,selected)),...platePlans.map(p=>recipeJob('plate','page',p.params,p.types))],
-    meal:[...new Set(mealSeeds)].map(id=>recipeJob('meal','seed',{id},selected)).concat(keys.map(key=>recipeJob('meal','page',key,selected)))};
-  return swipeSearchRun={signature,plans,turn:{meal:0,plate:0},seen:new Set(),photoHeld:new Map(),held:new Map(),failures:false,foundText:false,notBefore:0};
+  // r41 order: no-key TheMealDB random.php + filter.php first, no-key MyPlate next,
+  // Spoonacular (key) only as supplement. Reviewed seeds go last, not first.
+  const randomJobs=Array.from({length:selected.length?1:4},()=>recipeJob('meal','random',null,selected));
+  const spoonTypes=selected.length?selected:['Chicken','Pasta','Dessert','Salad','Soup','Seafood','Breakfast','Vegetarian'];
+  const filterJobs=keys.map(key=>recipeJob('meal','page',key,selected));
+  const mealJobs=[];for(let i=0;i<Math.max(randomJobs.length,filterJobs.length);i++){if(randomJobs[i])mealJobs.push(randomJobs[i]);if(filterJobs[i])mealJobs.push(filterJobs[i]);} // random.php + filter.php in parallel
+  const plans={meal:[...mealJobs,...[...new Set(mealSeeds)].map(id=>recipeJob('meal','seed',{id},selected))],
+    plate:[...platePlans.map(p=>recipeJob('plate','page',p.params,p.types)),...seeds.map(x=>recipeJob('plate','seed',x,selected))],
+    spoon:state.settings.spoonacularKey?spoonTypes.map(type=>recipeJob('spoon','page',type,selected)):[]};
+  return swipeSearchRun={signature,plans,turn:{meal:0,plate:0,spoon:0},seen:new Set(),photoHeld:new Map(),held:new Map(),failures:false,foundText:false,notBefore:0};
 }
 function nextSwipeJob(run,source,now) {
   const jobs=run.plans[source], start=run.turn[source];
   const jobsReady=jobs.filter(job=>!job.done&&Math.max(job.at,swipeBudgetAt(source,job.kind==='seed'||!!job.rows?.length,now))<=now);
-  // Interleave pending pages after the first card, otherwise reviewed and restored cards win startup.
-  const seed=!state.deck.length&&jobsReady.find(job=>job.kind==='seed');
-  if(seed) return seed;
   for(let i=0;i<jobs.length;i++) {
     const n=(start+i)%jobs.length, job=jobs[n];
     if(jobsReady.includes(job)){run.turn[source]=(n+1)%jobs.length;return job;}
@@ -3427,16 +3432,35 @@ function retrySwipeJob(run,job,result) {
   if(++job.fails>=3){
     if(job.rows?.length){job.rows.shift();job.fails=0;job.at=Date.now()+7000;}
     else job.done=true;
-  } else job.at=Date.now()+[0,8000,25000][job.fails];
+  } else job.at=Date.now()+[0,3000,8000][job.fails];
 }
 function swipeRecipeUnavailable(id,run) {return run.seen.has(id)||state.savedRecipes[id]||state.seenIds.has(id)||state.deck.some(r=>r.id===id);}
 function makeSwipeMeal(raw) {
-  // Do not copy recipes or photos explicitly sourced to a third party unless the record declares reuse rights.
-  const thirdParty=value=>{const url=publicHttps(value);return url&&!['www.themealdb.com','themealdb.com'].includes(new URL(url).hostname);};
-  if((thirdParty(raw.strSource)||thirdParty(raw.strImageSource))&&!/^(?:yes|true|1|cc[ -](?:by|0)\b)/i.test(VALID_TEXT(raw.strCreativeCommons)))return null;
-  return giveSwipePhotoProof(parseMealDbRecipe(raw),mealDbPhoto(raw.strMealThumb),swipeDetailsForSource(raw,'themealdb'));
+  // r41: the photo proof is the TheMealDB-hosted thumbnail on this exact API record
+  // (mealDbPhoto enforces the host/path). A third-party strSource credit link no longer
+  // rejects the recipe — that discarded most of TheMealDB. Credit/sourceUrl are kept.
+  const photo=mealDbPhoto(raw.strMealThumb);
+  if(!photo)return null;
+  return giveSwipePhotoProof(parseMealDbRecipe(raw),photo,swipeDetailsForSource(raw,'themealdb'));
 }
 async function readSwipeMeal(job,{run,read,current,add,skipTitle}) {
+  if(job.kind==='random'){
+    // No-key primary: random.php returns a full record (photo+ingredients), no lookup needed.
+    for(let attempt=0;attempt<(job.types.length?2:4)&&current();attempt++){
+      const result=await read('meal',PUBLIC_MEALS+'random.php',true);
+      if(!current())return;
+      if(result.wait||result.error){retrySwipeJob(run,job,result);return;}
+      const raw=coherentMeal(result.data?.meals?.[0]);
+      if(!raw)continue;
+      const id=`mdb_${raw.idMeal}`;
+      if(swipeRecipeUnavailable(id,run)||skipTitle(raw.strMeal))continue;
+      run.seen.add(id);rememberSource(swipeFullMeals,String(raw.idMeal),{meal:raw,ts:Date.now()},220);
+      const recipe=makeSwipeMeal(raw);
+      if(recipe&&matchesSwipeTypes(recipe,job.types)&&isRecipeAllowedForFeed(recipe)){await add([recipe]);return;}
+      // Kosher/type mismatch: immediately try another random instead of stalling.
+    }
+    job.at=Date.now()+400;return;
+  }
   if(job.kind==='seed') job.rows ||= [job.value];
   if(!job.rows){
     const cached=swipePublicLists.get(job.value);
@@ -3447,7 +3471,7 @@ async function readSwipeMeal(job,{run,read,current,add,skipTitle}) {
     if(result.wait||result.error)return;
     const rows=(result.data.meals||[]).filter(m=>/^[1-9]\d{0,15}$/.test(String(m?.idMeal||'')));
     if(!mealSourceCacheFresh(cached)) rememberSource(swipePublicLists,job.value,{rows,ts:Date.now()},42);
-    job.rows=rows.map(m=>({id:String(m.idMeal),title:m.strMeal,raw:coherentMeal(m)}));
+    job.rows=shuffledRows(rows).map(m=>({id:String(m.idMeal),title:m.strMeal,raw:coherentMeal(m)})); // varied order, not API order every visit
   }
   // Walk all downloaded public IDs locally. Only one detail lookup, or up to four complete rows, per turn.
   const ready=[];let lookups=0;
@@ -3486,7 +3510,7 @@ async function readSwipePlate(job,{run,read,current,add,skipTitle}) {
     const page=result.data;
     if(!mealSourceCacheFresh(cached))rememberSource(plateIndexCache,query,{page,ts:Date.now()},14);
     job.offset+=page.results.length;job.end=!page.results.length||job.offset>=page.total;
-    job.rows=page.results.filter(item=>/^[-a-z0-9]{1,110}$/.test(VALID_TEXT(item?.slug))&&myPlatePhoto(item,item.slug)&&plateMatchesList(item,job.types));
+    job.rows=shuffledRows(page.results.filter(item=>/^[-a-z0-9]{1,110}$/.test(VALID_TEXT(item?.slug))&&myPlatePhoto(item,item.slug)&&plateMatchesList(item,job.types)));
   }
   while(job.rows?.length&&(swipeRecipeUnavailable(`usp_${job.rows[0].slug}`,run)||skipTitle(job.rows[0].name)))job.rows.shift();
   if(job.rows?.length){
@@ -3580,11 +3604,12 @@ function queueSwipeContinuation(run) {
   swipeContinueTimer=setTimeout(()=>{
     swipeContinueTimer=null;
     if(swipeSearchRun===run&&state.activeView==='swipe'&&!document.hidden)void refillSwipeDeck();
-  },Math.min(86400000,Math.max(state.deck.length?550:160,at-now)));
+  },Math.min(65000,Math.max(state.deck.length?550:160,at-now))); // never a multi-minute dead wait
 }
 function swipeProviderChanged({keyChanged=false}={}) {
   if(keyChanged)nextProviderTranslate.clear();
-  if(!booted||state.activeView!=='swipe'||!swipeSearchRun)return;
+  if(!booted||state.activeView!=='swipe')return;
+  if(!swipeSearchRun){cancelSwipeContinuation();if(!state.isLoadingDeck)void refillSwipeDeck();return;}
   // Provider hydration is independent of the dietary profile and never gates public sources.
   if(swipeKeyedTranslator())for(const item of swipeSearchRun.held.values()){item.retries=0;item.at=Date.now();}
   cancelSwipeContinuation();if(!state.isLoadingDeck) void refillSwipeDeck();
@@ -3609,6 +3634,44 @@ function parseSpoonFeed(row,type) {
   return {id:`sp_${row.id}`,source:"spoonacular",category:type,area:row.cuisines?.[0]||"International",title:row.title,originalTitle:row.title,
     description:langText("מתכון מהמאגר · ","Recipe from the catalog · ")+catLabel(type),image:row.image,servings:row.servings||4,
     prepTime:row.preparationMinutes>0?row.preparationMinutes:0,cookTime:row.readyInMinutes||0,ingredients,steps,sourceUrl:/^https:\/\//i.test(publicPage)?publicPage:""};
+}
+async function readSwipeSpoon(job,{run,read,current,add,skipTitle}) {
+  // Key supplement only: never gates the no-key sources. Live display; not persisted (terms).
+  const key=state.settings.spoonacularKey;
+  if(!key){job.done=true;return;}
+  if(!job.rows?.length&&!job.end){
+    const type=job.value, cat=SPOON_FEED_TYPES[type]||[];
+    const params=new URLSearchParams({apiKey:key,addRecipeInformation:'true',fillIngredients:'true',instructionsRequired:'true',number:'10',offset:String(job.offset),sort:'random'});
+    if(cat[0])params.set('query',cat[0]);
+    if(cat[1])params.set('type',cat[1]);if(cat[2])params.set('diet',cat[2]);
+    const intolerances=(state.settings.allergies||[]).map(a=>ALLERGY_DEFS[a]?.spoonacular).filter(Boolean);
+    if(intolerances.length)params.set('intolerances',intolerances.join(','));
+    params.set('excludeIngredients',['pork','ham','bacon','shellfish','shrimp','gelatin'].join(','));
+    const result=await read('spoon','https://api.spoonacular.com/recipes/complexSearch?'+params.toString(),false);
+    if(!current())return;
+    if(!result.wait&&!result.error&&!Array.isArray(result.data?.results))result.error=true;
+    retrySwipeJob(run,job,result);
+    if(result.wait||result.error)return;
+    job.offset+=result.data.results.length;
+    job.end=!result.data.results.length||(Number.isFinite(result.data.totalResults)&&job.offset>=result.data.totalResults);
+    job.rows=shuffledRows(result.data.results);
+  }
+  const ready=[];
+  while(job.rows?.length&&ready.length<4){
+    const row=job.rows.shift(), id=`sp_${row.id}`;
+    if(swipeRecipeUnavailable(id,run)||skipTitle(row.title))continue;
+    run.seen.add(id);
+    const recipe=parseSpoonFeed(row,job.types.length===1?job.types[0]:job.value);
+    if(!recipe)continue;
+    const photo=publicHttps(row.image,['img.spoonacular.com']);
+    if(!photo||!/\.(?:jpe?g|png|webp)$/i.test(new URL(photo).pathname))continue;
+    recipe.image=photo;recipe._sourcePhoto=photo;
+    recipe._recipeCredit={name:'Spoonacular',author:VALID_TEXT(row.sourceName)||''};
+    if(matchesSwipeTypes(recipe,job.types)&&isRecipeAllowedForFeed(recipe))
+      ready.push(giveSwipePhotoProof(recipe,photo,{category:recipe.category,cuisine:recipe.area||'',description:false,times:{},ingredientNames:recipe.ingredients.map(i=>i.name)}));
+  }
+  if(!job.rows?.length&&job.end)job.done=true;
+  if(ready.length)await add(ready);
 }
 function cancelSwipeContinuation(){clearTimeout(swipeContinueTimer);swipeContinueTimer=null;}
 let swipeTerminal = "", swipeWaitTimer = null, swipeWaitExpired = false;
@@ -3679,7 +3742,7 @@ function updateSwipeStage() {
     const show=!empty&&(["cooldown","seeking","network","photos"].includes(swipeTerminal)||state.isLoadingDeck||!!swipeContinueTimer||Date.now()-(updateSwipeStage._cooldownAt||0)<60000);
     srcStatus.hidden=!show;
     if(show)srcStatus.textContent=(swipeTerminal==="cooldown"||Date.now()-(updateSwipeStage._cooldownAt||0)<60000)
-      ? langText("המקורות מגבילים בקשות כרגע · מציג מתכונים שמורים עם תמונה, החיפוש יתחדש אוטומטית","Sources are rate-limiting · showing saved photo recipes, search resumes automatically")
+      ? langText("מקור אחד מגביל בקשות כרגע · ממשיכים ממקורות אחרים, החיפוש יתחדש אוטומטית","One source is rate-limiting · continuing from other sources, search resumes automatically")
       : langText("מחפש עוד מתכונים ברקע…","Looking for more recipes in the background…");
   }
 }
@@ -3706,6 +3769,27 @@ function patchSwipeTranslation(recipe) {
     hint.onclick = recipe._cardTranslationFailed ? (e)=>{ e.stopPropagation(); recipe._cardTranslationFailed=false; swipeTranslationWork.set(recipe,0); patchSwipeTranslation(recipe); queueSwipeCardLanguage(); } : null; }
 }
 
+function isEmergencyLocal(r){return Boolean(r?._emergencyLocal);}
+function seedEmergencyLocals(selected,lang){
+  if(state.deck.length)return 0;
+  const cachedSource=cachedPhotoRecipes().some(r=>['themealdb','myplate'].includes(r.source)&&matchesSwipeTypes(r,selected)&&isRecipeAllowedForFeed(r)&&canShowRecipePhoto(r));
+  if(cachedSource)return 0; // cached source recipes win; renderSwipeDeck seeds them
+  const pool=[
+    ...LOCAL_PHOTO_RECIPES.map(row=>localPhotoRecipe(row,lang)),
+    ...starterRecipesForTypes(selected.length?selected:['Drinks']).map(r=>structuredClone(r))
+  ];
+  let added=0;
+  for(const r of pool){
+    if(added>=3)break;
+    if(state.savedRecipes[r.id]||state.seenIds.has(r.id)||state.deck.some(x=>x.id===r.id))continue;
+    if(!matchesSwipeTypes(r,selected)||!isRecipeAllowedForFeed(r))continue;
+    r._emergencyLocal=true;
+    if(!canShowRecipePhoto(r)&&isRealPhotoUrl(r.image))giveSwipePhotoProof(r,r.image,{category:r.category||'',cuisine:r.area||'',description:Boolean(r.description),times:{},ingredientNames:(r.ingredients||[]).map(i=>i.name),local:true,emergency:true});
+    if(!canShowRecipePhoto(r))continue;
+    state.deck.push(r);added++; // back of the deck; source cards insert before these
+  }
+  return added;
+}
 async function refillSwipeDeck({manual=false}={}) {
   if(swipeContextPending()||document.hidden||state.activeView!=='swipe'||state.isLoadingDeck||state.deck.length>=SWIPE_QUEUE_GOAL||(swipeContinueTimer&&!manual)){updateSwipeStage();return;}
   const selected=state.deckCats, lang=state.settings.lang, scope=scopedKey(KEYS.SESSION), run=getSwipeSearchRun(selected);
@@ -3729,7 +3813,10 @@ async function refillSwipeDeck({manual=false}={}) {
     const alias=sourceTitleKey(r);
     if(alias&&(aliases.has(alias)||currentShownSwipeTitles().has(alias)))return;
     if(alias) aliases.add(alias);
-    state.deck.push(r); rememberPhotoCache(r); // The first eligible result wins, later results never replace it.
+    // r41: a real source card goes before any emergency local cards (locals stay at the back).
+    const emergencyAt=r._emergencyLocal?-1:state.deck.findIndex(x=>x._emergencyLocal);
+    if(emergencyAt>=0)state.deck.splice(emergencyAt,0,r);else state.deck.push(r);
+    rememberPhotoCache(r);
     resumeSwipeId='';
     if(state.activeView==='swipe')renderSwipeDeck();
   };
@@ -3771,19 +3858,17 @@ async function refillSwipeDeck({manual=false}={}) {
       const src=recommendationPhoto(r);
       badRecipePhotos.delete(src);readyRecipePhotos.delete(src);run.photoHeld.delete(id);tasks.push(add([r]));
     }
-    if(!state.deck.length){
-      // Local exact-photo recipes immediately, in parallel with live sources.
-      const candidates=LOCAL_PHOTO_RECIPES.filter(row=>!state.savedRecipes[localPhotoRecipeId(row)]);
-      tasks.push(add(candidates.map(row=>localPhotoRecipe(row,lang))));
-    }
+    // r41: no local seeding here. No-key sources (meal, plate) run first/always in
+    // parallel; Spoonacular (key) only supplements. One source rate-limiting never
+    // blocks the others — its jobs wait <=60s while the rest keep filling.
     if(navigator.onLine){
-      for(let round=0;round<6&&current()&&state.deck.length<SWIPE_QUEUE_GOAL;round++){
+      for(let round=0;round<8&&current()&&state.deck.length<SWIPE_QUEUE_GOAL;round++){
         const jobs=[];
-        for(const source of ['meal','plate']){
-          for(let k=0;k<3;k++){
+        for(const [source,perRound] of [['meal',4],['plate',2],['spoon',1]]){
+          for(let k=0;k<perRound;k++){
             const job=nextSwipeJob(run,source,Date.now());
             if(!job)break;
-            jobs.push((source==='plate'?readSwipePlate:readSwipeMeal)(job,{run,read,current,add,skipTitle}));
+            jobs.push((source==='plate'?readSwipePlate:source==='spoon'?readSwipeSpoon:readSwipeMeal)(job,{run,read,current,add,skipTitle}));
           }
         }
         if(!jobs.length)break;
@@ -3800,7 +3885,11 @@ async function refillSwipeDeck({manual=false}={}) {
       state.isLoadingDeck=false;
       const dietaryBlock=selected.length>0&&selected.every(k=>['Chicken','Beef'].includes(k))&&!selectedSourceKeys(selected).length;
       const now=Date.now(), at=nextSwipeWorkAt(run,now);
-      if(!state.deck.length&&state.activeView==='swipe')renderSwipeDeck(); // cache/local seed before any waiting state
+      // Emergency locals ONLY when sources failed/are cooling down/offline, the deck is
+      // empty and no cached source recipe matches. Never while sources are still pending.
+      const sourcesSettled=!navigator.onLine||dietaryBlock||run.failures||!(at<=now+2500);
+      if(!state.deck.length&&sourcesSettled&&!dietaryBlock)seedEmergencyLocals(selected,lang);
+      if(state.activeView==='swipe')renderSwipeDeck(); // render seeded emergency/cached cards + reconcile top
       if(!navigator.onLine)swipeTerminal='offline';
       else if(dietaryBlock)swipeTerminal='blocked';
       else if(at>now+2500&&Number.isFinite(at))swipeTerminal='cooldown';
@@ -3917,6 +4006,7 @@ function loadPhotoCache(){
   photoCacheMemoKey=key;return photoCacheMemo;
 }
 function rememberPhotoCache(recipe){
+  if(!['themealdb','myplate'].includes(recipe?.source)||recipe._emergencyLocal)return; // cache source recipes only
   const photo=recommendationPhoto(recipe);
   if(!validCachedPhoto(recipe,photo))return;
   const rows=loadPhotoCache().filter(e=>e.recipe.id!==recipe.id);
@@ -4062,7 +4152,7 @@ function buildSwipeCardHtml(r) {
       <div class="card-gradient-overlay"></div>
       <div class="card-top-bar">
         <span class="badge badge-gold" dir="auto">${esc(type)}</span>
-        ${photo?`<span class="badge source-card-badge" dir="ltr">${meta.local?(r.source==='starter'?langText('צילום מהאתר','Site photo'):'Wikibooks · '+langText('שמור באתר','offline copy')):r.source==='myplate'?'MyPlate.food':'TheMealDB'}</span>`:""}
+        ${photo?`<span class="badge source-card-badge">${(meta.emergency||r._emergencyLocal)?langText('חירום · צילום מהאתר','Emergency · on-site photo'):meta.local?(r.source==='starter'?langText('צילום מהאתר','Site photo'):'Wikibooks · '+langText('שמור באתר','offline copy')):r.source==='myplate'?'MyPlate.food':r.source==='spoonacular'?'Spoonacular':'TheMealDB'}</span>`:""}
         ${r.matchScore ? `<span class="badge badge-match">${t("matchPct", r.matchScore)}</span>` : ""}
       </div>
     </div>
@@ -4251,13 +4341,10 @@ function renderSwipeDeck() {
     // Instant local cards first, every time: exact-photo local recipes, starter and bundled
     // drinks (own recipes, own images). Strict category + dietary filters. Remote sources
     // keep filling the queue in the background and never block the first card.
-    const lang=state.settings.lang;
-    const pool=[
-      ...cachedPhotoRecipes(),
-      ...LOCAL_PHOTO_RECIPES.map(row=>localPhotoRecipe(row,lang)),
-      ...starterRecipesForTypes(state.deckCats.length?state.deckCats:['Drinks']).map(r=>structuredClone(r)),
-      ...(!state.deckCats.length||state.deckCats.includes('Drinks')?BUNDLED_DRINKS.map(r=>structuredClone(r)):[])
-    ];
+    // r41: seed only from cached SOURCE recipes (TheMealDB/MyPlate). Local webp/starter
+    // cards are emergency-only (seedEmergencyLocals) and never fill the deck while
+    // sources are pending.
+    const pool=cachedPhotoRecipes().filter(r=>['themealdb','myplate'].includes(r.source));
     const eligible=r=>{
       if(state.deck.some(x=>x.id===r.id))return false;
       if(!matchesSwipeTypes(r)||!isRecipeAllowedForFeed(r))return false;
@@ -4276,7 +4363,8 @@ function renderSwipeDeck() {
         if(pass===2&&!saved)continue;
         if(!eligible(r))continue;
         if(seen||saved)r._recycledSeed=true;
-        state.deck.push(r);
+        const emergencyAt=state.deck.findIndex(x=>x._emergencyLocal);
+        if(emergencyAt>=0)state.deck.splice(emergencyAt,0,r);else state.deck.push(r);
       }
       if(state.deck.length)break;
     }
@@ -5829,7 +5917,7 @@ function maskProviderInputs() {
 }
 function refreshProviderKeyFields() {
   const scope = scopedKey(KEYS.SETTINGS);
-  const priorSwipeKey = state.settings.openrouterKey;
+  const priorSwipeKey = state.settings.openrouterKey, priorSpoonKey = state.settings.spoonacularKey;
   const drafts = keyDrafts();
   if (scope !== keyFieldScope || !canReadKeysLocally()) { maskProviderInputs(); keySaveNotice = ''; keyDraftBase = {}; }
   const keys = canReadKeysLocally() ? localKeyOverlay(scope, isAccountWorkspace() ? oldAccountSettingsKey() : '') : {};
@@ -5848,7 +5936,7 @@ function refreshProviderKeyFields() {
   }
   keyFieldScope = scope;
   keyInputBaseline = keys;
-  if(priorSwipeKey!==state.settings.openrouterKey)queueMicrotask(()=>swipeProviderChanged({keyChanged:true}));
+  if(priorSwipeKey!==state.settings.openrouterKey||priorSpoonKey!==state.settings.spoonacularKey){swipeSearchRun=null;queueMicrotask(()=>swipeProviderChanged({keyChanged:true}));}
   for (const k of keyNames) if (!Object.hasOwn(keyDrafts(),k)) delete keyDraftBase[k];
   renderProviderCheckUI();
   updateApiKeyStatusDots();
@@ -7362,7 +7450,7 @@ function bindAccessibleDialogs() {
 
 // Only a worker that finished installing a verified, complete shell can request a refresh.
 let newestSiteRelease = window.tasteLabActiveRelease || '', siteUpdateTimer = null, siteUpdateDismissed = false, siteReloadStarted = false;
-const APP_RELEASE = 'r40';
+const APP_RELEASE = 'r41';
 const lastSiteUpdateJump = 'tastelab:last-update-jump';
 function hasUpdateSensitiveWork() {
   if (hasOpenBookWork() || signInBusy || keyEnrollBusy || keyQueueBusy || cloudSaveBusy || providerTestBusy || swipeStageBusy || state.timerEndAt > Date.now()) return true;
