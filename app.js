@@ -319,14 +319,10 @@ function starterRecipesForTypes(types=[]) {
   const extra=[...STARTER_RECIPES.filter(r=>r.category==="Drinks"),...BUNDLED_DRINKS].filter(r=>!definitions.has(r.id) && !active.some(x=>x.id===r.id));
   return [...active,...extra];
 }
-function houseRecipeArt(type, tone) {
-  const drinks=type==="Drinks";
-  const motif=drinks?'<path d="M329 270h242l-37 257q-4 30-34 30H400q-30 0-34-30z" fill="#fdf0ad"/><path d="M350 351h200l-27 170q-3 16-18 16H395q-15 0-18-16z" fill="#edba4c"/><path d="M444 347l110-160" stroke="#f9fafb" stroke-width="10"/><circle cx="538" cy="271" r="58" fill="#fded89" stroke="#e0a93c" stroke-width="8"/><path d="M497 270h83M538 229v83" stroke="#e0a93c" stroke-width="4"/>' : '<ellipse cx="450" cy="425" rx="222" ry="112" fill="#e5e7eb"/><ellipse cx="450" cy="410" rx="178" ry="75" fill="#e7d5a8"/><path d="M310 390q15-90 68-57 18-60 70-10 34-53 69-5 60-20 87 75-12 72-148 74-128 0-146-77z" fill="#78bc60"/><g fill="#d56150"><circle cx="377" cy="393" r="25"/><circle cx="475" cy="376" r="23"/><circle cx="540" cy="412" r="27"/></g><g fill="#c8e88c"><circle cx="432" cy="426" r="22"/><circle cx="510" cy="359" r="20"/><circle cx="570" cy="385" r="15"/></g>';
-  return 'data:image/svg+xml,'+encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 640"><rect width="900" height="640" fill="${tone}"/><circle cx="450" cy="320" r="260" fill="#ffffff" opacity=".09"/>${motif}</svg>`);
-}
+const HOUSE_PHOTOS={lemon_mint:"./mint-lemonade.webp",tomato_cucumber:"./tomato-cucumber-salad.webp"};
 function houseRecipe(key,category,title,en,description,ingredients,steps,tone) {
   return {id:`starter_${key}`,source:"starter",category,area:"International",title,originalTitle:en,description,
-    image:houseRecipeArt(category,tone),servings:2,prepTime:10,cookTime:0,videoUrl:"",ingredients:ingredients.map(([name,amount,unit])=>({name,amount,unit})),steps:steps.map(text=>({text,videoUrl:""}))};
+    image:HOUSE_PHOTOS[key]||"",servings:2,prepTime:10,cookTime:0,videoUrl:"",ingredients:ingredients.map(([name,amount,unit])=>({name,amount,unit})),steps:steps.map(text=>({text,videoUrl:""}))};
 }
 const STARTER_RECIPES = [
   {
@@ -334,7 +330,7 @@ const STARTER_RECIPES = [
     title: "פילה סלמון צרוב בדבש, שום ולימון עם אורז ובטטה",
     originalTitle: "Honey Garlic Lemon Pan-Seared Salmon Bowl",
     description: "מנה ביתית עסיסית, עשירה בחלבון ואומגה 3, שמוכנה במחבת או בתנור בפחות מחצי שעה.",
-    image: "https://images.unsplash.com/photo-1467003909585-2f8a72700288?auto=format&fit=crop&w=900&q=80",
+    image: "",
     servings: 2, prepTime: 10, cookTime: 18, calories: 540,
     videoUrl: "",
     prepAhead: [
@@ -367,7 +363,7 @@ const STARTER_RECIPES = [
     title: "מרק עדשים כתומות וירקות שורש עשיר בסיר אחד",
     originalTitle: "One-Pot Red Lentil & Root Vegetable Soup",
     description: "מרק משביע, מחמם ומזין במיוחד, מלא בחלבון צמחי וסיבים תזונתיים.",
-    image: "https://images.unsplash.com/photo-1547592166-23ac45744acd?auto=format&fit=crop&w=900&q=80",
+    image: "",
     servings: 4, prepTime: 10, cookTime: 30, calories: 290,
     videoUrl: "",
     prepAhead: [
@@ -400,7 +396,7 @@ const STARTER_RECIPES = [
     title: "שקשוקה עגבניות צלויות, פלפל קלוי ושום",
     originalTitle: "Classic Roasted Tomato & Pepper Shakshuka",
     description: "שקשוקה קלאסית ברוטב סמיך ומרוכז עם חלמונים נוזליים לניגוב מושלם.",
-    image: "https://images.unsplash.com/photo-1590412200988-a436970781fa?auto=format&fit=crop&w=900&q=80",
+    image: "",
     servings: 2, prepTime: 8, cookTime: 18, calories: 380,
     videoUrl: "",
     prepAhead: ["לחתוך עגבניות בשלות ופלפל אדום לקוביות.", "לפרוס שיני שום דק."],
@@ -427,7 +423,7 @@ const STARTER_RECIPES = [
     title: "פסטה חזה עוף ופטריות ברוטב שום-שמנת קליל",
     originalTitle: "Creamy Garlic Chicken & Mushroom Pasta",
     description: "מנה מהירה ומשביעה שמשלבת פחמימה איכותית וחזה עוף עסיסי במחבת אחת.",
-    image: "https://images.unsplash.com/photo-1621996346565-e3dbc646d9a9?auto=format&fit=crop&w=900&q=80",
+    image: "",
     servings: 3, prepTime: 10, cookTime: 20, calories: 590,
     videoUrl: "",
     prepAhead: ["לחתוך את חזה העוף לרצועות שוות.", "לפרוס פטריות שמפיניון טריות."],
@@ -2362,7 +2358,7 @@ async function handleAiChefSubmit(e) {
       id: `ai_${Date.now()}`,
       source: "ai",
       _sourceLang: state.settings.lang,
-      image: "https://images.unsplash.com/photo-1504674900247-0877df9cc836?auto=format&fit=crop&w=900&q=80",
+      image: "",
       videoUrl: "",
       steps: (data.steps || []).map(st => typeof st === "string" ? { text: st, videoUrl: "" } : { text: st.text || "", videoUrl: "", videoSearchHint: st.videoSearchHint || "" })
     };
@@ -2395,7 +2391,7 @@ async function handleAiStructureUpload() {
       id: `mine_${Date.now()}`,
       ...d,
       _sourceLang: state.settings.lang,
-      image: state.pendingUploadImage || "https://images.unsplash.com/photo-1495521821757-a1efb6729352?auto=format&fit=crop&w=900&q=80"
+      image: state.pendingUploadImage || ""
     });
     statusEl.textContent = isHe
       ? `✅ המתכון סודר והושלם (${engine})! בדוק ושמור.`
@@ -2925,7 +2921,7 @@ function sourceCreditHtml(r) {
 }
 function sourceServingsHtml(r) {const n=Number(r.servings)||4;return r._exactSourceMeta && !r.servings?'':`<span>🍽️ ${n} ${n===1?langText('מנה','serving'):t('servingsLbl')}</span>`;}
 function sourceTimeBadge(r,legacy=false) {
-  if(!r._exactSourceMeta && legacy) return `<span class="badge">⏱️ ${t('prep')} ${r.prepTime||15} ${t('mins')} • ${t('cook')} ${r.cookTime||25} ${t('mins')}</span>`;
+  if(!r._exactSourceMeta && legacy && (Number(r.prepTime)>0||Number(r.cookTime)>0)) return `<span class="badge">⏱️ ${[Number(r.prepTime)>0?`${t('prep')} ${r.prepTime} ${t('mins')}`:'',Number(r.cookTime)>0?`${t('cook')} ${r.cookTime} ${t('mins')}`:''].filter(Boolean).join(' • ')}</span>`;
   if(r._sourceTime) return `<span class="badge" dir="auto">⏱️ ${esc(r._sourceTime).replace(/(\d+[–-]\d+)/g,'<bdi dir="ltr">$1</bdi>')}</span>`;
   const parts=[...(Number.isFinite(r.prepTime)?[`${t('prep')} ${r.prepTime} ${t('mins')}`]:[]),...(Number.isFinite(r.cookTime)?[`${t('cook')} ${r.cookTime} ${t('mins')}`]:[])];
   return parts.length?`<span class="badge">⏱️ ${esc(parts.join(' · '))}</span>`:'';
@@ -3771,7 +3767,7 @@ async function refillSwipeDeck({manual=false}={}) {
     if(navigator.onLine){
       for(let round=0;round<6&&current()&&state.deck.length<SWIPE_QUEUE_GOAL;round++){
         const jobs=[];
-        for(const source of ['plate','meal']){
+        for(const source of ['meal','plate']){
           for(let k=0;k<3;k++){
             const job=nextSwipeJob(run,source,Date.now());
             if(!job)break;
@@ -3812,8 +3808,16 @@ async function refillSwipeDeck({manual=false}={}) {
 // Discover trusts a photo only after the provider returned it on the matching API record.
 // This proof never lives in local/session storage, CMS, imported recipes or cloud documents.
 const swipePhotoProof = new WeakMap();
+function isRealPhotoUrl(v){
+  const u=String(v||"").trim(); if(!u) return false;
+  if(/^(data:|blob:)/i.test(u)) return false;
+  if(/(?:^|\/)(?:recipe-placeholder|icon1?|icon-192)\.(?:svg|png)(?:$|[?#])/i.test(u)) return false;
+  if(/\.svg(?:$|[?#])/i.test(u)) return false;
+  if(/^\.\/[\w-]+\.(?:webp|jpe?g|png)$/i.test(u)) return true;
+  try{const url=new URL(u);return url.protocol==="https:"&&/\.(?:webp|jpe?g|png)(?:$|\/(?:preview|small|medium|large)$)/i.test(url.pathname);}catch{return false;}
+}
 function giveSwipePhotoProof(recipe,photo,meta) {
-  if (recipe && photo) swipePhotoProof.set(recipe,{workspace,id:recipe.id,source:recipe.source,photo,meta});
+  if (recipe && isRealPhotoUrl(photo)) swipePhotoProof.set(recipe,{workspace,id:recipe.id,source:recipe.source,photo,meta});
   return recipe;
 }
 function carrySwipePhotoProof(from,to) {
@@ -3846,7 +3850,7 @@ function recipePhotoCreditHtml(r) {
   return '';
 }
 const readyRecipePhotos=new Map(), preparedSwipeImages=new Map(), badRecipePhotos=new Set();
-function canShowRecipePhoto(r) {const src=recommendationPhoto(r);return Boolean(src&&!badRecipePhotos.has(src));}
+function canShowRecipePhoto(r) {const src=recommendationPhoto(r);return Boolean(isRealPhotoUrl(src)&&!badRecipePhotos.has(src));}
 async function checkRecipePhoto(r) {
   const src=recommendationPhoto(r);
   if (!src || badRecipePhotos.has(src)) return false;
@@ -3944,6 +3948,23 @@ function swipeIngredientIndexes(r, names) {
     return {index, rank:SWIPE_PANTRY.test(name) ? 0 : significant(name).some(w=>titleWords.has(w)) ? 2 : 1};
   }).sort((a,b)=>b.rank-a.rank || a.index-b.index).slice(0,3).map(x=>x.index);
 }
+function recipeDetailChips(r){
+  // Only real source/ingredient-derived data. Nothing invented; missing fields stay hidden.
+  const text=getRecipeSearchableDietaryText(r); const chips=[];
+  const catLow=String(r.category||"").trim().toLowerCase();
+  const hasMeat=["beef","chicken","lamb","goat"].includes(catLow)||KOSHER_RX.meat.test(text.replace(KOSHER_RX.meatStrip," "));
+  const hasDairy=testAllergyPattern(text,"dairy");
+  const kosher=hasMeat&&hasDairy?langText("בשר וחלב יחד","Meat + dairy"):hasMeat?langText("בשרי","Meat"):hasDairy?langText("חלבי","Dairy"):langText("פרווה לפי הרכיבים","Pareve by ingredients");
+  chips.push("🕎 "+kosher);
+  const allergens=Object.keys(ALLERGY_DEFS).filter(k=>testAllergyPattern(text,k)).slice(0,4)
+    .map(k=>langText(ALLERGY_DEFS[k].he,ALLERGY_DEFS[k].en));
+  if(allergens.length)chips.push(langText("מכיל: ","Contains: ")+allergens.join(", "));
+  if(r.ingredients?.length)chips.push(r.ingredients.length+" "+langText("רכיבים","ingredients"));
+  if(Number(r.calories)>0)chips.push("🔥 ~"+Number(r.calories)+" "+t("kcalPerServing"));
+  if(r.difficulty)chips.push(langText("רמת קושי: ","Difficulty: ")+r.difficulty);
+  if(Number(r.rating)>0)chips.push("★ "+Number(r.rating));
+  return chips;
+}
 function swipeMetadataHtml(r, meta) {
   const times = [
     ["prep",t("prep")], ["cook",t("cook")], ["total",langText("סה״כ","Total")],
@@ -3963,6 +3984,7 @@ function swipeMetadataHtml(r, meta) {
       ${portions ? `<span class="swipe-data-extra">${portions} ${portions===1?langText("מנה","serving"):t("servingsLbl")}</span>` : ""}
       ${area ? `<span class="swipe-data-extra">${esc(area)}</span>` : ""}
       ${video ? `<span class="swipe-data-extra">${t("videoBadge")}</span>` : ""}
+      ${recipeDetailChips(r).map(c=>`<span class="swipe-data-extra">${esc(c)}</span>`).join("")}
     </div>
     ${indexes.length ? `<div class="swipe-ingredient-row"><strong>${langText("רכיבים נבחרים","Selected ingredients")}</strong><div class="card-ing-pills">${indexes.map(i=>`<span class="ing-mini-pill" data-ingredient-index="${i}" dir="auto">${esc(r.ingredients[i].name)}</span>`).join("")}${more ? `<span class="swipe-ingredient-more">${langText(`ועוד ${more}`,`+${more} more`)}</span>` : ""}</div></div>` : ""}
     ${specialty ? `<div class="swipe-shopping-note"><strong>${langText("כדאי לבדוק שיש","Check you have")}</strong> ${specialty}${flags.length>2?` ${langText(`ועוד ${flags.length-2}`,`+${flags.length-2} more`)}`:""}</div>` : ""}`;
@@ -3983,7 +4005,7 @@ function buildSwipeCardHtml(r) {
       <div class="card-gradient-overlay"></div>
       <div class="card-top-bar">
         <span class="badge badge-gold" dir="auto">${esc(type)}</span>
-        ${photo?`<span class="badge source-card-badge" dir="ltr">${meta.local?'Wikibooks · '+langText('שמור באתר','offline copy'):r.source==='myplate'?'MyPlate.food':'TheMealDB'}</span>`:""}
+        ${photo?`<span class="badge source-card-badge" dir="ltr">${meta.local?(r.source==='starter'?langText('צילום מהאתר','Site photo'):'Wikibooks · '+langText('שמור באתר','offline copy')):r.source==='myplate'?'MyPlate.food':'TheMealDB'}</span>`:""}
         ${r.matchScore ? `<span class="badge badge-match">${t("matchPct", r.matchScore)}</span>` : ""}
       </div>
     </div>
@@ -4182,7 +4204,7 @@ function renderSwipeDeck() {
       if(state.deck.length>=SWIPE_QUEUE_GOAL)break;
       if(state.deck.some(x=>x.id===r.id)||state.savedRecipes[r.id])continue;
       if(!matchesSwipeTypes(r)||!isRecipeAllowedForFeed(r))continue;
-      if(!canShowRecipePhoto(r)&&r.image)giveSwipePhotoProof(r,r.image,{category:r.category||'',cuisine:r.area||'',description:Boolean(r.description),times:{},ingredientNames:(r.ingredients||[]).map(i=>i.name),local:true});
+      if(!canShowRecipePhoto(r)&&isRealPhotoUrl(r.image))giveSwipePhotoProof(r,r.image,{category:r.category||'',cuisine:r.area||'',description:Boolean(r.description),times:{},ingredientNames:(r.ingredients||[]).map(i=>i.name),local:true});
       if(!canShowRecipePhoto(r))continue;
       if(state.seenIds.has(r.id))r._recycledSeed=true; // recycle local only rather than a dead empty state
       state.deck.push(r);
@@ -4472,7 +4494,7 @@ function renderRecipeModalContent() {
   const dietCheck = checkRecipeDietaryCompliance(r);
 
   content.innerHTML = `
-    ${(() => {const photo=state.activeView==="swipe" ? recommendationPhoto(r) : (myPlateRecipePhoto(r) || (r.image!=="./recipe-placeholder.svg" ? r.image : ""));return photo ? `<img class="modal-hero-img" ${state.activeView==="swipe" ? "data-source-only" : ""} src="${esc(photo)}" alt="${esc(r.title)}" referrerpolicy="no-referrer" />` : "";})()}
+    ${(() => {const photo=state.activeView==="swipe" ? recommendationPhoto(r) : (myPlateRecipePhoto(r) || (isRealPhotoUrl(r.image) ? r.image : ""));return photo ? `<img class="modal-hero-img" ${state.activeView==="swipe" ? "data-source-only" : ""} src="${esc(photo)}" alt="${esc(r.title)}" referrerpolicy="no-referrer" />` : "";})()}
     <div class="modal-body">
       ${r._catalogIssue === "antiguan-source-gap" ? `<p class="translation-note muted-text" role="note">${langText("הערת מקור: הכותרת מזכירה דג מומלח, אבל המקור אינו מפרט אותו. רשימת הרכיבים מציינת עלי קאללו, ואילו ההוראות מציינות תרד. התרגום שומר על ההבדלים האלה ולא משלים כמויות או שלבים.","Source note: the title mentions saltfish but the source does not list it. The ingredient list names callaloo while the instructions name spinach. Both are shown as written in the source.")}</p>` : ""}
       ${r._translationIncomplete ? `<p class="translation-note muted-text" role="status">${langText("תרגום אינו זמין לכל חלקי המתכון. הטקסט בעמוד שעדיין לא תורגם נשאר בשפת המקור.","Some parts could not be translated and are shown in the original language.")}</p>` : ""}
@@ -4489,6 +4511,7 @@ function renderRecipeModalContent() {
           ${r.area ? `<span class="badge badge-blue">🌍 ${esc(areaLabel(r.area))}</span>` : ""}
           ${sourceTimeBadge(r,true)}
           ${r.calories ? `<span class="badge badge-green">🔥 ~${Number(r.calories) || 0} ${t("kcalPerServing")}</span>` : ""}
+          ${recipeDetailChips(r).map(c=>`<span class="badge">${esc(c)}</span>`).join("")}
           ${r._translatedBy ? `<span class="badge">🌐 ${esc(r._translatedBy)}</span>` : ""}
         </div>
         <h2 style="font-size:1.6rem;font-weight:900;word-break:break-word;">${esc(r.title)}</h2>
@@ -5098,7 +5121,7 @@ function renderRecipeCardHtml(r) {
   return `
     <article class="recipe-card card-clickable" data-card-open="${esc(r.id)}" tabindex="0" role="button" aria-label="${esc(t("openRecipe"))}: ${esc(r.title)}">
       <div class="recipe-img-wrap" data-open-rec="${esc(r.id)}">
-        <img src="${esc(savedCardPhoto(r) || r.image || './icon.png')}" alt="${esc(r.title)}" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='./icon.png'" />
+        ${isRealPhotoUrl(savedCardPhoto(r)||r.image)?`<img src="${esc(savedCardPhoto(r) || r.image)}" alt="${esc(r.title)}" loading="lazy" decoding="async" onerror="this.remove()" />`:`<span class="saved-photo-note">${langText("אין תמונה זמינה","No photo available")}</span>`}
         <div class="recipe-badges-top">
           <span class="badge badge-gold">${esc(catLabel(displayedRecipeCategory(r)))}</span>
           ${r.videoUrl ? `<span class="badge badge-blue">${t("videoBadge")}</span>` : ""}
@@ -5195,7 +5218,7 @@ function savedCardPresentation(r) {
 }
 function savedCardPhoto(r) {
   const photo=VALID_TEXT(r.image);
-  if (photo && !/(?:^|\/)recipe-placeholder\.svg(?:$|[?#])/.test(photo)) return photo;
+  if (isRealPhotoUrl(photo)) return photo;
   // A saved public MyPlate record may carry its matching original source photo separately.
   if (r.isMine || r.source!=="myplate" || !String(r.id).startsWith("usp_")) return "";
   const slug=String(r.id).slice(4);
@@ -7244,7 +7267,7 @@ function bindAccessibleDialogs() {
 
 // Only a worker that finished installing a verified, complete shell can request a refresh.
 let newestSiteRelease = window.tasteLabActiveRelease || '', siteUpdateTimer = null, siteUpdateDismissed = false, siteReloadStarted = false;
-const APP_RELEASE = 'r37';
+const APP_RELEASE = 'r38';
 const lastSiteUpdateJump = 'tastelab:last-update-jump';
 function hasUpdateSensitiveWork() {
   if (hasOpenBookWork() || signInBusy || keyEnrollBusy || keyQueueBusy || cloudSaveBusy || providerTestBusy || swipeStageBusy || state.timerEndAt > Date.now()) return true;
@@ -7353,7 +7376,7 @@ function bindEvents() {
   bindAccessibleDialogs();
   document.addEventListener("error", e => {
     if (!(e.target instanceof HTMLImageElement) || !e.target.matches(".recipe-img-wrap img, .modal-hero-img:not([data-source-only])")) return;
-    if (!e.target.closest("#favoritesGrid") && !e.target.dataset.fallback) { e.target.dataset.fallback = "1"; e.target.src = "./recipe-placeholder.svg"; }
+    if (!e.target.closest("#favoritesGrid")) { e.target.style.display="none"; }
   }, true);
   document.getElementById("copyrightYear").textContent = new Date().getFullYear();
   document.getElementById("btnHeaderHome").onclick = () => {
@@ -8604,7 +8627,6 @@ function cmsHttpsUrl(raw) {
 }
 function cmsImageUrl(raw) {
   const val = String(raw || "").trim();
-  if (val.startsWith("data:image/svg+xml,") && STARTER_RECIPES.some(r=>r.image===val)) return val;
   if (/^\.\/(?:icon(?:1|-192)?\.png|recipe-placeholder\.svg)$/.test(val) || /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/i.test(val)) return val;
   return cmsHttpsUrl(val);
 }

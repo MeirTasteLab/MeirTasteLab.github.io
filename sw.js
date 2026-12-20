@@ -1,12 +1,12 @@
 // TasteLab release installer. Versions are cache keys, never repository filenames.
-const RELEASE = "r37";
+const RELEASE = "r38";
 const SCOPE = new URL(self.registration.scope);
 const PREFIX = `tastelab-stable:${SCOPE.href}:`;
 const LEGACY = `tastelab-shell:${SCOPE.href}:`;
 const ENTRIES = {
   "app.js": {
-    "url": "app.js?v=a480f9c8592d21d433f8",
-    "integrity": "sha256-pID5yFktIdQz+Db0Vr50POfep0aeqDEN3absHJCf4o4="
+    "url": "app.js?v=6aa957c598ae9c87c519",
+    "integrity": "sha256-aqlXxZiunIfFGQNDR8zqNaI2JQYBLyPxylyDy6ob0WM="
   },
   "icon-192.png": {
     "url": "icon-192.png",
@@ -18,7 +18,7 @@ const ENTRIES = {
   },
   "index.html": {
     "url": "index.html",
-    "integrity": "sha256-lgXaMOh5/mudlO38KjLYW7KuFYWPknyycUcxIayQptc="
+    "integrity": "sha256-QqGo5H3uncaaHIL++5dkTG6dKDmsmFqXZEjiB6xpeu0="
   },
   "manifest.json": {
     "url": "manifest.json",
@@ -51,9 +51,17 @@ const ENTRIES = {
   "discover-source-mint.webp": {
     "url": "discover-source-mint.webp",
     "integrity": "sha256-Hm2jctVbrYLAXUJHtxRUgTC9Asugc1wL440UQOGbyOg="
+  },
+  "mint-lemonade.webp": {
+    "url": "mint-lemonade.webp",
+    "integrity": "sha256-RFh4YHCB5o99Y0ndwJsKqZppYBGhPbDib20jvSVKMIY="
+  },
+  "tomato-cucumber-salad.webp": {
+    "url": "tomato-cucumber-salad.webp",
+    "integrity": "sha256-e8CJAuc0oGR0VdI80LsrjtTmoMIe4q7k1MCAy4ohrvo="
   }
 };
-const CACHE = PREFIX + RELEASE + ':' + "bf973a6c260c88c6bcf3f2d941b3794daed3d953087b5a8290e1c44662a4c5c0";
+const CACHE = PREFIX + RELEASE + ':' + "896d3c46ff762b0989dbdcd08b90bd5c49c85b97ea9e8bf13fd855357b42b099";
 const absolute = file => new URL(file, SCOPE).href;
 const SHELL = absolute('index.html');
 const COMPLETE = absolute('__tastelab_ready__');
