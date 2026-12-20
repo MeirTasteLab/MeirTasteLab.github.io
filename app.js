@@ -1700,8 +1700,14 @@ function localRecipeText(text, lang) {
 function usableTranslation(text, src, lang, keepNumbers = false) {
   if (typeof text !== "string" || !text.trim() || needsTranslationTo(text,lang)) return false;
   if (needsTranslationTo(src,lang) && !(lang === "he" ? /[א-ת]/ : /[a-z]/i).test(text)) return false;
-  const digits = s => (String(s).normalize("NFKC").replace(/[⁄∕]/g,"/").replace(/\s*([/–—−-])\s*/g,"$1").replace(/[–—−]/g,"-").match(/\d+(?:[.,]\d+)?(?:[/-]\d+(?:[.,]\d+)?)?/g) || []).join("|");
-  return !keepNumbers || digits(src) === digits(text);
+  const digits = s => (String(s).normalize("NFKC").replace(/[⁄∕]/g,"/").replace(/\s*([/–—−-])\s*/g,"$1").replace(/[–—−]/g,"-").match(/\d+(?:[.,]\d+)?(?:[/-]\d+(?:[.,]\d+)?)?/g) || []);
+  if (!keepNumbers) return true;
+  const want=digits(src), got=digits(text);
+  if (want.join("|")===got.join("|")) return true;
+  // Hebrew often spells small numbers: "Chill for 1 hour" -> "מקררים שעה אחת" (no digit).
+  const words={"1":/(?:^|\s)(?:אחד|אחת|שעה|דקה|יום)(?:\s|$|[.,])/,"2":/(?:^|\s)(?:שניים|שתיים|שתי|שני)(?:\s|$|[.,])/,"0.5":/חצי/,"1/2":/חצי/};
+  const rest=[...got];
+  return want.every(d=>{ const i=rest.indexOf(d); if(i>=0){rest.splice(i,1);return true;} return words[d]?.test(text); }) && !rest.length;
 }
 const translationInFlight = new Map();
 let trRetryAfter = 0;
@@ -1833,6 +1839,9 @@ function useLocalCardLanguage(c, lang) {
     slot.set(value); if (needsTranslationTo(value,lang)) pending.push(slot);
   }
   return pending;
+}
+function isPublicSourceRecipe(rec) {
+  return rec && rec.isMine !== true && (rec.source === "themealdb" || rec.source === "themealdb_stub" || rec.source === "spoonacular" || ADDED_PUBLIC.has(rec.source) || rec._publicStarter === true);
 }
 function canAutoTranslateCard(rec) {
   // Only source recipes that are already public. No device-only drafts or private books.
@@ -2205,7 +2214,7 @@ async function ensureFullRecipeLoaded(recipe, { forceAi = false, onProgress = nu
   if (!forceAi && r._bundledDrink && !r.isMine) return bundledDrinkLanguage(r,targetLang);
   if (!forceAi && targetLang==="he" && r._hebrewReady===18 && isRecommendationReady(r,"he")) return r;
 
-  if (r.needsFetchFull && r.idMeal && canAutoTranslateCard(r)) {
+  if (r.needsFetchFull && r.idMeal && isPublicSourceRecipe(r)) {
     onProgress?.(isHe ? "📥 טוען את מלוא הרכיבים והשלבים..." : "📥 Loading full ingredients & steps...");
     setBusy(true);
     try {
@@ -2253,7 +2262,7 @@ async function ensureFullRecipeLoaded(recipe, { forceAi = false, onProgress = nu
   src.steps.forEach((step,i)=>add(step.text,v=>out.steps[i].text=v,true,tr=>tr.steps?.[i]?.text));
   const incomplete = () => slots.filter(x=>needsTranslationTo(x.current,targetLang));
   let unresolved = incomplete();
-  const publicSource = canAutoTranslateCard(r), translationScope=workspace;
+  const publicSource = isPublicSourceRecipe(r), translationScope=workspace; // saved public-source recipes still retranslate missing fields
   // Private, edited and saved recipe text is not sent to translation providers.
   if (navigator.onLine && publicSource && (unresolved.length || forceAi)) {
     setBusy(true);
@@ -5746,9 +5755,9 @@ function renderRecipeModalContent() {
   });
 
   const retranslate=document.getElementById("btnRetranslateAi");
-  if(retranslate&&!canAutoTranslateCard(r)) retranslate.hidden=true;
+  if(retranslate&&!isPublicSourceRecipe(r)) retranslate.hidden=true;
   retranslate.onclick = async () => {
-    if(!canAutoTranslateCard(r)) return;
+    if(!isPublicSourceRecipe(r)) return;
     showToast(isHe ? "✨ מתרגם מחדש ברמת שף עם AI..." : "✨ Re-translating with chef-grade AI...");
     state.currentRecipe = await ensureFullRecipeLoaded(state.currentRecipe, { forceAi: true });
     if (state.savedRecipes[state.currentRecipe.id]) await saveRecipeToLibrary(state.currentRecipe);
@@ -8579,7 +8588,7 @@ function bindAccessibleDialogs() {
 
 // Only a worker that finished installing a verified, complete shell can request a refresh.
 let newestSiteRelease = window.tasteLabActiveRelease || '', siteUpdateTimer = null, siteUpdateDismissed = false, siteReloadStarted = false;
-const APP_RELEASE = 'r71';
+const APP_RELEASE = 'r72';
 const lastSiteUpdateJump = 'tastelab:last-update-jump';
 function hasUpdateSensitiveWork() {
   if (hasOpenBookWork() || signInBusy || keyEnrollBusy || keyQueueBusy || cloudSaveBusy || providerTestBusy || swipeStageBusy || state.timerEndAt > Date.now()) return true;
