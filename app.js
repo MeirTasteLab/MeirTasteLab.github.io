@@ -1838,9 +1838,9 @@ function bundledDrinkLanguage(rec, lang) {
   if (lang!=="en" || !rec._bundledDrink || rec.isMine || !rec._english) return rec;
   return {...rec,...structuredClone(rec._english),_translatedLang:"en"};
 }
-async function prepareHebrewRecommendation(input, swipeOptions=null) {
+async function prepareHebrewRecommendation(input, swipeOptions=null, {forceFull=false}={}) {
   if (isRecommendationReady(input,"he")) return input;
-  if (!canAutoTranslateCard(input) || input.needsFetchFull || !input.ingredients?.length || !input.steps?.length) return null;
+  if ((!canAutoTranslateCard(input) && !(forceFull && !input.isMine && (input.source==='themealdb'||input.source==='spoonacular'||ADDED_PUBLIC.has(input.source)))) || input.needsFetchFull || !input.ingredients?.length || !input.steps?.length) return null;
   const original={...input,...(input._orig||input._origCard||{})};
   const manual=input.source==='wikibooks_en'&&Object.hasOwn(CHECKED_WIKIBOOKS_HE,input.id.slice(5))?CHECKED_WIKIBOOKS_HE[input.id.slice(5)]:null;
   if(manual && original.ingredients.length===manual[2].length && original.steps.length===manual[3].length){
@@ -1863,9 +1863,11 @@ async function prepareHebrewRecommendation(input, swipeOptions=null) {
     if (pending.length && (!navigator.onLine || scope!==workspace)) return null;
     // Try the whole recipe in a few groups before making individual calls. Do not fan out a long
     // retry for entries which still have many fields missing; keep scanning for complete cards.
-    await translateRecipeSlots(pending,"he",{strict:true,maxIndividual:4});
+    await translateRecipeSlots(pending,"he",{strict:true,maxIndividual:forceFull?Infinity:4});
+    if(forceFull){for(let round=0;round<2;round++){const left=pending.filter(x=>hebrewGateNeedsTranslation(x.current));if(!left.length)break;trRetryAfter=0;await translateRecipeSlots(left,"he",{strict:true,maxIndividual:Infinity});}}
     if(swipeOptions)await translateSwipeSlots(pending.filter(s=>hebrewGateNeedsTranslation(s.current)),swipeOptions);
-    if (scope!==workspace || slots.some(s=>hebrewGateNeedsTranslation(s.current))) return null;
+    if (scope!==workspace) return null;
+    if (slots.some(s=>hebrewGateNeedsTranslation(s.current))) { if(!forceFull) return null; out._translationIncomplete=true; out._hebrewReady=0; return out; }
     out._hebrewReady=18;out._translatedLang="he";out._translationIncomplete=false;
     return out;
   })();
@@ -5955,18 +5957,20 @@ async function ensureCookingTranslation(r) {
   const extra=document.getElementById("cookModeExtra");
   if (extra) extra.innerHTML=`<div class="cook-translate-status" role="status">⏳ מתרגם את המתכון לעברית…</div>`;
   try {
-    const ready=await prepareHebrewRecommendation(r);
-    if (ready && isRecommendationReady(ready,"he")) {
+    trRetryAfter=0; const ready=await prepareHebrewRecommendation(r,null,{forceFull:true});
+    if (ready) {
       Object.assign(r, ready);
       if (state.currentRecipe?.id===r.id) state.currentRecipe=r;
       document.getElementById("cookModeTitle").textContent=`👨‍🍳 ${r.title}`;
       renderCookStep();
+      if(!isRecommendationReady(r,"he")) throw new Error("incomplete");
       return true;
     }
     throw new Error("incomplete");
   } catch {
-    if (extra) extra.innerHTML=`<div class="cook-translate-status" role="alert">⚠️ התרגום לעברית לא הושלם. <button class="btn btn-accent" id="btnCookRetryTranslate">נסה לתרגם שוב</button></div>`;
-    document.getElementById("btnCookRetryTranslate")?.addEventListener("click",()=>ensureCookingTranslation(r));
+    if (extra) extra.innerHTML=`<div class="cook-translate-status" role="alert">⚠️ התרגום לעברית לא הושלם. <button type="button" class="btn btn-accent" id="btnCookRetryTranslate">נסה לתרגם שוב</button></div>`;
+    const retryBtn=document.getElementById("btnCookRetryTranslate"); const overlay=document.getElementById("cookingModeOverlay"); if(overlay) overlay.inert=false;
+    retryBtn?.addEventListener("click",async()=>{retryBtn.disabled=true;retryBtn.textContent="⏳ מתרגם…";await ensureCookingTranslation(r);});
     return false;
   }
 }
@@ -8535,7 +8539,7 @@ function bindAccessibleDialogs() {
 
 // Only a worker that finished installing a verified, complete shell can request a refresh.
 let newestSiteRelease = window.tasteLabActiveRelease || '', siteUpdateTimer = null, siteUpdateDismissed = false, siteReloadStarted = false;
-const APP_RELEASE = 'r68';
+const APP_RELEASE = 'r69';
 const lastSiteUpdateJump = 'tastelab:last-update-jump';
 function hasUpdateSensitiveWork() {
   if (hasOpenBookWork() || signInBusy || keyEnrollBusy || keyQueueBusy || cloudSaveBusy || providerTestBusy || swipeStageBusy || state.timerEndAt > Date.now()) return true;
