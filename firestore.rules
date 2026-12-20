@@ -1,78 +1,169 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    function googleUser() {
-      return request.auth != null && request.auth.token.email_verified == true
+
+    // =======================================================
+    // 🧠 פונקציות זהות והרשאות (Meir TasteLab)
+    // מבנה וסדר לפי Director's Cut, מותאם ל־TasteLab:
+    // כניסת Google מאומתת פותחת מיד את נתוני החשבון —
+    // בלי אישור ידני, בלי הזנת UID, בלי בחירת ספר.
+    // מנהל אינו מקבל גישה לנתונים פרטיים או למפתחות של אחרים.
+    // =======================================================
+
+    function isLoggedIn() {
+      return request.auth != null
+        && "email" in request.auth.token
         && request.auth.token.email is string
+        && request.auth.token.email.size() > 0;
+    }
+
+    function userEmail() {
+      return isLoggedIn() ? request.auth.token.email.lower() : "";
+    }
+
+    // כניסת Google מאומתת בלבד (כמו siteGoogleSession ב־Director's Cut)
+    function googleUser() {
+      return isLoggedIn()
+        && request.auth.token.email_verified == true
         && request.auth.token.firebase.sign_in_provider == 'google.com'
         && !('tenant' in request.auth.token.firebase);
     }
-    function owner(uid) {
+
+    // בעל החשבון בלבד — אוטומטי אחרי כניסת Google, בלי אישור ידני.
+    // (ב־Director's Cut נוסף isApprovedUser; ב־TasteLab הדרישה היא אוטומטי.)
+    function isStrictlySelf(uid) {
       return googleUser() && request.auth.uid == uid;
     }
-    function administrator() {
+
+    // מנהל לפי מסמך תפקיד (בלי כתובות מייל בקובץ החוקים)
+    function isAdmin() {
       let path = /databases/$(database)/documents/tasteLabAdminsV1/$(request.auth.uid);
-      return googleUser() && exists(path) && get(path).data.keys().hasOnly(['enabled'])
+      return googleUser() && exists(path)
+        && get(path).data.keys().hasOnly(['enabled'])
         && get(path).data.enabled == true;
     }
-    // Any signed-in Google user automatically owns their private data.
-    // No manual approval, UID entry, or book selection is required.
-    // Administrators get NO access to other users' private data or API keys.
+
+    // =======================================================
+    // 🛡️ ולידציה מותאמת למסמכי TasteLab
+    // =======================================================
+
+    // פרופיל משתמש: רק השדות שהקוד כותב (r61), הגדרות מותרות בלבד
+    function isProfilePayloadSafe() {
+      let data = request.resource.data;
+      let old = resource == null ? {} : resource.data;
+      return data.diff(old).affectedKeys()
+          .hasOnly(['settings', 'shoppingList', 'seenIds', 'updatedAt'])
+        && (!('settings' in data) || (data.settings is map
+          && data.settings.diff('settings' in old && old.settings is map ? old.settings : {})
+            .affectedKeys().hasOnly([
+              'lang', 'aiTranslate', 'adFreeVideo', 'kosherMode', 'noFishDairy',
+              'allergies', 'customExclusions', 'filterSaved', 'updatedAt'
+            ])))
+        && (!('shoppingList' in data) || data.shoppingList is list)
+        && (!('seenIds' in data) || (data.seenIds is list && data.seenIds.size() <= 5000));
+    }
+
+    // מתכון שמור: מסמך מוגבל בגודל שדות, בלי שדות חופשיים אינסופיים
+    function isRecipePayloadSafe() {
+      return request.resource.data.keys().size() <= 80;
+    }
+
+    // סנכרון מפתחות פרטי: רק 6 הספקים של האתר, ערכי מחרוזת מוגבלים,
+    // revision לכל ספק. צורה: {schemaVersion:2, consentedAt, providers, revisions}
+    function isKeySyncPayloadSafe() {
+      let data = request.resource.data;
+      return data.keys().hasOnly(['schemaVersion', 'consentedAt', 'providers', 'revisions'])
+        && data.schemaVersion == 2
+        && data.providers is map
+        && data.revisions is map
+        && data.providers.keys().hasOnly([
+          'geminiKey', 'groqKey', 'openrouterKey',
+          'requestyKey', 'spoonacularKey', 'youtubeKey'
+        ])
+        && data.revisions.keys().hasOnly([
+          'geminiKey', 'groqKey', 'openrouterKey',
+          'requestyKey', 'spoonacularKey', 'youtubeKey'
+        ])
+        && data.revisions.size() == data.providers.size();
+    }
+
+    // עיצוב אתר משותף: רק שדות ה־CMS שהקוד מפרסם, בלי customCss/customCode
+    function isSiteConfigSafe() {
+      let data = request.resource.data;
+      return data.keys().hasOnly([
+          'brandName', 'brandLogo', 'pageTitle', 'videoAdBlockMode', 'announcement',
+          'navTabs', 'visibility', 'swipeActions', 'aiQuickChips', 'authGate',
+          'layout', 'theme', 'legal', 'starterRecipes', 'contentBlocks',
+          'navOrder', 'filters', 'uiCopy', 'textOverrides', 'objectStyles'
+        ])
+        && data.theme is map
+        && !('customCss' in data.theme);
+    }
+
+    function isAccessDocSafe() {
+      let data = request.resource.data;
+      return data.keys().hasOnly(['status', 'updatedAt'])
+        && data.status in ['approved', 'suspended']
+        && data.updatedAt == request.time;
+    }
+
+    // =======================================================
+    // 🔒 חוקי גישה
+    // =======================================================
+
+    // ברירת מחדל: הכול חסום, אלא אם כלל ספציפי למטה מתיר
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // תפקיד מנהל: כל אחד רואה רק את המסמך של עצמו
     match /tasteLabAdminsV1/{uid} {
-      allow get: if owner(uid);
+      allow get: if isStrictlySelf(uid);
     }
+
+    // מצב גישה לענן: בעלים קורא את עצמו, מנהל בלבד כותב
     match /tasteLabCloudAccessV1/{uid} {
-      allow get: if owner(uid) || administrator();
-      allow create, update: if administrator()
+      allow get: if isStrictlySelf(uid) || isAdmin();
+      allow create, update: if isAdmin()
         && uid.matches('^[a-zA-Z0-9_-]{1,128}$')
-        && request.resource.data.keys().hasOnly(['status','updatedAt'])
-        && request.resource.data.status in ['approved','suspended']
-        && request.resource.data.updatedAt == request.time;
+        && isAccessDocSafe();
     }
+
+    // תאימות לאחור: משתמש קורא רק את שורת האישור של עצמו (לא נדרש לאישור)
     match /allowedUsers/{email} {
-      allow get: if googleUser() && request.auth.token.email.lower() == email;
+      allow get: if googleUser() && userEmail() == email;
     }
-    // Shared site design: readable by all, writable only by administrators.
+
+    // עיצוב אתר משותף: קריא לכולם, כתיבה למנהל בלבד
     match /siteConfig/main {
       allow get: if true;
-      allow create, update: if googleUser() && administrator()
-        && request.resource.data.keys().hasOnly([
-          'brandName','brandLogo','pageTitle','videoAdBlockMode','announcement','navTabs',
-          'visibility','swipeActions','aiQuickChips','authGate','layout','theme','legal',
-          'starterRecipes','contentBlocks','navOrder','filters','uiCopy','textOverrides','objectStyles'
-        ]) && request.resource.data.theme is map && !('customCss' in request.resource.data.theme);
+      allow create, update: if isAdmin() && isSiteConfigSafe();
     }
-    // Private per-user data: owner only, automatically after Google sign-in.
+
+    // המאגר הפרטי והמבודד של כל משתמש — פרטי לחשבון בלבד!
+    // (הגדרות, רשימת קניות, נצפו, מתכונים שמורים)
     match /users/{uid} {
-      allow get: if owner(uid);
-      allow create, update: if owner(uid) && request.resource.data.diff(resource == null ? {} : resource.data).affectedKeys()
-        .hasOnly(['settings','shoppingList','seenIds','updatedAt'])
-        && (!('settings' in request.resource.data) || request.resource.data.settings is map)
-        && (!('settings' in request.resource.data) || request.resource.data.settings.diff(resource != null && 'settings' in resource.data && resource.data.settings is map ? resource.data.settings : {}).affectedKeys().hasOnly([
-          'lang','aiTranslate','adFreeVideo','kosherMode','noFishDairy','allergies',
-          'customExclusions','filterSaved','updatedAt'
-        ]));
+      allow get: if isStrictlySelf(uid);
+      allow create, update: if isStrictlySelf(uid) && isProfilePayloadSafe();
+
       match /recipes/{recipe} {
-        allow get, list, create, update, delete: if owner(uid);
+        allow get, list, delete: if isStrictlySelf(uid);
+        allow create, update: if isStrictlySelf(uid) && isRecipePayloadSafe();
       }
     }
-    // Private API-key sync: owner only. No administrator exception.
-    // Shape: {schemaVersion:2, consentedAt, providers:{name:key}, revisions:{name:uuid}}
+
+    // סנכרון מפתחות API פרטי — בעלים בלבד, בלי חריג למנהל!
     match /tasteLabKeySyncR25/{uid} {
-      allow get: if owner(uid);
-      allow create, update: if owner(uid)
-        && request.resource.data.keys().hasOnly(['schemaVersion','consentedAt','providers','revisions'])
-        && request.resource.data.schemaVersion == 2
-        && request.resource.data.providers is map
-        && request.resource.data.revisions is map
-        && request.resource.data.providers.size() <= 32
-        && request.resource.data.revisions.size() == request.resource.data.providers.size();
-      allow delete: if owner(uid);
+      allow get, delete: if isStrictlySelf(uid);
+      allow create, update: if isStrictlySelf(uid) && isKeySyncPayloadSafe();
     }
-    // Legacy key store (read for recovery, owner only).
+
+    // מאגר מפתחות ישן (שחזור בלבד) — בעלים בלבד
     match /tasteLabProviderKeysV1/{uid} {
-      allow get, create, update, delete: if owner(uid);
+      allow get, create, update, delete: if isStrictlySelf(uid);
     }
+
+    // דגל מוכנות סנכרון מפתחות: קריאה למשתמש Google מחובר
     match /tasteLabProviderKeySetupV1/{docId} {
       allow get: if googleUser();
     }
