@@ -3854,9 +3854,9 @@ let swipeStageSeeding=false;
 function updateSwipeStage() {
   if(state.activeView!=="swipe") {clearSwipeWait();return;}
   // r62: empty deck seeds a real source card immediately; no dead state.
-  if(!visibleSwipeCard()&&!swipeContextPending()&&!swipeStageSeeding){
+  if(!visibleSwipeCard()&&!swipeStageSeeding){
     swipeStageSeeding=true;
-    try{ if(!state.deck.length&&seedInstantFallback(state.deckCats,state.settings.lang))renderSwipeDeck(); }catch{}
+    try{ if(!visibleSwipeCard()){state.deck=state.deck.filter(r=>matchesSwipeTypes(r)&&isRecipeAllowedForFeed(r)&&canShowRecipePhoto(r)); if(seedInstantFallback(state.deckCats,state.settings.lang)||state.deck.length)renderSwipeDeck();} }catch{}
     swipeStageSeeding=false;
   }
   const empty = !visibleSwipeCard(), pending=swipeContextPending();
@@ -3873,8 +3873,8 @@ function updateSwipeStage() {
   const loader = document.getElementById("swipeDeckLoader");
   const result = document.getElementById("swipeEmptyState");
   document.getElementById("swipeStage").classList.toggle("swipe-no-card",empty);
-  loader.classList.toggle("hidden", !busy || !!status);
-  document.getElementById("swipeLoaderText").textContent=pending ? langText("ממתינים להגדרות הכשרות והאלרגיות של החשבון…","Waiting for your account's dietary settings…") : langText("מחפשים מתכונים ותמונות אצל המקורות…","Checking recipes and images from their sources…");
+  loader.classList.add("hidden"); // r63: no spinner state ever; instant card, silent background
+  document.getElementById("swipeLoaderText").textContent="";
   result.hidden = !empty || !status;
   if (!result.hidden) {
     const copy={
@@ -4017,7 +4017,7 @@ function seedFromOpenPack(selected){
   })();
 }
 function seedInstantFallback(selected,lang){
-  if(state.deck.length)return 0;
+  if(state.deck.length>=6)return 0;
   const pool=[
     ...cachedPhotoRecipes(),
     ...LOCAL_PHOTO_RECIPES.map(row=>localPhotoRecipe(row,lang)),
@@ -4258,10 +4258,78 @@ document.addEventListener('click',e=>{
 const aiCardRecipes=new Map(); const aiCardQueue=[]; let aiCardActive=0, aiCardObserver=null;
 function sourceImageOf(r){const c=[r?.image,r?._sourcePhoto];for(const v of c)if(isRealPhotoUrl(v))return v;return '';}
 function aiGenerateButtonHtml(r){return `<button type="button" class="btn btn-xs btn-accent ai-generate-btn" data-ai-generate="${esc(r.id)}">${langText('🎨 צור תמונה ב־AI','🎨 Create AI image')}</button>`;}
+
+// r64: Wikibooks archive recipes arrive from the bundled pack without an
+// image. Fetch the exact page image via MediaWiki API (origin=* CORS),
+// cache positive+negative results, paint card+modal. AI button only when
+// the source page truly has no image.
+const WIKI_IMG_CACHE_KEY='tastelab:wiki-page-image-v1';
+let wikiImgMemo=null; const wikiImgWork=new Set();
+function wikiImgCache(){if(wikiImgMemo)return wikiImgMemo;try{wikiImgMemo=JSON.parse(localStorage.getItem(WIKI_IMG_CACHE_KEY)||'{}')||{};}catch{wikiImgMemo={};}return wikiImgMemo;}
+function wikiImgCacheSave(){try{const c=wikiImgCache(),k=Object.keys(c);if(k.length>600)k.slice(0,k.length-600).forEach(x=>delete c[x]);localStorage.setItem(WIKI_IMG_CACHE_KEY,JSON.stringify(c));}catch{}}
+function wikiPageRef(r){
+  try{const u=new URL(r?.sourceUrl||'');
+    if(!/^(?:en|he|pl)\.wikibooks\.org$/.test(u.hostname)&&u.hostname!=='pl.wikisource.org')return null;
+    const title=decodeURIComponent(u.pathname.replace(/^\/wiki\//,'')); if(!title||title.includes('/wiki/'))return null;
+    return {host:u.hostname,title};
+  }catch{return null;}
+}
+function wikiCachedImage(r){const e=wikiImgCache()[r?.id];return e&&e.url&&isRealPhotoUrl(e.url)?e.url:'';}
+function wikiKnownNoImage(r){const e=wikiImgCache()[r?.id];return Boolean(e&&!e.url&&Date.now()-(e.ts||0)<7*864e5);}
+function applyWikiImage(r,url){
+  if(!r||!url)return;
+  for(const list of [state.deck,state.discoverList])for(const x of list||[])if(x.id===r.id){x.image=url;x._sourcePhoto=url;}
+  if(state.savedRecipes?.[r.id]){state.savedRecipes[r.id].image=url;state.savedRecipes[r.id]._sourcePhoto=url;}
+  if(state.currentRecipe?.id===r.id){state.currentRecipe.image=url;state.currentRecipe._sourcePhoto=url;}
+  r.image=url;r._sourcePhoto=url; void cacheSourceImage(url);
+  document.querySelectorAll(`[data-wiki-image-for="${CSS.escape(r.id)}"],[data-ai-image-for="${CSS.escape(r.id)}"]`).forEach(note=>{
+    if(note.classList.contains('modal-hero-img')){const img=document.createElement('img');img.className='modal-hero-img';img.src=cachedSrc(url);img.dataset.srcUrl=url;img.alt='';img.referrerPolicy='no-referrer';note.replaceWith(img);return;}
+    const wrap=note.closest('.recipe-img-wrap'); if(!wrap)return;
+    const img=document.createElement('img');img.src=cachedSrc(url);img.dataset.srcUrl=url;img.dataset.cardPhotoFor=r.id;img.alt='';img.loading='lazy';img.decoding='async';img.referrerPolicy='no-referrer';
+    wrap.classList.remove('saved-no-photo');wrap.prepend(img);note.remove();
+  });
+}
+async function resolveWikiImages(recipes){
+  const todo=(recipes||[]).filter(r=>r&&!sourceImageOf(r)&&!videoThumbnailOf(r)&&wikiPageRef(r)&&!wikiImgWork.has(r.id));
+  const byHost=new Map();
+  for(const r of todo){const cached=wikiCachedImage(r);if(cached){applyWikiImage(r,cached);continue;}
+    if(wikiKnownNoImage(r))continue;
+    const ref=wikiPageRef(r); if(!byHost.has(ref.host))byHost.set(ref.host,[]); byHost.get(ref.host).push({r,ref});}
+  for(const [host,items] of byHost){
+    for(let i=0;i<items.length;i+=40){
+      const batch=items.slice(i,i+40); batch.forEach(({r})=>wikiImgWork.add(r.id));
+      try{
+        const params=new URLSearchParams({action:'query',format:'json',origin:'*',redirects:'1',
+          titles:batch.map(({ref})=>ref.title).join('|'),prop:'pageimages',piprop:'thumbnail|original',pithumbsize:'800'});
+        const res=await fetch(`https://${host}/w/api.php?`+params.toString(),{referrerPolicy:'no-referrer'});
+        if(!res.ok)throw new Error('wiki '+res.status);
+        const data=await res.json(); const pages=Object.values(data?.query?.pages||{});
+        const norm=new Map((data?.query?.normalized||[]).map(n=>[n.from,n.to]));
+        const redir=new Map((data?.query?.redirects||[]).map(n=>[n.from,n.to]));
+        const byTitle=new Map(pages.map(pg=>[pg.title,pg]));
+        const cache=wikiImgCache();
+        for(const {r,ref} of batch){
+          let t=ref.title.replaceAll('_',' '); t=norm.get(t)||t; t=redir.get(t)||t;
+          const pg=byTitle.get(t);
+          let url=publicHttps(pg?.thumbnail?.source,['upload.wikimedia.org'])||publicHttps(pg?.original?.source,['upload.wikimedia.org']);
+          if(url&&(!isRealPhotoUrl(url)||/\.svg(?:\.png)?$/i.test(new URL(url).pathname)||(pg.thumbnail?.width&&pg.thumbnail.width<120)))url='';
+          cache[r.id]={url:url||'',ts:Date.now()};
+          if(url)applyWikiImage(r,url);
+          else document.querySelectorAll(`[data-wiki-image-for="${CSS.escape(r.id)}"]`).forEach(n=>{n.removeAttribute('data-wiki-image-for');n.setAttribute('data-ai-image-for',r.id);n.innerHTML=aiGenerateButtonHtml(r);});
+        }
+        wikiImgCacheSave();
+      }catch{ /* network/quota: keep loading note, retry on next render */ }
+      finally{batch.forEach(({r})=>wikiImgWork.delete(r.id));}
+    }
+  }
+}
 function aiCardHeroHtml(r,photo,title){
   if(!photo)photo=sourceImageOf(r)||videoThumbnailOf(r); // source first, then exact video thumbnail, AI only if neither
   if(photo)return `<img src="${esc(cachedSrc(photo))}" data-src-url="${esc(photo)}" alt="${esc(title||r.title)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" data-card-photo-for="${esc(r.id)}" />`;
   aiCardRecipes.set(r.id,r);
+  const wikiUrl=wikiCachedImage(r);
+  if(wikiUrl){r.image=wikiUrl;r._sourcePhoto=wikiUrl;return `<img src="${esc(cachedSrc(wikiUrl))}" data-src-url="${esc(wikiUrl)}" alt="${esc(title||r.title)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" data-card-photo-for="${esc(r.id)}" />`;}
+  if(wikiPageRef(r)&&!wikiKnownNoImage(r))return `<span class="saved-photo-note ai-image-pending" data-wiki-image-for="${esc(r.id)}">${langText('⏳ טוען תמונה מהמקור…','⏳ Loading source image…')}</span>`;
   const cached=aiImageCacheRead()[r.id]?.url;
   if(cached)return `<img src="${esc(cached)}" alt="${esc(title||r.title)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" data-ai-image-img="${esc(r.id)}" />`;
   return `<span class="saved-photo-note ai-image-pending" data-ai-image-for="${esc(r.id)}">${aiGenerateButtonHtml(r)}</span>`;
@@ -4323,6 +4391,8 @@ function observeAiImageCards(root){
     });
   });
   // AI images are explicit-click only: pending cards show a button, no observer generation.
+  const wikiPending=[...root.querySelectorAll('[data-wiki-image-for]')].map(n=>aiCardRecipes.get(n.dataset.wikiImageFor)).filter(Boolean);
+  if(wikiPending.length)void resolveWikiImages(wikiPending);
 }
 // Seed up to 2 no-source-image house recipes as AI-image cards (strict filters),
 // interleaved by balanceDeckTail. Card works even while/if generation fails.
@@ -4791,7 +4861,10 @@ function loadSessionState() {
     scrollY: Math.max(0, Number(raw.scrollY) || 0),
     openRecipeModal: raw.openRecipeModal || null,
     cookingMode: raw.cookingMode || null,
-    activeTimer: raw.activeTimer || null
+    activeTimer: raw.activeTimer || null,
+    scrollByView: (raw.scrollByView && typeof raw.scrollByView === "object") ? raw.scrollByView : {},
+    accountSection: typeof raw.accountSection === "string" ? raw.accountSection : "",
+    updatedAt: Number(raw.updatedAt) || 0
   };
 }
 
@@ -4805,12 +4878,36 @@ function flushSessionState() {
 function saveSessionState(patch = {}) {
   const previous = loadSessionState();
   if (Object.keys(patch).every(k => Object.is(previous[k], patch[k]))) return;
-  sessionValue = { ...previous, ...patch };
+  sessionValue = { ...previous, ...patch, updatedAt: Date.now() };
   sessionDirty = true;
+  scheduleCloudResume();
   clearTimeout(sessionFlush);
   sessionFlush = setTimeout(flushSessionState, 250);
 }
 
+// r63: resume last place across devices. Compact state only, no keys/recipe body.
+let cloudResumeTimer=null, cloudResumeApplied=false;
+function compactResumeState(){const v=loadSessionState();return {view:v.view,deckCats:v.deckCats,discoverCat:v.discoverCat,discoverArea:v.discoverArea,discoverSort:v.discoverSort,discoverQuery:v.discoverQuery,favCat:v.favCat,favSort:v.favSort,favQuery:v.favQuery,scrollY:v.scrollY,scrollByView:v.scrollByView,accountSection:v.accountSection,topSwipeId:v.topSwipeRecipe?.id||"",openRecipeId:v.openRecipeModal?.recipe?.id||"",cookStep:v.cookingMode?.open?(v.cookingMode.stepIdx||0):-1,updatedAt:v.updatedAt||Date.now()};}
+function scheduleCloudResume(){clearTimeout(cloudResumeTimer);cloudResumeTimer=setTimeout(()=>{try{if(!state.db||!state.user?.uid||!navigator.onLine||typeof setDoc!=="function")return;void setDoc(doc(state.db,"users",state.user.uid),{resumeState:compactResumeState()},{merge:true}).catch(()=>{});}catch{}},3000);}
+function applyCloudResume(remote){try{
+  if(cloudResumeApplied||!remote||typeof remote!=="object")return;
+  const local=loadSessionState();
+  if(!(Number(remote.updatedAt)> (local.updatedAt||0)+1000))return;
+  cloudResumeApplied=true;
+  const patch={view:remote.view,deckCats:remote.deckCats,discoverCat:remote.discoverCat,discoverArea:remote.discoverArea,discoverSort:remote.discoverSort,discoverQuery:remote.discoverQuery,favCat:remote.favCat,favSort:remote.favSort,favQuery:remote.favQuery,scrollY:remote.scrollY||0,scrollByView:remote.scrollByView||{},accountSection:remote.accountSection||"",topSwipeRecipe:remote.topSwipeId?{id:remote.topSwipeId}:null};
+  sessionValue={...local,...patch,updatedAt:Number(remote.updatedAt)};sessionDirty=true;flushSessionState();
+  state.deckCats=validSwipeTypes(Array.isArray(remote.deckCats)?remote.deckCats:[]);state.activeDiscoverCat=remote.discoverCat||"all";state.activeFavCat=remote.favCat||"allChoices";
+  resumeSwipeId=remote.topSwipeId||"";
+  const setVal=(id,val)=>{const el=document.getElementById(id);if(el&&val!=null)el.value=val;};
+  setVal("globalSearchInput",remote.discoverQuery);setVal("globalAreaSelect",remote.discoverArea);setVal("globalSortSelect",remote.discoverSort);setVal("favSearchInput",remote.favQuery);setVal("favSortSelect",remote.favSort);
+  document.querySelectorAll("#discoverCategoryTabs .cat-tab").forEach(b=>b.classList.toggle("active",b.dataset.cat===state.activeDiscoverCat));
+  document.querySelectorAll("#favFilterTabs .cat-tab").forEach(b=>b.classList.toggle("active",b.dataset.favCat===state.activeFavCat));
+  state.pendingScrollY=remote.scrollY||0;state.scrollRestoreGuardUntil=Date.now()+4500;
+  if(booted&&remote.view&&remote.view!==state.activeView)switchView(remote.view,{preserveScroll:true,skipSave:true});
+  else if(booted)tryApplyPendingScroll();
+  const rec=remote.openRecipeId?state.savedRecipes[remote.openRecipeId]:null;
+  if(rec&&booted&&document.getElementById("recipeModalOverlay")?.classList.contains("hidden")){openRecipeModal(rec).then(()=>{if(remote.cookStep>=0&&state.currentRecipe)openCookingMode(state.currentRecipe,remote.cookStep,true);}).catch(()=>{});}
+}catch{}}
 function saveRecipeModalSession() {
   const r = state.currentRecipe;
   const overlay = document.getElementById("recipeModalOverlay");
@@ -5226,7 +5323,9 @@ function renderRecipeModalContent() {
   const dietCheck = checkRecipeDietaryCompliance(r);
 
   content.innerHTML = `
-    ${(() => {const photo=recommendationPhoto(r)||myPlateRecipePhoto(r)||sharedRecipeImage(r);return photo ? `<img class="modal-hero-img" src="${esc(cachedSrc(photo))}" data-src-url="${esc(photo)}" alt="${esc(r.title)}" referrerpolicy="no-referrer" />` : `<div class="modal-hero-img ai-image-pending" data-ai-image-for="${esc(r.id)}">${aiGenerateButtonHtml(r)}</div>`;})()}
+    ${(() => {const photo=recommendationPhoto(r)||myPlateRecipePhoto(r)||sharedRecipeImage(r);const wikiUrl=!photo?wikiCachedImage(r):''; if(wikiUrl){r.image=wikiUrl;r._sourcePhoto=wikiUrl;}
+    if(!photo&&!wikiUrl&&wikiPageRef(r)&&!wikiKnownNoImage(r)){aiCardRecipes.set(r.id,r);queueMicrotask(()=>void resolveWikiImages([r]));return `<div class="modal-hero-img ai-image-pending" data-wiki-image-for="${esc(r.id)}">${langText('⏳ טוען תמונה מהמקור…','⏳ Loading source image…')}</div>`;}
+    const heroPhoto=photo||wikiUrl; return heroPhoto ? `<img class="modal-hero-img" src="${esc(cachedSrc(heroPhoto))}" data-src-url="${esc(heroPhoto)}" alt="${esc(r.title)}" referrerpolicy="no-referrer" />` : `<div class="modal-hero-img ai-image-pending" data-ai-image-for="${esc(r.id)}">${aiGenerateButtonHtml(r)}</div>`;})()}
     <div class="modal-body">
       ${r._catalogIssue === "antiguan-source-gap" ? `<p class="translation-note muted-text" role="note">${langText("הערת מקור: הכותרת מזכירה דג מומלח, אבל המקור אינו מפרט אותו. רשימת הרכיבים מציינת עלי קאללו, ואילו ההוראות מציינות תרד. התרגום שומר על ההבדלים האלה ולא משלים כמויות או שלבים.","Source note: the title mentions saltfish but the source does not list it. The ingredient list names callaloo while the instructions name spinach. Both are shown as written in the source.")}</p>` : ""}
       ${r._translationIncomplete ? `<p class="translation-note muted-text" role="status">${langText("תרגום אינו זמין לכל חלקי המתכון. הטקסט בעמוד שעדיין לא תורגם נשאר בשפת המקור.","Some parts could not be translated and are shown in the original language.")}</p>` : ""}
@@ -6311,7 +6410,7 @@ function rotateKey(field,failedKey,status){
   if(next)state.settings[field]=next;
   renderKeyPools();
   const now=Date.now();
-  if(cools&&now-lastKeyToastAt>30000){lastKeyToastAt=now;try{showToast(field==='spoonacularKey'&&(status===402||status===429)?(next?langText('🔑 Spoonacular: המכסה היומית במפתח נגמרה · עברתי למפתח הבא במאגר','🔑 Spoonacular: daily quota ended · switched to next key'):spoonQuotaText()):next?langText(`🔑 ${KEY_PROVIDER_NAMES[field]||field}: המכסה במפתח נגמרה · עברתי למפתח הבא במאגר`,`🔑 ${KEY_PROVIDER_NAMES[field]||field}: key quota ended · switched to next key`):langText(`🔑 ${KEY_PROVIDER_NAMES[field]||field}: המפתח בקירור קצר · ינסה שוב אוטומטית`,`🔑 ${KEY_PROVIDER_NAMES[field]||field}: key cooling briefly · will retry automatically`));}catch{}}
+  if(cools&&state.activeView==='account'&&now-lastKeyToastAt>30000) // r63 quota status in settings only, no Discover toasts{lastKeyToastAt=now;try{showToast(field==='spoonacularKey'&&(status===402||status===429)?(next?langText('🔑 Spoonacular: המכסה היומית במפתח נגמרה · עברתי למפתח הבא במאגר','🔑 Spoonacular: daily quota ended · switched to next key'):spoonQuotaText()):next?langText(`🔑 ${KEY_PROVIDER_NAMES[field]||field}: המכסה במפתח נגמרה · עברתי למפתח הבא במאגר`,`🔑 ${KEY_PROVIDER_NAMES[field]||field}: key quota ended · switched to next key`):langText(`🔑 ${KEY_PROVIDER_NAMES[field]||field}: המפתח בקירור קצר · ינסה שוב אוטומטית`,`🔑 ${KEY_PROVIDER_NAMES[field]||field}: key cooling briefly · will retry automatically`));}catch{}}
   return next||'';
 }
 window.__tasteLabKeyPool={rotateKey,poolFor,decodeKeyPool,encodeKeyPool,activePoolKey,clearKeyCooldown};
@@ -7452,6 +7551,7 @@ function startCloudListeners(uid) {
     state.cloudLoaded = profileReady && recipesReady; // r60 local-first ready
     if (state.cloudLoaded) { clearTimeout(personalTimer); cloudDataError = ""; window.__tlCloudRetry = 0; }
     if (changed || first) updatePersonalView({firstProfile});
+    if (remoteProfile?.resumeState) applyCloudResume(remoteProfile.resumeState);
     else if (booted) renderSyncOverview();
     if (state.cloudLoaded && (first || reconnected)) void flushPersonalChanges({ retry: cloudIssue === "retry" });
   };
@@ -8160,7 +8260,10 @@ function switchView(name, { preserveScroll = false, skipSave = false, fromBack =
     state.scrollRestoreGuardUntil = 0;
   }
   if (!skipSave) {
-    saveSessionState({ view: name, scrollY: preserveScroll ? Math.round(window.scrollY || 0) : 0 });
+    const prevSess=loadSessionState();
+    const restoredY=preserveScroll?Math.round(window.scrollY||0):(prevSess.scrollByView?.[name]||0);
+    state.pendingScrollY=restoredY;state.scrollRestoreGuardUntil=restoredY>0?Date.now()+4500:0;
+    saveSessionState({ view: name, scrollY: restoredY });
   }
   document.body.classList.toggle("is-swipe-view", name === "swipe");
   document.querySelectorAll(".view").forEach(v => v.classList.remove("active"));
@@ -8172,7 +8275,7 @@ function switchView(name, { preserveScroll = false, skipSave = false, fromBack =
   });
   document.getElementById("btnQuickShopping")?.classList.toggle("active-nav", name === "shopping");
   document.getElementById("btnHeaderAccount")?.classList.toggle("active-nav", name === "account");
-  if (preserveScroll) tryApplyPendingScroll();
+  if (preserveScroll || state.pendingScrollY>0) tryApplyPendingScroll();
   else window.scrollTo({ top: 0, behavior: "instant" });
   if (name === "swipe") { renderSwipeDeck(); refillSwipeDeck(); } else { cancelSwipeContinuation(); clearSwipeWait(); }
   if (name === "discover" && !state.discoverAbortCtrl) fetchGlobalRecipes({ query: document.getElementById("globalSearchInput")?.value || "", category: state.activeDiscoverCat, area: document.getElementById("globalAreaSelect")?.value || "" });
@@ -8236,7 +8339,7 @@ function bindAccessibleDialogs() {
 
 // Only a worker that finished installing a verified, complete shell can request a refresh.
 let newestSiteRelease = window.tasteLabActiveRelease || '', siteUpdateTimer = null, siteUpdateDismissed = false, siteReloadStarted = false;
-const APP_RELEASE = 'r62';
+const APP_RELEASE = 'r64';
 const lastSiteUpdateJump = 'tastelab:last-update-jump';
 function hasUpdateSensitiveWork() {
   if (hasOpenBookWork() || signInBusy || keyEnrollBusy || keyQueueBusy || cloudSaveBusy || providerTestBusy || swipeStageBusy || state.timerEndAt > Date.now()) return true;
@@ -8623,7 +8726,11 @@ function bindEvents() {
   let scrollTimer = null;
   const persistCurrentScroll = () => {
     if (state.pendingScrollY > 0 && Date.now() < state.scrollRestoreGuardUntil) return;
-    saveSessionState({ scrollY: Math.max(0, Math.round(window.scrollY || 0)) });
+    const y=Math.max(0, Math.round(window.scrollY || 0));
+    const prev=loadSessionState();
+    let section=prev.accountSection||"";
+    if(state.activeView==="account"){let best="";document.querySelectorAll("#view-account [id]").forEach(el=>{const r=el.getBoundingClientRect();if(r.top<=160&&r.bottom>0)best=el.id;});if(best)section=best;}
+    saveSessionState({ scrollY: y, scrollByView:{...(prev.scrollByView||{}),[state.activeView]:y}, accountSection:section });
     if (state.currentRecipe) saveRecipeModalSession();
   };
   const cancelPendingScroll = () => { state.pendingScrollY = 0; state.scrollRestoreGuardUntil = 0; };
