@@ -1487,7 +1487,16 @@ function checkRecipeDietaryCompliance(recipe) {
   return { allowed: reasons.length === 0, reasons };
 }
 function isRecipeAllowedByDietary(recipe) { return checkRecipeDietaryCompliance(recipe).allowed; }
-function dietaryProfilePending() { return navigator.onLine && ((isAccountWorkspace() && !profileReady) || restoreDeferred); }
+let dietaryPendingSince=0;
+function dietaryProfilePending() {
+  const pending = navigator.onLine && ((isAccountWorkspace() && !profileReady) || restoreDeferred);
+  if (!pending) { dietaryPendingSince=0; return false; }
+  // r65: never blank Discover forever waiting on cloud. After a short grace
+  // the deck uses last-known local preferences (merged in loadAccountWorkspace)
+  // or strict defaults; cloud merge re-filters when it arrives.
+  if (!dietaryPendingSince) dietaryPendingSince=Date.now();
+  return Date.now()-dietaryPendingSince < 4000;
+}
 function isRecipeAllowedForFeed(recipe) {
   if (dietaryProfilePending() || !recipe) return false;
   if (hasActiveDietaryFilters() && (recipe.needsFetchFull || ![recipe.ingredients, recipe._orig?.ingredients].some(list => Array.isArray(list) && list.some(i => typeof i.name === "string" && i.name.trim())))) return false;
@@ -3122,7 +3131,7 @@ function setSwipeTypes(values) {
   state.deckCats=next;
   cancelSwipeContinuation(); swipeSearchRun=null; state.deckAbortCtrl?.abort(); state.deckReqSeq++; state.isLoadingDeck=false; swipeTerminal="";
   state.deck=[]; resumeSwipeId=""; renderSwipeDeck._instantSeeded=false;
-  saveSessionState({deckCats:next,deckCat:next[0]||"all",topSwipeRecipe:null});
+  saveSessionState({deckCats:next,deckCat:next[0]||"all",topSwipeRecipe:null,deckQueue:[]});
   renderSwipeTypeSelection();
   if (state.activeView==="swipe") renderSwipeDeck();
 }
@@ -3495,6 +3504,22 @@ function retrySwipeJob(run,job,result) {
   } else job.at=Date.now()+[0,3000,8000][job.fails];
 }
 function swipeRecipeUnavailable(id,run) {return run.seen.has(id)||state.savedRecipes[id]||state.seenIds.has(id)||state.deck.some(r=>r.id===id);}
+// r66: a recipe the user already sorted (liked/made/hidden/not-for-me/saved)
+// or already seen must NEVER be proposed again in Discover — checked by id,
+// by normalized source title (same dish from another source) and shown titles.
+let sortedTitleCache={sig:'',set:new Set()};
+function sortedRecipeTitles(){
+  const vals=Object.values(state.savedRecipes||{});
+  const sig=vals.length+':'+vals.map(r=>r.id).join(',');
+  if(sortedTitleCache.sig!==sig)sortedTitleCache={sig,set:new Set(vals.map(sourceTitleKey).filter(Boolean))};
+  return sortedTitleCache.set;
+}
+function isSortedRecipe(r){
+  if(!r?.id)return true;
+  if(state.savedRecipes[r.id]||state.seenIds.has(r.id))return true;
+  const alias=sourceTitleKey(r);
+  return Boolean(alias&&(sortedRecipeTitles().has(alias)||currentShownSwipeTitles().has(alias)));
+}
 function makeSwipeMeal(raw) {
   // r41: the photo proof is the TheMealDB-hosted thumbnail on this exact API record
   // (mealDbPhoto enforces the host/path). A third-party strSource credit link no longer
@@ -3831,8 +3856,12 @@ function cancelSwipeContinuation(){clearTimeout(swipeContinueTimer);swipeContinu
 let swipeTerminal = "", swipeWaitTimer = null, swipeWaitExpired = false;
 const SWIPE_WAIT_LIMIT = 900;
 
+let swipeContextPendingSince=0;
 function swipeContextPending() {
-  return dietaryProfilePending() || (navigator.onLine && isAccountWorkspace() && !state.cloudLoaded);
+  const pending = dietaryProfilePending() || (navigator.onLine && isAccountWorkspace() && !state.cloudLoaded);
+  if (!pending) { swipeContextPendingSince=0; return false; }
+  if (!swipeContextPendingSince) swipeContextPendingSince=Date.now();
+  return Date.now()-swipeContextPendingSince < 4000;
 }
 const swipeTranslationWaiters=[];
 let swipeTranslating=0;
@@ -3869,7 +3898,13 @@ function updateSwipeStage() {
   // filtered are background work behind a card or a brief loader, never a
   // dead "still searching" screen.
   const status = pending ? (swipeWaitExpired || ["timeout","permission-denied","unavailable"].includes(cloudDataError || cloudAccessError) ? "profile" : "") :
-    (swipeTerminal==="blocked" ? "blocked" : "");
+    (swipeTerminal==="blocked" ? "blocked" : empty ? "seeking" : "");
+  // r65 watchdog: an empty deck retries seeding/refill instead of sitting blank.
+  if (empty && !pending && !updateSwipeStage._watchdog) {
+    updateSwipeStage._watchdog=setTimeout(()=>{updateSwipeStage._watchdog=null;
+      if(state.activeView==="swipe"&&!visibleSwipeCard()){try{seedInstantFallback(state.deckCats,state.settings.lang);}catch{} renderSwipeDeck(); if(!state.deck.length&&!state.isLoadingDeck)void refillSwipeDeck({manual:true});}
+    },3000);
+  }
   const loader = document.getElementById("swipeDeckLoader");
   const result = document.getElementById("swipeEmptyState");
   document.getElementById("swipeStage").classList.toggle("swipe-no-card",empty);
@@ -3901,7 +3936,8 @@ function updateSwipeStage() {
   book.dataset.view=status==="profile" ? "account" : "favorites";
   document.querySelectorAll("[data-swipe-action]").forEach(btn => { btn.disabled = empty; });
   const srcStatus=document.getElementById("swipeSourceStatus");
-  if(srcStatus){
+  if(srcStatus){srcStatus.hidden=true;srcStatus.textContent="";} // r66 rate-limit/background status never shown in Discover
+  if(false){
     if(swipeTerminal==="cooldown")updateSwipeStage._cooldownAt=Date.now();
     // r48: background refill is silent — no "searching in background" text.
     // Status line only on error/quota, with the card still visible.
@@ -3968,11 +4004,12 @@ function seedFromRealPool(pool,selected){
   for(const r of pool){
     if(!isRealSourceRecipe(r)||state.deck.some(x=>x.id===r.id))continue;
     const dk=recipeDedupKey(r); if(dk&&seenKeys.has(dk))continue; if(dk)seenKeys.add(dk);
+    if(isSortedRecipe(r))continue; // r66 never reshow sorted/seen
     if(!matchesSwipeTypes(r,selected)||!isRecipeAllowedForFeed(r))continue;
     prepareRealSourceCard(r);
     const c=deckCategoryOf(r);if(!byCat.has(c))byCat.set(c,[]);byCat.get(c).push(r);
   }
-  for(const g of byCat.values())g.sort((a,b)=>((state.seenIds.has(a.id)?1:0)-(state.seenIds.has(b.id)?1:0))||((state.savedRecipes[a.id]?1:0)-(state.savedRecipes[b.id]?1:0))||Math.random()-0.5);
+  for(const g of byCat.values())g.sort(()=>Math.random()-0.5);
   const cats=shuffledRows([...byCat.keys()]);
   let added=0,drinks=state.deck.filter(r=>deckCategoryOf(r)==='drinks').length;
   while(state.deck.length<6){
@@ -3985,7 +4022,6 @@ function seedFromRealPool(pool,selected){
       if(idx<0)continue;
       const [r]=g.splice(idx,1);
       r._emergencyLocal=true;
-      if(state.seenIds.has(r.id)||state.savedRecipes[r.id])r._recycledSeed=true;
       state.deck.push(r);added++;progressed=true;if(c==='drinks')drinks++;
     }
     if(!progressed)break;
@@ -4021,8 +4057,7 @@ function seedInstantFallback(selected,lang){
   const pool=[
     ...cachedPhotoRecipes(),
     ...LOCAL_PHOTO_RECIPES.map(row=>localPhotoRecipe(row,lang)),
-    ...(state.discoverList||[]).map(r=>structuredClone(r)),
-    ...Object.values(state.savedRecipes||{}).map(r=>structuredClone(r))
+    ...(state.discoverList||[]).map(r=>structuredClone(r)) // r66 saved/sorted recipes are never Discover fallback
   ];
   const added=seedFromRealPool(pool,selected);
   if(state.deck.length<6)seedFromOpenPack(selected); // bundled real source pack top-up for variety
@@ -4416,7 +4451,7 @@ async function refillSwipeDeck({manual=false}={}) {
   const aliases=existingRecipeAliases([...state.deck,...Object.values(state.savedRecipes).filter(r=>r?.isMine!==true)]);
   const skipTitle=title=>{const alias=recipeTextKey(title);return Boolean(alias&&(aliases.has(alias)||currentShownSwipeTitles().has(alias)));};
   const publish=r=>{
-    if(!current()||!isRecipeAllowedForFeed(r)||!matchesSwipeTypes(r,selected)||!canShowRecipePhoto(r)||state.savedRecipes[r.id]||(state.seenIds.has(r.id)&&!r._recycledSeed)||state.deck.some(x=>x.id===r.id))return;
+    if(!current()||!isRecipeAllowedForFeed(r)||!matchesSwipeTypes(r,selected)||!canShowRecipePhoto(r)||isSortedRecipe(r)||state.deck.some(x=>x.id===r.id))return;
     const alias=sourceTitleKey(r);
     if(alias&&(aliases.has(alias)||currentShownSwipeTitles().has(alias)))return;
     const dk=recipeDedupKey(r);
@@ -4435,7 +4470,7 @@ async function refillSwipeDeck({manual=false}={}) {
     if(!current())return;
     const candidates=[];
     for(const r of items){
-      if(!r?.id||!canShowRecipePhoto(r)||queued.has(r.id)||state.savedRecipes[r.id]||(state.seenIds.has(r.id)&&!r._recycledSeed)||!matchesSwipeTypes(r,selected)||!isRecipeAllowedForFeed(r)||skipTitle(r.originalTitle||r.title))continue;
+      if(!r?.id||!canShowRecipePhoto(r)||queued.has(r.id)||isSortedRecipe(r)||!matchesSwipeTypes(r,selected)||!isRecipeAllowedForFeed(r)||skipTitle(r.originalTitle||r.title))continue;
       const dk=recipeDedupKey(r); if(dk&&queuedKeys.has(dk))continue; if(dk)queuedKeys.add(dk);
       queued.add(r.id);
       candidates.push(carrySwipePhotoProof(r,{...structuredClone(r),...scoreRecipeForUser(r,profile)}));
@@ -4850,7 +4885,8 @@ function loadSessionState() {
   return {
     view: validViews.includes(raw.view) ? raw.view : "swipe",
     deckCats: validSwipeTypes(Array.isArray(raw.deckCats) ? raw.deckCats : [raw.deckCat]),
-    topSwipeRecipe: raw.topSwipeRecipe || null,
+    topSwipeRecipe: (raw.topSwipeRecipe && typeof raw.topSwipeRecipe.id === "string") ? raw.topSwipeRecipe : null,
+    deckQueue: Array.isArray(raw.deckQueue) ? raw.deckQueue.filter(r=>r&&typeof r.id==='string').slice(0,8) : [],
     discoverCat: raw.discoverCat || "all",
     discoverArea: raw.discoverArea || "",
     discoverSort: raw.discoverSort || "default",
@@ -4858,7 +4894,7 @@ function loadSessionState() {
     favCat: raw.favCat || "allChoices",
     favSort: raw.favSort || "updated",
     favQuery: raw.favQuery || "",
-    scrollY: Math.max(0, Number(raw.scrollY) || 0),
+    scrollY: Math.min(200000, Math.max(0, Number(raw.scrollY) || 0)),
     openRecipeModal: raw.openRecipeModal || null,
     cookingMode: raw.cookingMode || null,
     activeTimer: raw.activeTimer || null,
@@ -4868,12 +4904,26 @@ function loadSessionState() {
   };
 }
 
+addEventListener('pagehide',()=>{try{saveTopSwipeCard();}catch{} flushSessionState();});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){try{saveTopSwipeCard();}catch{} flushSessionState();}});
 function flushSessionState() {
   clearTimeout(sessionFlush); sessionFlush = null;
   if (!sessionDirty) return;
   sessionDirty = false;
   try { localStorage.setItem(sessionKey, JSON.stringify(sessionValue)); }
   catch { if (!storageNotice && booted) { storageNotice = true; showToast(langText("לא ניתן לשמור את מצב המסך בדפדפן.", "The browser could not save the current screen state.")); } }
+}
+// r66: persist the EXACT current card (full compact recipe, no data images)
+// plus the queue behind it, so refresh/reopen restores the same recipe.
+function compactSwipeRecipe(r){
+  if(!r?.id)return null;
+  try{const c=structuredClone(r);delete c.rawScore;delete c.matchScore;delete c._recycledSeed;
+    for(const k of ['image','_sourcePhoto','_aiImageUrl'])if(typeof c[k]==='string'&&c[k].startsWith('data:')&&c[k].length>60000)c[k]='';
+    return JSON.stringify(c).length<60000?c:{id:r.id};}catch{return {id:r.id};}
+}
+function saveTopSwipeCard(){
+  const top=state.deck[0]; if(!top||state.liveEditMode)return;
+  saveSessionState({topSwipeRecipe:compactSwipeRecipe(top),deckQueue:state.deck.slice(0,8).map(compactSwipeRecipe).filter(Boolean)});
 }
 function saveSessionState(patch = {}) {
   const previous = loadSessionState();
@@ -4890,7 +4940,16 @@ let cloudResumeTimer=null, cloudResumeApplied=false;
 function compactResumeState(){const v=loadSessionState();return {view:v.view,deckCats:v.deckCats,discoverCat:v.discoverCat,discoverArea:v.discoverArea,discoverSort:v.discoverSort,discoverQuery:v.discoverQuery,favCat:v.favCat,favSort:v.favSort,favQuery:v.favQuery,scrollY:v.scrollY,scrollByView:v.scrollByView,accountSection:v.accountSection,topSwipeId:v.topSwipeRecipe?.id||"",openRecipeId:v.openRecipeModal?.recipe?.id||"",cookStep:v.cookingMode?.open?(v.cookingMode.stepIdx||0):-1,updatedAt:v.updatedAt||Date.now()};}
 function scheduleCloudResume(){clearTimeout(cloudResumeTimer);cloudResumeTimer=setTimeout(()=>{try{if(!state.db||!state.user?.uid||!navigator.onLine||typeof setDoc!=="function")return;void setDoc(doc(state.db,"users",state.user.uid),{resumeState:compactResumeState()},{merge:true}).catch(()=>{});}catch{}},3000);}
 function applyCloudResume(remote){try{
-  if(cloudResumeApplied||!remote||typeof remote!=="object")return;
+  if(cloudResumeApplied||!remote||typeof remote!=="object"||Array.isArray(remote))return;
+  const str=(v,d="")=>typeof v==="string"?v.slice(0,200):d;
+  remote={...remote,view:["swipe","discover","ai","upload","favorites","shopping","account"].includes(remote.view)?remote.view:"swipe",
+    deckCats:Array.isArray(remote.deckCats)?remote.deckCats.filter(x=>typeof x==="string").slice(0,20):[],
+    discoverCat:str(remote.discoverCat,"all"),discoverArea:str(remote.discoverArea),discoverSort:str(remote.discoverSort,"default"),
+    discoverQuery:str(remote.discoverQuery),favCat:str(remote.favCat,"allChoices"),favSort:str(remote.favSort,"updated"),favQuery:str(remote.favQuery),
+    scrollY:Math.min(200000,Math.max(0,Number(remote.scrollY)||0)),
+    scrollByView:(remote.scrollByView&&typeof remote.scrollByView==="object"&&!Array.isArray(remote.scrollByView))?remote.scrollByView:{},
+    accountSection:str(remote.accountSection),topSwipeId:str(remote.topSwipeId),openRecipeId:str(remote.openRecipeId),
+    cookStep:Number.isFinite(Number(remote.cookStep))?Math.min(200,Math.max(-1,Number(remote.cookStep))):-1};
   const local=loadSessionState();
   if(!(Number(remote.updatedAt)> (local.updatedAt||0)+1000))return;
   cloudResumeApplied=true;
@@ -4970,7 +5029,7 @@ function queueSwipeCardLanguage() {
       if (!state.deck.includes(current)) return;
       Object.assign(current,rec);
       if (isRecipeAllowedForFeed(current)) patchSwipeTranslation(current); else renderSwipeDeck();
-      if (current===state.deck[0] && !state.liveEditMode) saveSessionState({topSwipeRecipe:{id:current.id}});
+      if (current===state.deck[0] && !state.liveEditMode) saveTopSwipeCard();
     });
   }).catch(()=>{}).finally(()=>{
     for (const item of eligible) { swipeTranslationWork.set(item,Date.now()+12000); item._cardTranslationFailed = hasUntranslatedCardFields(item); if(state.deck.includes(item)) patchSwipeTranslation(item); }
@@ -4992,7 +5051,7 @@ function renderSwipeDeck() {
     return;
   }
   state.deck = state.deck.filter(r=>canShowRecipePhoto(r) && matchesSwipeTypes(r) && isRecipeAllowedForFeed(r) &&
-    (swipeStageBusy || r._recycledSeed || (!state.savedRecipes[r.id] && !state.seenIds.has(r.id))));
+    (swipeStageBusy && r===state.deck[0] ? true : !isSortedRecipe(r))); // r66 sorted never reshown
   {const seenKeys=new Set();state.deck=state.deck.filter(r=>{const k=recipeDedupKey(r);if(k&&seenKeys.has(k))return false;if(k)seenKeys.add(k);return true;});} // r42 no dup title+image in deck
   if (state.deck.length < SWIPE_QUEUE_GOAL) {
     // Instant local cards first, every time: exact-photo local recipes, starter and bundled
@@ -5011,17 +5070,12 @@ function renderSwipeDeck() {
     // Pass 1 unseen, pass 2 seen recycled, pass 3 saved as last resort.
     // A matching cached/local photo recipe always beats a dead waiting screen;
     // category + dietary filters stay strict in every pass.
-    for(const pass of [0,1,2]){
+    for(const pass of [0]){
       for(const r of pool){
         if(state.deck.length>=SWIPE_QUEUE_GOAL)break;
-        const seen=state.seenIds.has(r.id), saved=Boolean(state.savedRecipes[r.id]);
-        if(pass===0&&(seen||saved))continue;
-        if(pass===1&&(!seen||saved))continue;
-        if(pass===2&&!saved)continue;
-        if(pass>0&&r.id===lastShownSwipeId&&pool.some(x=>x.id!==lastShownSwipeId))continue; // rotation: not same card again
+        if(isSortedRecipe(r))continue; // r66 no seen/saved recycling, ever
         if(state.deck.some(x=>recipeDedupKey(x)===recipeDedupKey(r)))continue;
         if(!eligible(r))continue;
-        if(seen||saved)r._recycledSeed=true;
         const emergencyAt=state.deck.findIndex(x=>x._emergencyLocal);
         if(emergencyAt>=0)state.deck.splice(emergencyAt,0,r);else state.deck.push(r);
       }
@@ -5047,7 +5101,7 @@ function renderSwipeDeck() {
   }
   if (back && (!next || back.swipeRecipe!==next || back.swipeLang!==state.settings.lang)) {back.remove();back=null;}
   if (next && !back) stack.insertBefore(createSwipeCardEl(next,false),top);
-  if (!state.liveEditMode) saveSessionState({topSwipeRecipe:{id:current.id}});
+  if (!state.liveEditMode) saveTopSwipeCard();
   updateSwipeStage();
   queueSwipeCardLanguage();
   tagObjectTemplates();
@@ -6338,7 +6392,7 @@ function getFbCfg() {
 // this workspace accepts edits. Cache snapshots never establish a write base.
 let cloudAccessState = "checking", cloudAccessError = "", cloudAccessSource = "", cloudDataError = "";
 let stopPersonalReads = () => {}, refreshAccess = () => {};
-let accessTimer, personalTimer, personalEpoch = 0, profileReady = false, recipesReady = false, profileOnline = false, recipesOnline = false;
+let accessTimer, personalTimer, personalEpoch = 0, profileReady = false, recipesReady = false, profileOnline = false, recipesOnline = false, profileServerAt = 0, recipesServerAt = 0;
 let profileSnapPending = false, recipesSnapPending = false;
 let remoteProfile = null, remoteRecipes = new Map(), personalPending = new Map();
 const conflictingDrafts = new Set();
@@ -6569,7 +6623,9 @@ function startKeySync() {
   // A missing document means this account has not opted in. Never create it here.
   feed.onSnap = snap => {
     if (!current()) return;
+    if (snap.metadata.fromCache && feed.serverAt) { if (booted) renderProviderKeyCloud(); return; } // r65 cache race: server already confirmed
     feed.docFresh = !snap.metadata.hasPendingWrites && !snap.metadata.fromCache;
+    if (feed.docFresh) feed.serverAt = Date.now();
     feed.docPending = snap.metadata.hasPendingWrites;
     if (!feed.docFresh) { if (booted) renderProviderKeyCloud(); return; }
     clearTimeout(feed.timer);
@@ -7520,7 +7576,8 @@ function loadAccountWorkspace(uid) {
   hasPreviousAccountCopy = [KEYS.SAVED, KEYS.SHOPPING, KEYS.SETTINGS].some(k => hasStoredValue(prefix + k));
   const old = readRaw(prefix + KEYS.SETTINGS, {});
   const device = {...old,...loadLocal(KEYS.SETTINGS,{})};
-  state.settings = { ...structuredClone(accountDefaults), ...Object.fromEntries(deviceSettingsFields.map(k => [k, typeof device[k] === "string" ? device[k] : ""])), updatedAt: "" };
+  const localPrefs = Object.fromEntries(preferenceNames.filter(k => typeof device[k] === typeof accountDefaults[k] && Array.isArray(device[k]) === Array.isArray(accountDefaults[k]) && device[k] !== null).map(k => [k, structuredClone(device[k])]));
+  state.settings = { ...structuredClone(accountDefaults), ...localPrefs, ...Object.fromEntries(deviceSettingsFields.map(k => [k, typeof device[k] === "string" ? device[k] : ""])), updatedAt: "" };
   // Never flash 0: show this account's local copy immediately, merge cloud over it.
   const localSaved = {...readRaw(prefix + KEYS.SAVED, {}), ...readRaw(scopedKey(KEYS.SAVED), {})};
   state.savedRecipes = Object.fromEntries(Object.entries(localSaved).filter(([id,r]) => validRecipeId(id) && r && typeof r === 'object').map(([id,r]) => [id, displayAccountRecipe(id, r) || r]));
@@ -7573,32 +7630,32 @@ function startCloudListeners(uid) {
   // Fast parallel server reads; onSnapshot below keeps live updates.
   Promise.allSettled([getDocFromServer(doc(state.db, "users", uid)), getDocsFromServer(collection(state.db, "users", uid, "recipes"))]).then(([prof, recs]) => {
     if (!current()) return;
-    if (prof.status === 'fulfilled') { const data = prof.value.exists() ? prof.value.data() : null; const fp = !profileReady; const ch = fp || !equalData(data, remoteProfile); remoteProfile = data; profileReady = profileOnline = true; ready(ch, true, fp); }
+    if (prof.status === 'fulfilled') { const data = prof.value.exists() ? prof.value.data() : null; const fp = !profileReady; const ch = fp || !equalData(data, remoteProfile); remoteProfile = data; profileReady = profileOnline = true; profileServerAt = Date.now(); ready(ch, true, fp); }
     else if (!profileReady) failed("profile", prof.reason);
-    if (recs.status === 'fulfilled') { const data = new Map(recs.value.docs.filter(d => validRecipeId(d.id)).map(d => [d.id, d.data()])); const ch = !recipesReady || data.size !== remoteRecipes.size; remoteRecipes = data; recipesReady = recipesOnline = true; ready(ch, true); }
+    if (recs.status === 'fulfilled') { const data = new Map(recs.value.docs.filter(d => validRecipeId(d.id)).map(d => [d.id, d.data()])); const ch = !recipesReady || data.size !== remoteRecipes.size; remoteRecipes = data; recipesReady = recipesOnline = true; recipesServerAt = Date.now(); ready(ch, true); }
     else if (!recipesReady) failed("recipes", recs.reason);
   });
   state.unsubUser = onSnapshot(doc(state.db, "users", uid), { includeMetadataChanges: true }, snap => {
     if (!current()) return;
     profileSnapPending = snap.metadata.hasPendingWrites;
-    if (snap.metadata.fromCache && profileReady) { profileOnline = false; if (booted) renderAccountUI(); return; } // r60 cache snapshot counts as ready, server confirms after
+    if (snap.metadata.fromCache && profileReady) { if (!profileServerAt) profileOnline = false; if (booted) renderAccountUI(); return; } // r65 cache event after server read must not flip online off (race -> 'paused' forever)
     if (profileSnapPending) { if (booted) renderSyncOverview(); return; }
     const data = snap.exists() ? snap.data() : null;
     const firstProfile = !profileReady;
     const changed = firstProfile || !equalData(data, remoteProfile), reconnected = !profileOnline;
     remoteProfile = data;
-    profileReady = true; profileOnline = !snap.metadata.fromCache;
+    profileReady = true; profileOnline = !snap.metadata.fromCache || Boolean(profileServerAt); if (!snap.metadata.fromCache) profileServerAt = Date.now();
     ready(changed, reconnected, firstProfile);
   }, err => failed("profile", err));
   state.unsubRecipes = onSnapshot(collection(state.db, "users", uid, "recipes"), { includeMetadataChanges: true }, snap => {
     if (!current()) return;
     recipesSnapPending = snap.metadata.hasPendingWrites;
-    if (snap.metadata.fromCache && recipesReady) { recipesOnline = false; if (booted) renderAccountUI(); return; } // r60 cache snapshot counts as ready
+    if (snap.metadata.fromCache && recipesReady) { if (!recipesServerAt) recipesOnline = false; if (booted) renderAccountUI(); return; } // r65 same race guard
     if (recipesSnapPending) { if (booted) renderSyncOverview(); return; }
     const data = new Map(snap.docs.filter(d => validRecipeId(d.id)).map(d => [d.id, d.data()]));
     const changed = !recipesReady || data.size !== remoteRecipes.size || [...data].some(([id, item]) => !equalData(item, remoteRecipes.get(id))), reconnected = !recipesOnline;
     remoteRecipes = data;
-    recipesReady = true; recipesOnline = !snap.metadata.fromCache;
+    recipesReady = true; recipesOnline = !snap.metadata.fromCache || Boolean(recipesServerAt); if (!snap.metadata.fromCache) recipesServerAt = Date.now();
     ready(changed, reconnected);
   }, err => failed("recipes", err));
 }
@@ -7607,7 +7664,7 @@ stopPersonalReads = () => {
   clearTimeout(personalTimer);
   clearTimeout(cloudRetryTimer); cloudRetryTimer = null; cloudRetryCount = 0;
   for (const key of ["unsubUser", "unsubRecipes"]) { state[key]?.(); state[key] = null; }
-  state.cloudLoaded = profileReady = recipesReady = profileOnline = recipesOnline = profileSnapPending = recipesSnapPending = cloudSaveBusy = false;
+  state.cloudLoaded = profileReady = recipesReady = profileOnline = recipesOnline = profileSnapPending = recipesSnapPending = cloudSaveBusy = false; profileServerAt = recipesServerAt = 0;
 };
 
 function bindCloudAccessAdmin() {
@@ -8339,7 +8396,7 @@ function bindAccessibleDialogs() {
 
 // Only a worker that finished installing a verified, complete shell can request a refresh.
 let newestSiteRelease = window.tasteLabActiveRelease || '', siteUpdateTimer = null, siteUpdateDismissed = false, siteReloadStarted = false;
-const APP_RELEASE = 'r64';
+const APP_RELEASE = 'r66';
 const lastSiteUpdateJump = 'tastelab:last-update-jump';
 function hasUpdateSensitiveWork() {
   if (hasOpenBookWork() || signInBusy || keyEnrollBusy || keyQueueBusy || cloudSaveBusy || providerTestBusy || swipeStageBusy || state.timerEndAt > Date.now()) return true;
@@ -10789,7 +10846,7 @@ function initFullCmsEngine() {
     const header = document.getElementById("syncBadge");
     if (header) header.textContent = langText("● בודק גישה לענן", "● Checking cloud access");
     let timer;
-    const timeout = new Promise(resolve => { timer = setTimeout(() => resolve(false), 6500); });
+    const timeout = new Promise(resolve => { timer = setTimeout(() => resolve(false), 2500); }); // r65 local-first boot, cloud opens in background
     const ready = await Promise.race([cloudReady, timeout]);
     clearTimeout(timer);
     if (navigator.onLine && ready && authEligible && state.user?.uid === requested[1] && cloudProject === requested[0]) loadAccountWorkspace(requested[1]);
@@ -10867,6 +10924,13 @@ function initFullCmsEngine() {
   // A previous release may have saved an illustrated or user-edited card here.
   // Keep only an ID preference; never restore unverified content from the saved object.
   resumeSwipeId = sess.topSwipeRecipe?.id || "";
+  // r66 restore exact card+queue saved before refresh (validated, unsorted only)
+  try{
+    const restored=(sess.deckQueue?.length?sess.deckQueue:[sess.topSwipeRecipe]).filter(r=>r&&r.title&&Array.isArray(r.ingredients)&&r.ingredients.length&&!isSortedRecipe(r)&&matchesSwipeTypes(r)&&isRecipeAllowedForFeed(r));
+    for(const r of restored){const photo=sourceImageOf(r)||videoThumbnailOf(r);if(photo&&isRealPhotoUrl(photo))giveSwipePhotoProof(r,photo,{category:r.category||'',cuisine:r.area||'',description:Boolean(r.description),times:{},ingredientNames:(r.ingredients||[]).map(i=>i.name),local:true});else if(r._aiImageCard||r._aiImage)markAiImageCard(r,r._aiImageUrl||'');}
+    const usable=restored.filter(r=>canShowRecipePhoto(r));
+    if(usable.length)state.deck=usable;
+  }catch{}
 
   bindEvents();
   populateSettingsUI();
