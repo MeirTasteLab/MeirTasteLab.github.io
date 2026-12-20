@@ -3850,16 +3850,26 @@ function visibleSwipeCard() {
   return top && card?.swipeRecipe===top && matchesSwipeTypes(top) && isRecipeAllowedForFeed(top) ? card : null;
 }
 function clearSwipeWait() { clearTimeout(swipeWaitTimer);swipeWaitTimer=null;swipeWaitExpired=false; }
+let swipeStageSeeding=false;
 function updateSwipeStage() {
   if(state.activeView!=="swipe") {clearSwipeWait();return;}
+  // r62: empty deck seeds a real source card immediately; no dead state.
+  if(!visibleSwipeCard()&&!swipeContextPending()&&!swipeStageSeeding){
+    swipeStageSeeding=true;
+    try{ if(!state.deck.length&&seedInstantFallback(state.deckCats,state.settings.lang))renderSwipeDeck(); }catch{}
+    swipeStageSeeding=false;
+  }
   const empty = !visibleSwipeCard(), pending=swipeContextPending();
   const busy = empty && (pending || state.isLoadingDeck || (!!swipeContinueTimer && swipeTerminal!=="cooldown") || !!state.deck.length);
   if (!busy) clearSwipeWait();
   else if (!swipeWaitTimer && !swipeWaitExpired) swipeWaitTimer=setTimeout(()=>{
     swipeWaitTimer=null;swipeWaitExpired=true;updateSwipeStage();
   },SWIPE_WAIT_LIMIT);
+  // r62: only genuine profile/blocked states may show; searching/cooldown/
+  // filtered are background work behind a card or a brief loader, never a
+  // dead "still searching" screen.
   const status = pending ? (swipeWaitExpired || ["timeout","permission-denied","unavailable"].includes(cloudDataError || cloudAccessError) ? "profile" : "") :
-    busy ? (swipeWaitExpired ? "slow" : "") : (swipeTerminal || (navigator.onLine?"seeking":"offline"));
+    (swipeTerminal==="blocked" ? "blocked" : "");
   const loader = document.getElementById("swipeDeckLoader");
   const result = document.getElementById("swipeEmptyState");
   document.getElementById("swipeStage").classList.toggle("swipe-no-card",empty);
@@ -3936,33 +3946,41 @@ function isEmergencyLocal(r){return Boolean(r?._emergencyLocal);}
 // in every pass; dedup; category round-robin with a drinks cap in "All";
 // last shown card never reseeded first when an alternative exists. Source
 // cards still insert before these emergency cards in the background.
-function seedInstantFallback(selected,lang){
-  if(state.deck.length)return 0;
-  const pool=[
-    ...LOCAL_PHOTO_RECIPES.map(row=>localPhotoRecipe(row,lang)),
-    ...starterRecipesForTypes(selected.length?selected:[]).map(r=>structuredClone(r)),
-    ...Object.values(state.savedRecipes||{}).filter(r=>r&&!r.isMine).map(r=>structuredClone(r))
-  ];
-  const byCat=new Map();
+// r62: fallback is REAL SOURCE recipes only — never house/invented cards.
+// Pool: cached source recipes (any provider), bundled Wikibooks photo recipes,
+// saved source recipes, Discover source list, then the bundled open pack
+// (Wikibooks Cookbook + Open Recipe Corpus, real source + source link).
+// Rotation: unseen first, seen recycled only when unseen exhausted, saved
+// last; dedup by id and title+image; last shown never first when alternative
+// exists; category round-robin with drinks cap in "All"; strict
+// category/kosher/allergy in every pass. No-photo source recipes show the
+// explicit-click AI button only (never auto-generated, never fake photo).
+const REAL_SOURCE_IDS=new Set(['themealdb','myplate','wikibooks_en','wikibooks_he','cocktaildb','spoonacular','open_recipe_corpus','rcpbx']);
+function isRealSourceRecipe(r){return Boolean(r&&!r.isMine&&REAL_SOURCE_IDS.has(r.source)&&!['hide','nope'].includes(String(r.category||'').toLowerCase()));}
+function prepareRealSourceCard(r){
+  const photo=sourceImageOf(r)||videoThumbnailOf(r);
+  if(photo&&isRealPhotoUrl(photo)){giveSwipePhotoProof(r,photo,{category:r.category||'',cuisine:r.area||'',description:Boolean(r.description),times:{},ingredientNames:(r.ingredients||[]).map(i=>i.name),local:true,emergency:true});return r;}
+  r._aiImageCard=true;markAiImageCard(r,aiImageCacheRead()[r.id]?.url||'');return r;
+}
+function seedFromRealPool(pool,selected){
+  if(state.deck.length>=6)return 0; // top-up allowed: variety, not 3 repeating locals
+  const byCat=new Map(), seenKeys=new Set();
   for(const r of pool){
-    if(state.deck.some(x=>x.id===r.id))continue;
+    if(!isRealSourceRecipe(r)||state.deck.some(x=>x.id===r.id))continue;
+    const dk=recipeDedupKey(r); if(dk&&seenKeys.has(dk))continue; if(dk)seenKeys.add(dk);
     if(!matchesSwipeTypes(r,selected)||!isRecipeAllowedForFeed(r))continue;
-    if(!canShowRecipePhoto(r)&&isRealPhotoUrl(r.image))giveSwipePhotoProof(r,r.image,{category:r.category||'',cuisine:r.area||'',description:Boolean(r.description),times:{},ingredientNames:(r.ingredients||[]).map(i=>i.name),local:true,emergency:true});
-    if(!canShowRecipePhoto(r)){
-      if(sourceImageOf(r)||videoThumbnailOf(r))continue; // has source/video image but unproven: not an AI card
-      r._aiImageCard=true;markAiImageCard(r,aiImageCacheRead()[r.id]?.url||'');
-    }
+    prepareRealSourceCard(r);
     const c=deckCategoryOf(r);if(!byCat.has(c))byCat.set(c,[]);byCat.get(c).push(r);
   }
   for(const g of byCat.values())g.sort((a,b)=>((state.seenIds.has(a.id)?1:0)-(state.seenIds.has(b.id)?1:0))||((state.savedRecipes[a.id]?1:0)-(state.savedRecipes[b.id]?1:0))||Math.random()-0.5);
   const cats=shuffledRows([...byCat.keys()]);
-  let added=0,drinks=0;
-  while(added<6){
+  let added=0,drinks=state.deck.filter(r=>deckCategoryOf(r)==='drinks').length;
+  while(state.deck.length<6){
     let progressed=false;
     for(const c of cats){
-      if(added>=6)break;
+      if(state.deck.length>=6)break;
       const g=byCat.get(c);if(!g?.length)continue;
-      if(!selected.length&&c==='drinks'&&drinks>=1&&cats.some(x=>x!=='drinks'&&byCat.get(x)?.length))continue; // drinks cap in All
+      if(!selected.length&&c==='drinks'&&drinks>=1&&cats.some(x=>x!=='drinks'&&byCat.get(x)?.length))continue;
       let idx=g.findIndex(r=>!(added===0&&r.id===lastShownSwipeId)&&!state.deck.some(x=>x.id===r.id||recipeDedupKey(x)===recipeDedupKey(r)));
       if(idx<0)continue;
       const [r]=g.splice(idx,1);
@@ -3972,6 +3990,42 @@ function seedInstantFallback(selected,lang){
     }
     if(!progressed)break;
   }
+  return added;
+}
+let openPackSeedWork=null;
+function seedFromOpenPack(selected){
+  if(openPackSeedWork||state.deck.length>=6)return;
+  openPackSeedWork=(async()=>{
+    try{
+      const pack=await loadOpenPack(url=>readRecipeSource(url,undefined,'json',8000));
+      if(!pack||state.deck.length>=6||state.activeView!=='swipe')return;
+      // Persistent rotation offset so the same pack cards do not repeat visit after visit.
+      let offset=0; try{offset=Number(localStorage.getItem('tastelab:open-pack-rotation')||0)||0;}catch{}
+      const rows=[];
+      for(const provider of OPEN_PACK_PROVIDERS){
+        const list=pack[provider]||[];
+        for(let i=0;i<list.length&&rows.length<400;i++){
+          const row=list[(offset+i)%list.length];
+          if(!packRowMatches(provider,row,selected,'',''))continue;
+          const r=provider==='wikibooks_en'?parseWikibooksPack(row):parseCorpusPack(row);
+          if(r)rows.push(r);
+        }
+      }
+      try{localStorage.setItem('tastelab:open-pack-rotation',String(offset+37));}catch{}
+      if(seedFromRealPool(shuffledRows(rows),selected)&&state.activeView==='swipe')renderSwipeDeck();
+    }catch{}finally{openPackSeedWork=null;}
+  })();
+}
+function seedInstantFallback(selected,lang){
+  if(state.deck.length)return 0;
+  const pool=[
+    ...cachedPhotoRecipes(),
+    ...LOCAL_PHOTO_RECIPES.map(row=>localPhotoRecipe(row,lang)),
+    ...(state.discoverList||[]).map(r=>structuredClone(r)),
+    ...Object.values(state.savedRecipes||{}).map(r=>structuredClone(r))
+  ];
+  const added=seedFromRealPool(pool,selected);
+  if(state.deck.length<6)seedFromOpenPack(selected); // bundled real source pack top-up for variety
   return added;
 }
 function seedEmergencyLocals(selected,lang){return seedInstantFallback(selected,lang);}
@@ -4272,21 +4326,7 @@ function observeAiImageCards(root){
 }
 // Seed up to 2 no-source-image house recipes as AI-image cards (strict filters),
 // interleaved by balanceDeckTail. Card works even while/if generation fails.
-function seedAiImageCards(){
-  if(state.deck.filter(r=>r._aiImageCard).length>=2)return;
-  const selected=state.deckCats;
-  const pool=shuffledRows(starterRecipesForTypes(selected.length?selected:[]).filter(r=>!isRealPhotoUrl(r.image)&&!videoThumbnailOf(r)));
-  for(const src of pool){
-    if(state.deck.length>=SWIPE_QUEUE_GOAL||state.deck.filter(r=>r._aiImageCard).length>=2)break;
-    if(state.savedRecipes[src.id]||state.seenIds.has(src.id)||state.deck.some(x=>x.id===src.id))continue;
-    if(!matchesSwipeTypes(src,selected)||!isRecipeAllowedForFeed(src))continue;
-    const r=structuredClone(src);r._aiImageCard=true;
-    const cached=aiImageCacheRead()[r.id]?.url;
-    markAiImageCard(r,cached||'');
-    state.deck.push(r);
-    if(!cached)ensureAiImage(r);
-  }
-}
+function seedAiImageCards(){/* r62: no invented house cards in Discover; real source only. */}
 async function refillSwipeDeck({manual=false}={}) {
   if(swipeContextPending()||document.hidden||state.activeView!=='swipe'||state.isLoadingDeck||state.deck.length>=SWIPE_QUEUE_GOAL||(swipeContinueTimer&&!manual)){updateSwipeStage();return;}
   const selected=state.deckCats, lang=state.settings.lang, scope=scopedKey(KEYS.SESSION), run=getSwipeSearchRun(selected);
@@ -4391,7 +4431,13 @@ async function refillSwipeDeck({manual=false}={}) {
       // Emergency locals ONLY when sources failed/are cooling down/offline, the deck is
       // empty and no cached source recipe matches. Never while sources are still pending.
       const sourcesSettled=!navigator.onLine||dietaryBlock||run.failures||!(at<=now+2500);
-      if(!state.deck.length&&!dietaryBlock)seedInstantFallback(selected,lang); // r51 never empty
+      if(!state.deck.length&&!dietaryBlock){
+        // r62: exhausted source jobs are not a dead end — reset them so the
+        // next continuation round fetches fresh random/pages (dedup/seen
+        // rotation still prevents repeats), then seed a real source card.
+        for(const jobs of Object.values(run.plans))for(const job of jobs)if(job.done){job.done=false;job.rows=null;job.offset=0;job.end=false;job.fails=0;job.at=0;}
+        seedInstantFallback(selected,lang);
+      }
       if(state.activeView==='swipe')renderSwipeDeck(); // render seeded emergency/cached cards + reconcile top
       if(!navigator.onLine)swipeTerminal='offline';
       else if(dietaryBlock)swipeTerminal='blocked';
@@ -4401,7 +4447,7 @@ async function refillSwipeDeck({manual=false}={}) {
       else if(run.failures)swipeTerminal='network';
       else if(run.photoHeld.size)swipeTerminal='photos';
       else swipeTerminal=selected.length===1&&selected[0]==='Drinks'?'drinks':'filtered';
-      if(!dietaryBlock)queueSwipeContinuation(run);
+      if(!dietaryBlock){if(state.deck.length<SWIPE_QUEUE_GOAL)queueSwipeContinuation(run);}
       updateSwipeStage();
     } else if(reqSeq===state.deckReqSeq){
       state.isLoadingDeck=false;
@@ -4858,7 +4904,7 @@ function renderSwipeDeck() {
     // r41: seed only from cached SOURCE recipes (TheMealDB/MyPlate). Local webp/starter
     // cards are emergency-only (seedEmergencyLocals) and never fill the deck while
     // sources are pending.
-    const _prof=buildRecipeTasteProfile();const pool=cachedPhotoRecipes().filter(r=>['themealdb','myplate','wikibooks_he','cocktaildb'].includes(r.source)).map(r=>Object.assign(r,scoreRecipeForUser(r,_prof))).sort((a,b)=>(b.rawScore||0)-(a.rawScore||0));
+    const _prof=buildRecipeTasteProfile();const pool=cachedPhotoRecipes().filter(r=>isRealSourceRecipe(r)).map(r=>Object.assign(r,scoreRecipeForUser(r,_prof))).sort((a,b)=>(b.rawScore||0)-(a.rawScore||0));
     const eligible=r=>{
       if(state.deck.some(x=>x.id===r.id))return false;
       if(!matchesSwipeTypes(r)||!isRecipeAllowedForFeed(r))return false;
@@ -4885,7 +4931,7 @@ function renderSwipeDeck() {
       if(state.deck.length)break;
     }
   }
-  if(!state.deck.length)seedInstantFallback(state.deckCats,state.settings.lang); // r51 instant card, background refill continues
+  if(state.deck.length<6)seedInstantFallback(state.deckCats,state.settings.lang); // r62 real source card + variety top-up
   seedAiImageCards();
   balanceDeckTail();
   const [current,next]=state.deck;
@@ -7239,8 +7285,8 @@ function initFirebase() {
     cloudProject = String(cfg.projectId);
     state.fbApp = initializeApp(cfg);
     state.auth = getAuth(state.fbApp);
-    try { state.db = initializeFirestore(state.fbApp, { localCache: persistentLocalCache() }) /* r60 Director single-tab persistent cache */; }
-    catch { state.db = initializeFirestore(state.fbApp, { localCache: memoryLocalCache() }); }
+    try { state.db = initializeFirestore(state.fbApp, { localCache: persistentLocalCache(), experimentalForceLongPolling: true }) /* r62 Director exact: force long polling, mobile WebChannel hangs without it */; }
+    catch { state.db = initializeFirestore(state.fbApp, { localCache: memoryLocalCache(), experimentalForceLongPolling: true }); }
     subscribeCmsFromCloud();
     getRedirectResult(state.auth).then(r=>{if(r?.user)showToast(langText('הכניסה הצליחה. פותח את ספר החשבון אחרי בדיקת ההרשאה.','Signed in. Opening your account cookbook after the access check.'));}).catch(e=>{if(e?.code&&e.code!=='auth/no-auth-event')showToast(langText('כניסת Google במובייל לא הושלמה ('+e.code+'). נסו שוב בדפדפן Chrome רגיל, לא בתוך אפליקציה.','Mobile Google sign-in did not finish ('+e.code+'). Retry in regular Chrome, not inside an app.'));});
     return new Promise(resolve => {
@@ -8190,7 +8236,7 @@ function bindAccessibleDialogs() {
 
 // Only a worker that finished installing a verified, complete shell can request a refresh.
 let newestSiteRelease = window.tasteLabActiveRelease || '', siteUpdateTimer = null, siteUpdateDismissed = false, siteReloadStarted = false;
-const APP_RELEASE = 'r61';
+const APP_RELEASE = 'r62';
 const lastSiteUpdateJump = 'tastelab:last-update-jump';
 function hasUpdateSensitiveWork() {
   if (hasOpenBookWork() || signInBusy || keyEnrollBusy || keyQueueBusy || cloudSaveBusy || providerTestBusy || swipeStageBusy || state.timerEndAt > Date.now()) return true;
@@ -8607,8 +8653,7 @@ function bindEvents() {
         if (!state.auth) return showToast(langText("הענן לא זמין כרגע. הספר המקומי עדיין עובד.", "Cloud is unavailable. The local cookbook still works."));
       }
       const p = new GoogleAuthProvider(); p.setCustomParameters({ prompt: "select_account" });
-      const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
-      if (standalone && signInWithRedirect) { showToast(langText('מעביר לכניסת Google…','Redirecting to Google sign-in…')); await signInWithRedirect(state.auth, p); return; }
+      // r62 Director exact: popup first even standalone/mobile; redirect only if popup blocked (cross-domain redirect loses auth state on mobile storage partitioning).
       const result = await signInWithPopup(state.auth, p);
       if (attempt !== loginAttempt) return;
       const uid = result?.user?.uid;
