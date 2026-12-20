@@ -3055,6 +3055,8 @@ function matchesSwipeType(recipe,type) {
   if (type==="Salad") return /\bsalads?\b|(?:^|\s)סלט(?:ים)?(?:\s|$)/i.test(title);
   if (type==="Soup") return /\bsoups?\b|(?:^|\s)מרק(?:ים)?(?:\s|$)/i.test(title);
   if (type==="Drinks") return ["drink","beverage","beverages"].includes(cat);
+  if (type==="Side") return ["side","side dish"].includes(cat)||/\b(?:side dish|rice|potatoes?)\b|תוספת|אורז|תפוחי אדמה/i.test(title);
+  if (type==="Starter") return ["starter","appetizer"].includes(cat);
   if (type==="Beef") return ["lamb","goat","veal"].includes(cat);
   return false;
 }
@@ -3090,7 +3092,11 @@ function currentShownSwipeTitles() {
   return shownSwipeTitles;
 }
 let swipeSearchRun = null, swipeContinueTimer = null, resumeSwipeId = "";
-const TYPE_REQUESTS = {Soup:["s:soup"],Salad:["s:salad"],Drinks:[],Beef:["c:Beef","c:Lamb","c:Goat"]};
+const TYPE_REQUESTS = {Soup:["s:soup"],Salad:["s:salad"],Drinks:[],Beef:["c:Beef","c:Lamb","c:Goat"],
+  Side:["c:Side","s:rice","s:potato"],Starter:["c:Starter","s:dip"],Breakfast:["c:Breakfast"],Dessert:["c:Dessert"],
+  Pasta:["c:Pasta"],Chicken:["c:Chicken"],Seafood:["c:Seafood"],Vegetarian:["c:Vegetarian"],Vegan:["c:Vegan"]};
+// r42: familiar Israeli dishes searched in TheMealDB (no-key) alongside category jobs.
+const ISRAELI_MEAL_SEARCHES=["s:shakshuka","s:hummus","s:falafel","s:sabich","s:shawarma","s:couscous","s:bourekas"];
 const MEAL_DEFAULT_TYPES=[...ALL_FEED_TYPES.filter(k=>k!=="Drinks"),"Miscellaneous","Pork"];
 const REVIEWED_PLATE_HE = Object.freeze({
   "fruit-juice-slush": [
@@ -3315,7 +3321,14 @@ function localDiscoverPhotoCredit(r) {
 
 const SWIPE_QUEUE_GOAL=10;
 // r41: no-key sources first/always (TheMealDB, MyPlate); key source (Spoonacular) only supplements.
-const SWIPE_RATE={meal:{minute:30,burst:8,spacing:250},plate:{minute:20,burst:4,spacing:800},spoon:{minute:20,burst:4,spacing:800}};
+const SWIPE_RATE={meal:{minute:30,burst:8,spacing:250},plate:{minute:20,burst:4,spacing:800},spoon:{minute:20,burst:4,spacing:800},hebrew:{minute:20,burst:4,spacing:600},cocktail:{minute:20,burst:4,spacing:600}};
+// r42 dedup: same dish from another source/cache copy (normalized title + image) never repeats consecutively or in queue.
+function recipeDedupKey(r){
+  const title=recipeTextKey(r?.originalTitle||r?._orig?.title||r?.title);
+  let img=''; try{img=new URL(r?.image||r?._sourcePhoto||'').pathname.toLowerCase().replace(/\/(?:preview|small|medium|large)$/,'');}catch{img=String(r?.image||'').toLowerCase();}
+  return title?title+'|'+img:'';
+}
+let lastShownSwipeId='';
 const SWIPE_COOLDOWN_MAX_MS=60000;
 const swipeRateMemory=new Map(), swipeSourcePaused=new Map();
 const swipePauseStorage=source=>`tastelab:recipe-backoff-v1:${source}`;
@@ -3410,11 +3423,16 @@ function getSwipeSearchRun(selected) {
   const randomJobs=Array.from({length:selected.length?1:4},()=>recipeJob('meal','random',null,selected));
   const spoonTypes=selected.length?selected:['Chicken','Pasta','Dessert','Salad','Soup','Seafood','Breakfast','Vegetarian'];
   const filterJobs=keys.map(key=>recipeJob('meal','page',key,selected));
+  if(!selected.length)filterJobs.push(...ISRAELI_MEAL_SEARCHES.map(key=>recipeJob('meal','page',key,selected)));
   const mealJobs=[];for(let i=0;i<Math.max(randomJobs.length,filterJobs.length);i++){if(randomJobs[i])mealJobs.push(randomJobs[i]);if(filterJobs[i])mealJobs.push(filterJobs[i]);} // random.php + filter.php in parallel
   const plans={meal:[...mealJobs,...[...new Set(mealSeeds)].map(id=>recipeJob('meal','seed',{id},selected))],
     plate:[...platePlans.map(p=>recipeJob('plate','page',p.params,p.types)),...seeds.map(x=>recipeJob('plate','seed',x,selected))],
-    spoon:state.settings.spoonacularKey?spoonTypes.map(type=>recipeJob('spoon','page',type,selected)):[]};
-  return swipeSearchRun={signature,plans,turn:{meal:0,plate:0,spoon:0},seen:new Set(),photoHeld:new Map(),held:new Map(),failures:false,foundText:false,notBefore:0};
+    spoon:state.settings.spoonacularKey?spoonTypes.map(type=>recipeJob('spoon','page',type,selected)):[],
+    // r42 no-key Hebrew source first-class: Hebrew Wikibooks cookbook (CC BY-SA, MediaWiki API, CORS origin=*).
+    hebrew:(selected.length?selected:['Salad','Soup','Chicken','Dessert','Side','Starter','Vegetarian','Drinks']).map(type=>recipeJob('hebrew','page',type,selected)),
+    // r42 no-key drinks: TheCocktailDB non-alcoholic only.
+    cocktail:(!selected.length||selected.includes('Drinks'))?[recipeJob('cocktail','page','Drinks',selected)]:[]};
+  return swipeSearchRun={signature,plans,turn:{meal:0,plate:0,spoon:0,hebrew:0,cocktail:0},seen:new Set(),photoHeld:new Map(),held:new Map(),failures:false,foundText:false,notBefore:0};
 }
 function nextSwipeJob(run,source,now) {
   const jobs=run.plans[source], start=run.turn[source];
@@ -3673,6 +3691,98 @@ async function readSwipeSpoon(job,{run,read,current,add,skipTitle}) {
   if(!job.rows?.length&&job.end)job.done=true;
   if(ready.length)await add(ready);
 }
+
+// r42 Hebrew Wikibooks cookbook: MediaWiki API (origin=* CORS), CC BY-SA, native Hebrew titles.
+// Israeli food sites (mako etc.) have no public recipe API/feed permitting reuse, so no scraping.
+const HEBREW_WIKI_TERMS={Chicken:'עוף',Beef:'בשר',Seafood:'דג',Pasta:'פסטה',Dessert:'עוגה',Drinks:'משקה',Salad:'סלט',Soup:'מרק',Vegetarian:'צמחוני',Vegan:'טבעוני',Breakfast:'ארוחת בוקר',Side:'תוספת',Starter:'ממרח'};
+function parseHebrewWikibooks(page,type){
+  const full=VALID_TEXT(page?.title); if(!full.startsWith('ספר מתכונים/'))return null;
+  const title=full.slice('ספר מתכונים/'.length).trim(); if(!title||/^(?:מתכונים|רשימת|קטגוריה)/.test(title))return null;
+  const thumb=publicHttps(page?.thumbnail?.source,['upload.wikimedia.org']);
+  if(!thumb||!/\.((?:jpe?g|png|webp))$/i.test(new URL(thumb).pathname))return null;
+  const lines=String(page?.extract||'').split(/\n+/).map(x=>x.trim()).filter(Boolean);
+  const ingAt=lines.findIndex(x=>/^(?:מצרכים|חומרים|מרכיבים|המצרכים|החומרים)/.test(x));
+  const stepAt=lines.findIndex((x,i)=>i>Math.max(ingAt,0)&&/^(?:אופן ההכנה|הכנה|אופן הכנה|הוראות)/.test(x));
+  if(ingAt<0||stepAt<0)return null;
+  const clean=a=>a.map(x=>x.replace(/^[*\-•\d.)\s]+/,'').trim()).filter(x=>x.length>1&&!/^(?:קטגוריה|הגשה|קלוריות|כשרות|זמן)/.test(x));
+  const ingredients=clean(lines.slice(ingAt+1,stepAt)).slice(0,30);
+  const steps=clean(lines.slice(stepAt+1)).filter(x=>x.length>8).slice(0,30);
+  if(ingredients.length<2||!steps.length)return null;
+  const r={...commonOpenRecipe('hewb_'+page.pageid,'wikibooks_he',title,type||'Other',
+    'https://he.wikibooks.org/wiki/'+encodeURIComponent(full.replaceAll(' ','_'))),
+    image:thumb,_sourcePhoto:thumb,_sourceLang:'he',_translatedLang:'he',_hebrewReady:18,_fixedSourceMeasures:true,
+    ingredients:ingredients.map(sourceIngredient),steps:steps.map(sourceStep),
+    description:langText('מתכון בעברית מוויקיספר','Hebrew recipe from Wikibooks'),
+    _recipeCredit:{name:'ויקיספר — ספר מתכונים',author:'כותבי ויקיספר',license:'CC BY-SA 4.0',licenseUrl:LICENSE_BY_SA}};
+  return completePublicRow(r)?giveSwipePhotoProof(r,thumb,{category:type||'',cuisine:'Israeli',description:false,times:{},ingredientNames:ingredients}):null;
+}
+async function readSwipeHebrew(job,{run,read,current,add,skipTitle}){
+  if(!job.rows?.length&&!job.end){
+    const term=HEBREW_WIKI_TERMS[job.value]||'מתכון';
+    const params=new URLSearchParams({action:'query',format:'json',origin:'*',generator:'search',
+      gsrsearch:`intitle:"ספר מתכונים/" ${term}`,gsrnamespace:'0',gsrlimit:'20',gsroffset:String(job.offset||0),
+      prop:'pageimages|extracts',piprop:'thumbnail',pithumbsize:'800',explaintext:'1',exsectionformat:'plain'});
+    const result=await read('hebrew','https://he.wikibooks.org/w/api.php?'+params.toString(),false);
+    if(!current())return;
+    if(!result.wait&&!result.error&&!result.data?.query?.pages)result.error=true;
+    retrySwipeJob(run,job,result);
+    if(result.wait||result.error)return;
+    const pages=Object.values(result.data.query.pages||{});
+    job.offset=(job.offset||0)+pages.length; job.end=pages.length<5||job.offset>=60;
+    job.rows=shuffledRows(pages);
+  }
+  const ready=[];
+  while(job.rows?.length&&ready.length<4){
+    const page=job.rows.shift(), id='hewb_'+page.pageid;
+    if(swipeRecipeUnavailable(id,run)||skipTitle(String(page.title||'').replace('ספר מתכונים/','')))continue;
+    run.seen.add(id);
+    const recipe=parseHebrewWikibooks(page,job.types.length===1?job.types[0]:job.value);
+    if(recipe&&matchesSwipeTypes(recipe,job.types)&&isRecipeAllowedForFeed(recipe))ready.push(recipe);
+  }
+  if(!job.rows?.length&&job.end)job.done=true;
+  if(ready.length)await add(ready);
+}
+// r42 TheCocktailDB: no-key sister of TheMealDB, non-alcoholic list only, alcohol re-checked.
+function parseCocktailDb(raw){
+  const ingredients=[];
+  for(let i=1;i<=15;i++){const name=VALID_TEXT(raw?.['strIngredient'+i]);if(!name)continue;
+    ingredients.push({amount:0,unit:'',name,originalMeasure:VALID_TEXT(raw['strMeasure'+i])});}
+  const photo=publicHttps(raw?.strDrinkThumb,['www.thecocktaildb.com','thecocktaildb.com']);
+  if(!raw?.idDrink||!VALID_TEXT(raw.strDrink)||!photo||ingredients.length<2||!VALID_TEXT(raw.strInstructions))return null;
+  if(/alcoholic/i.test(raw.strAlcoholic||'')&&!/non/i.test(raw.strAlcoholic||''))return null;
+  const r={id:'cdb_'+raw.idDrink,source:'cocktaildb',category:'Drinks',area:'International',title:raw.strDrink,originalTitle:raw.strDrink,
+    description:langText('משקה ללא אלכוהול מהמאגר','Non-alcoholic drink from the catalog'),image:photo,_sourcePhoto:photo,
+    servings:null,prepTime:null,cookTime:null,_exactSourceMeta:true,_fixedSourceMeasures:true,videoUrl:'',prepAhead:[],
+    ingredients,steps:String(raw.strInstructions).split(/\r?\n+/).map(x=>x.trim()).filter(x=>x.length>8).map(text=>({text,videoUrl:''})),
+    tips:'',sourceUrl:'https://www.thecocktaildb.com/drink/'+encodeURIComponent(raw.idDrink),
+    _recipeCredit:{name:'TheCocktailDB',author:''},_sourceLang:'en'};
+  return completePublicRow(r)?giveSwipePhotoProof(r,photo,{category:'Drinks',cuisine:'',description:false,times:{},ingredientNames:ingredients.map(i=>i.name)}):null;
+}
+async function readSwipeCocktail(job,{run,read,current,add,skipTitle}){
+  if(!job.rows?.length&&!job.end){
+    const result=await read('cocktail','https://www.thecocktaildb.com/api/json/v1/1/filter.php?a=Non_Alcoholic',false);
+    if(!current())return;
+    if(!result.wait&&!result.error&&!Array.isArray(result.data?.drinks))result.error=true;
+    retrySwipeJob(run,job,result);
+    if(result.wait||result.error)return;
+    job.end=true; job.rows=shuffledRows(result.data.drinks.filter(d=>/^\d+$/.test(String(d?.idDrink||''))));
+  }
+  const ready=[];let lookups=0;
+  while(job.rows?.length&&ready.length<3){
+    const item=job.rows[0],id='cdb_'+item.idDrink;
+    if(swipeRecipeUnavailable(id,run)||skipTitle(item.strDrink)){job.rows.shift();continue;}
+    if(lookups++)break;
+    const result=await read('cocktail','https://www.thecocktaildb.com/api/json/v1/1/lookup.php?i='+encodeURIComponent(item.idDrink),true);
+    if(!current())return;
+    retrySwipeJob(run,job,result);
+    if(result.wait||result.error)break;
+    job.rows.shift();run.seen.add(id);
+    const recipe=parseCocktailDb(result.data?.drinks?.[0]);
+    if(recipe&&matchesSwipeTypes(recipe,job.types)&&isRecipeAllowedForFeed(recipe))ready.push(recipe);
+  }
+  if(!job.rows?.length)job.done=true;
+  if(ready.length)await add(ready);
+}
 function cancelSwipeContinuation(){clearTimeout(swipeContinueTimer);swipeContinueTimer=null;}
 let swipeTerminal = "", swipeWaitTimer = null, swipeWaitExpired = false;
 const SWIPE_WAIT_LIMIT = 900;
@@ -3772,7 +3882,7 @@ function patchSwipeTranslation(recipe) {
 function isEmergencyLocal(r){return Boolean(r?._emergencyLocal);}
 function seedEmergencyLocals(selected,lang){
   if(state.deck.length)return 0;
-  const cachedSource=cachedPhotoRecipes().some(r=>['themealdb','myplate'].includes(r.source)&&matchesSwipeTypes(r,selected)&&isRecipeAllowedForFeed(r)&&canShowRecipePhoto(r));
+  const cachedSource=cachedPhotoRecipes().some(r=>['themealdb','myplate','wikibooks_he','cocktaildb'].includes(r.source)&&matchesSwipeTypes(r,selected)&&isRecipeAllowedForFeed(r)&&canShowRecipePhoto(r));
   if(cachedSource)return 0; // cached source recipes win; renderSwipeDeck seeds them
   const pool=[
     ...LOCAL_PHOTO_RECIPES.map(row=>localPhotoRecipe(row,lang)),
@@ -3805,13 +3915,15 @@ async function refillSwipeDeck({manual=false}={}) {
   const current=()=>reqSeq===state.deckReqSeq&&run===swipeSearchRun&&scope===scopedKey(KEYS.SESSION)&&lang===state.settings.lang&&!ctrl.signal.aborted&&!swipeContextPending();
   state.isLoadingDeck=true;
   updateSwipeStage();
-  const profile=buildRecipeTasteProfile(), queued=new Set(state.deck.map(r=>r.id));
+  const profile=buildRecipeTasteProfile(), queued=new Set(state.deck.map(r=>r.id)), queuedKeys=new Set(state.deck.map(recipeDedupKey).filter(Boolean));
   const aliases=existingRecipeAliases([...state.deck,...Object.values(state.savedRecipes).filter(r=>r?.isMine!==true)]);
   const skipTitle=title=>{const alias=recipeTextKey(title);return Boolean(alias&&(aliases.has(alias)||currentShownSwipeTitles().has(alias)));};
   const publish=r=>{
     if(!current()||!isRecipeAllowedForFeed(r)||!matchesSwipeTypes(r,selected)||!canShowRecipePhoto(r)||state.savedRecipes[r.id]||(state.seenIds.has(r.id)&&!r._recycledSeed)||state.deck.some(x=>x.id===r.id))return;
     const alias=sourceTitleKey(r);
     if(alias&&(aliases.has(alias)||currentShownSwipeTitles().has(alias)))return;
+    const dk=recipeDedupKey(r);
+    if(dk&&state.deck.some(x=>recipeDedupKey(x)===dk))return; // r42 title+image dedup
     if(alias) aliases.add(alias);
     // r41: a real source card goes before any emergency local cards (locals stay at the back).
     const emergencyAt=r._emergencyLocal?-1:state.deck.findIndex(x=>x._emergencyLocal);
@@ -3825,6 +3937,7 @@ async function refillSwipeDeck({manual=false}={}) {
     const candidates=[];
     for(const r of items){
       if(!r?.id||!canShowRecipePhoto(r)||queued.has(r.id)||state.savedRecipes[r.id]||(state.seenIds.has(r.id)&&!r._recycledSeed)||!matchesSwipeTypes(r,selected)||!isRecipeAllowedForFeed(r)||skipTitle(r.originalTitle||r.title))continue;
+      const dk=recipeDedupKey(r); if(dk&&queuedKeys.has(dk))continue; if(dk)queuedKeys.add(dk);
       queued.add(r.id);
       candidates.push(carrySwipePhotoProof(r,{...structuredClone(r),...scoreRecipeForUser(r,profile)}));
     }
@@ -3864,11 +3977,11 @@ async function refillSwipeDeck({manual=false}={}) {
     if(navigator.onLine){
       for(let round=0;round<8&&current()&&state.deck.length<SWIPE_QUEUE_GOAL;round++){
         const jobs=[];
-        for(const [source,perRound] of [['meal',4],['plate',2],['spoon',1]]){
+        for(const [source,perRound] of [['meal',4],['hebrew',2],['plate',2],['cocktail',1],['spoon',1]]){
           for(let k=0;k<perRound;k++){
             const job=nextSwipeJob(run,source,Date.now());
             if(!job)break;
-            jobs.push((source==='plate'?readSwipePlate:source==='spoon'?readSwipeSpoon:readSwipeMeal)(job,{run,read,current,add,skipTitle}));
+            jobs.push((source==='plate'?readSwipePlate:source==='spoon'?readSwipeSpoon:source==='hebrew'?readSwipeHebrew:source==='cocktail'?readSwipeCocktail:readSwipeMeal)(job,{run,read,current,add,skipTitle}));
           }
         }
         if(!jobs.length)break;
@@ -3992,6 +4105,8 @@ function validCachedPhoto(r,photo){
   if(r.source==='myplate')return /^usp_[-a-z0-9]+$/.test(r.id)&&myPlatePhoto({image_url:photo},r.id.slice(4))===photo;
   if(r.source==='spoonacular'){try{const u=new URL(photo);return /^sp_\d+$/.test(r.id)&&u.protocol==='https:'&&u.hostname==='img.spoonacular.com'&&/\.(?:jpe?g|png|webp)$/i.test(u.pathname);}catch{return false;}}
   if(r.source==='wikibooks_en'||r.source==='starter')return /^\.\/(?:discover-source-(?:mint|hummus|frenchtoast)|mint-lemonade|tomato-cucumber-salad)\.webp$/.test(photo);
+  if(r.source==='wikibooks_he'){try{const u=new URL(photo);return /^hewb_\d+$/.test(r.id)&&u.protocol==='https:'&&u.hostname==='upload.wikimedia.org'&&/\.(?:jpe?g|png|webp)$/i.test(u.pathname);}catch{return false;}}
+  if(r.source==='cocktaildb'){try{const u=new URL(photo);return /^cdb_\d+$/.test(r.id)&&u.protocol==='https:'&&/(?:^|\.)thecocktaildb\.com$/.test(u.hostname)&&/\.(?:jpe?g|png|webp)$/i.test(u.pathname);}catch{return false;}}
   return false;
 }
 function compactCachedRecipe(r){
@@ -4006,7 +4121,7 @@ function loadPhotoCache(){
   photoCacheMemoKey=key;return photoCacheMemo;
 }
 function rememberPhotoCache(recipe){
-  if(!['themealdb','myplate'].includes(recipe?.source)||recipe._emergencyLocal)return; // cache source recipes only
+  if(!['themealdb','myplate','wikibooks_he','cocktaildb'].includes(recipe?.source)||recipe._emergencyLocal)return; // cache source recipes only
   const photo=recommendationPhoto(recipe);
   if(!validCachedPhoto(recipe,photo))return;
   const rows=loadPhotoCache().filter(e=>e.recipe.id!==recipe.id);
@@ -4152,7 +4267,7 @@ function buildSwipeCardHtml(r) {
       <div class="card-gradient-overlay"></div>
       <div class="card-top-bar">
         <span class="badge badge-gold" dir="auto">${esc(type)}</span>
-        ${photo?`<span class="badge source-card-badge">${(meta.emergency||r._emergencyLocal)?langText('חירום · צילום מהאתר','Emergency · on-site photo'):meta.local?(r.source==='starter'?langText('צילום מהאתר','Site photo'):'Wikibooks · '+langText('שמור באתר','offline copy')):r.source==='myplate'?'MyPlate.food':r.source==='spoonacular'?'Spoonacular':'TheMealDB'}</span>`:""}
+        ${photo?`<span class="badge source-card-badge">${(meta.emergency||r._emergencyLocal)?langText('חירום · צילום מהאתר','Emergency · on-site photo'):meta.local?(r.source==='starter'?langText('צילום מהאתר','Site photo'):'Wikibooks · '+langText('שמור באתר','offline copy')):r.source==='myplate'?'MyPlate.food':r.source==='spoonacular'?'Spoonacular':r.source==='wikibooks_he'?langText('ויקיספר בעברית','Hebrew Wikibooks'):r.source==='cocktaildb'?'TheCocktailDB':'TheMealDB'}</span>`:""}
         ${r.matchScore ? `<span class="badge badge-match">${t("matchPct", r.matchScore)}</span>` : ""}
       </div>
     </div>
@@ -4337,6 +4452,7 @@ function renderSwipeDeck() {
   }
   state.deck = state.deck.filter(r=>canShowRecipePhoto(r) && matchesSwipeTypes(r) && isRecipeAllowedForFeed(r) &&
     (swipeStageBusy || r._recycledSeed || (!state.savedRecipes[r.id] && !state.seenIds.has(r.id))));
+  {const seenKeys=new Set();state.deck=state.deck.filter(r=>{const k=recipeDedupKey(r);if(k&&seenKeys.has(k))return false;if(k)seenKeys.add(k);return true;});} // r42 no dup title+image in deck
   if (state.deck.length < SWIPE_QUEUE_GOAL) {
     // Instant local cards first, every time: exact-photo local recipes, starter and bundled
     // drinks (own recipes, own images). Strict category + dietary filters. Remote sources
@@ -4344,7 +4460,7 @@ function renderSwipeDeck() {
     // r41: seed only from cached SOURCE recipes (TheMealDB/MyPlate). Local webp/starter
     // cards are emergency-only (seedEmergencyLocals) and never fill the deck while
     // sources are pending.
-    const pool=cachedPhotoRecipes().filter(r=>['themealdb','myplate'].includes(r.source));
+    const pool=cachedPhotoRecipes().filter(r=>['themealdb','myplate','wikibooks_he','cocktaildb'].includes(r.source));
     const eligible=r=>{
       if(state.deck.some(x=>x.id===r.id))return false;
       if(!matchesSwipeTypes(r)||!isRecipeAllowedForFeed(r))return false;
@@ -4361,6 +4477,8 @@ function renderSwipeDeck() {
         if(pass===0&&(seen||saved))continue;
         if(pass===1&&(!seen||saved))continue;
         if(pass===2&&!saved)continue;
+        if(pass>0&&r.id===lastShownSwipeId&&pool.some(x=>x.id!==lastShownSwipeId))continue; // rotation: not same card again
+        if(state.deck.some(x=>recipeDedupKey(x)===recipeDedupKey(r)))continue;
         if(!eligible(r))continue;
         if(seen||saved)r._recycledSeed=true;
         const emergencyAt=state.deck.findIndex(x=>x._emergencyLocal);
@@ -4510,6 +4628,7 @@ async function commitRecipeSwipe(action, cardEl = null, recObj = null) {
   }
 
   state.deck.shift();
+  lastShownSwipeId=recipe.id;
   state.seenIds.add(recipe.id);
   currentShownSwipeTitles().add(sourceTitleKey(recipe));
   state.swipeHistory.push({ recipe, prevSaved: previous });
@@ -7450,7 +7569,7 @@ function bindAccessibleDialogs() {
 
 // Only a worker that finished installing a verified, complete shell can request a refresh.
 let newestSiteRelease = window.tasteLabActiveRelease || '', siteUpdateTimer = null, siteUpdateDismissed = false, siteReloadStarted = false;
-const APP_RELEASE = 'r41';
+const APP_RELEASE = 'r42';
 const lastSiteUpdateJump = 'tastelab:last-update-jump';
 function hasUpdateSensitiveWork() {
   if (hasOpenBookWork() || signInBusy || keyEnrollBusy || keyQueueBusy || cloudSaveBusy || providerTestBusy || swipeStageBusy || state.timerEndAt > Date.now()) return true;
