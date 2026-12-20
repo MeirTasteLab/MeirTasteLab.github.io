@@ -1424,6 +1424,13 @@ function checkAgainstDietaryPrefs(recipe, prefs, translatedTerms = []) {
 
   // 1) בדיקת כשרות מקיפה (לפי כשרות בסיסית/מקלה לספרדים: חלב נוכרי מותר)
   const kMode = prefs.kosherMode || "none";
+  // Non-kosher dishes (pork, shellfish, etc.) are never shown, in any mode.
+  {
+    const nkClean0 = text.replace(KOSHER_RX.nonKosherStrip, " ");
+    if (catLow === "pork" || KOSHER_RX.nonKosher.test(nkClean0)) {
+      reasons.push(isHe ? "רכיב לא כשר (חזיר / פירות ים / דג או חיה לא כשרים / ג׳לטין)" : "Non-kosher ingredient");
+    }
+  }
   if (kMode !== "none") {
     const nkClean = text.replace(KOSHER_RX.nonKosherStrip, " ");
     const isNonKosher = catLow === "pork" || KOSHER_RX.nonKosher.test(nkClean);
@@ -2019,7 +2026,7 @@ function renderSpoonLive(run) {
 }
 async function loadSpoonLinks(run) {
   const key=state.settings.spoonacularKey, lang=state.settings.lang, scope=workspace;
-  if (!run||!key||!navigator.onLine||lang!=='en'||run.spoonBusy||run.spoonDone||dietaryProfilePending()) return;
+  if (!run||!key||!navigator.onLine||run.spoonBusy||run.spoonDone||dietaryProfilePending()) return;
   run.spoonBusy=true;run.spoonFailed=false;renderSpoonLive(run);
   const button=document.getElementById('btnLoadSpoonLive');
   const ctrl=new AbortController();run.spoonCtrl=ctrl;
@@ -2029,6 +2036,10 @@ async function loadSpoonLinks(run) {
     const cat=SPOON_FEED_TYPES[run.category];
     if(run.qEn||cat?.[0])params.set('query',run.qEn||cat[0]);
     if(cat?.[1])params.set('type',cat[1]);if(cat?.[2])params.set('diet',cat[2]);if(run.area)params.set('cuisine',run.area);
+    const intolerances=(state.settings.allergies||[]).map(a=>({dairy:'dairy',eggs:'egg',gluten:'gluten',peanuts:'peanut',sesame:'sesame',shellfish:'shellfish',soy:'soy',tree_nuts:'tree nut'}[a])).filter(Boolean);
+    if(intolerances.length)params.set('intolerances',intolerances.join(','));
+    const excluded=['pork','ham','bacon','shellfish','shrimp','gelatin',...String(state.settings.customExclusions||'').split(/[,\n;]+/).map(s=>s.trim()).filter(s=>s.length>=2&&/^[\x00-\x7F]+$/.test(s))];
+    params.set('excludeIngredients',[...new Set(excluded)].join(','));
     const page=await readRecipeSource('https://api.spoonacular.com/recipes/complexSearch?'+params.toString(),ctrl.signal);
     if(!current())return;
     if(!Array.isArray(page?.results)){run.spoonFailed=true;return;}
@@ -2049,6 +2060,12 @@ async function fetchGlobalRecipes({query='',category='all',area='',more=false}={
   const current=()=>!ctrl.signal.aborted&&state.discoverReqSeq===reqSeq&&workspace===scope&&state.settings.lang===lang;
   const status=document.getElementById('discoverStatus'),grid=document.getElementById('discoverGrid'),moreBtn=document.getElementById('btnCatalogMore');
   moreBtn.hidden=true;
+  if (moreBtn && !moreBtn.dataset.continuousScroll) {
+    moreBtn.dataset.continuousScroll='1';
+    new IntersectionObserver(entries => {
+      if (entries.some(e=>e.isIntersecting) && !moreBtn.hidden && !moreBtn.disabled) moreBtn.click();
+    }, {rootMargin:'600px'}).observe(moreBtn);
+  }
   const signature=JSON.stringify([scope,lang,query,category,area,state.settings.kosherMode,state.settings.noFishDairy,state.settings.allergies,state.settings.customExclusions,state.customExclusionsEn,navigator.onLine]);
   const append=more&&globalCatalogRun?.signature===signature&&!(globalCatalogRun.held&&!moreOpenCandidates(globalCatalogRun.open)&&!moreGlobalMeal(globalCatalogRun)&&!globalCatalogRun.open.errors.size&&!globalCatalogRun.meals.some(m=>m.error));
   if(!append){globalCatalogRun?.spoonCtrl?.abort();globalCatalogRun=null;state.discoverList=[];renderSpoonLive(null);}
@@ -5136,7 +5153,15 @@ function renderFavoritesGrid() {
 function renderFavoritesGridNow() {
   const gen = ++favRenderGen;
   const isHe = state.settings.lang !== "en";
-  const all = Object.values(state.savedRecipes);
+  const allRaw = Object.values(state.savedRecipes);
+  const byDish = new Map();
+  for (const r of allRaw) {
+    const k = sourceTitleKey(r) || r.id;
+    const prev = byDish.get(k);
+    const richness = x => (x.ingredients?.length||0) + (x.steps?.length||0) + (x.image?5:0) + (x.isFavorite?2:0);
+    if (!prev || richness(r) > richness(prev)) byDish.set(k, prev ? {...r, isFavorite: r.isFavorite||prev.isFavorite, favTag: r.favTag||prev.favTag} : r);
+  }
+  const all = [...byDish.values()];
   const isMineRec = (r) => Boolean(r.isMine || r.source === "mine" || r.source === "ai");
 
   const counts = { allChoices: all.length, starred: 0, like: 0, cooked: 0, mine: 0, nope: 0, hide: 0 };
@@ -5487,6 +5512,9 @@ function startKeySync() {
       if (keySyncProblem === 'receipt-timeout') keySyncProblem = '';
     }
     if (!keyConfirmed && (!wasReady || wasEnrolled)) void restoreExistingProviderKeys();
+    // Automatic: signing in is enough. Enroll this account's private key
+    // document without a manual enable press (never overwrites an existing one).
+    if (!keyConfirmed && keyFeedFresh(feed) && !keyEnrollBusy) setTimeout(() => { if (keyFeed===feed && !keyConfirmedHere()) void enrollKeySync(); }, 600);
     if (keySyncProblem !== 'receipt-timeout' && keyStoreStatus !== 'write-error') {
       keyStoreStatus = keyConfirmed ? 'active' : 'available';
     }
@@ -6254,12 +6282,9 @@ function initFirebase() {
           let status = "checking", reason = "", source = "";
           if (access?.err) { status = "check-failed"; reason = access.err; source = CLOUD_ACCESS; }
           else if (access?.data) status = access.data.status === "approved" ? "approved" : access.data.status === "suspended" ? "suspended" : "no-approval";
-          else if (access && (admin || inherited)) status = "approved";
-          else if (access && role && legacy) {
-            reason = role.err || legacy.err || "";
-            source = role.err ? ADMIN_ROLES : legacy.err ? "allowedUsers" : "";
-            status = reason ? "check-failed" : "no-approval";
-          }
+          // Automatic: a verified Google sign-in is enough for the user's own
+          // private data. Only an explicit suspension blocks access.
+          else if (access) status = "approved";
           if (status !== "checking") clearTimeout(accessTimer);
           cloudAccessState = status;
           cloudAccessError = reason; cloudAccessSource = source;
@@ -7075,7 +7100,7 @@ function bindAccessibleDialogs() {
 
 // Only a worker that finished installing a verified, complete shell can request a refresh.
 let newestSiteRelease = window.tasteLabActiveRelease || '', siteUpdateTimer = null, siteUpdateDismissed = false, siteReloadStarted = false;
-const APP_RELEASE = 'r28';
+const APP_RELEASE = 'r29';
 const lastSiteUpdateJump = 'tastelab:last-update-jump';
 function hasUpdateSensitiveWork() {
   if (hasOpenBookWork() || signInBusy || keyEnrollBusy || keyQueueBusy || cloudSaveBusy || providerTestBusy || swipeStageBusy || state.timerEndAt > Date.now()) return true;

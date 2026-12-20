@@ -1,36 +1,28 @@
 // TasteLab release installer. Versions are cache keys, never repository filenames.
-const RELEASE = "r28";
+const RELEASE = "r29";
 const SCOPE = new URL(self.registration.scope);
 const PREFIX = `tastelab-stable:${SCOPE.href}:`;
 const LEGACY = `tastelab-shell:${SCOPE.href}:`;
 const ENTRIES = {
   "app.js": {
-    "url": "app.js?v=b9b78d1564690e46016d",
-    "integrity": "sha256-ubeNFWRpDkYBbZR/6sfShZFYEVfJzr8fW+7ssz4dAnk="
+    "url": "app.js?v=4ba52fd45522b8296b46",
+    "integrity": "sha256-S6Uv1FUiuClrRsJaex3u7bD8cbdyPobA3zs5aNbMCko="
   },
   "icon-192.png": {
     "url": "icon-192.png",
-    "integrity": "sha256-m3SOrezTx5MlcMNK3BSG0rXZuxh5k+rgAd6KRzxBeag="
+    "integrity": "sha256-OnJr1MLFSuwDDnt1ZNACwaZFlYQYZZFkETUqYVmOnxU="
   },
   "icon.png": {
     "url": "icon.png",
-    "integrity": "sha256-0onK6OSA+OvpIlnuTlx81weAqOEwvotkzam50PgS4Tk="
-  },
-  "icon1.png": {
-    "url": "icon1.png",
-    "integrity": "sha256-nzxEogoQHjFOXKTSUGp3Is5aX29APtd/j9R2O/WXBMk="
+    "integrity": "sha256-iJV5coGUi9gzCCes/2KT2KW2226f+VTXh23cnoxVVAs="
   },
   "index.html": {
     "url": "index.html",
-    "integrity": "sha256-IMniaaytrNm1LxWZuUJ2osySzHVaG9NwBOVf5LSRd6o="
+    "integrity": "sha256-0N3dBy5PL+1cZc/77k33t1aQ89z9rptWRDOmvc5YTnI="
   },
   "manifest.json": {
     "url": "manifest.json",
     "integrity": "sha256-TWgrQkkhP3FSXKodECCnECXwZV9H0MtY4aTqHfA+DOI="
-  },
-  "mint-lemonade.webp": {
-    "url": "mint-lemonade.webp",
-    "integrity": "sha256-RFh4YHCB5o99Y0ndwJsKqZppYBGhPbDib20jvSVKMIY="
   },
   "open-recipes.json": {
     "url": "open-recipes.json?v=d9523901498394265259",
@@ -45,12 +37,8 @@ const ENTRIES = {
     "integrity": "sha256-Q5nbZWuPUzoWjhiDuO+18fns/nmTAcyQqDMadvOOqN8="
   },
   "styles.css": {
-    "url": "styles.css?v=7c8c2d8194ba22950d7d",
-    "integrity": "sha256-fIwtgZS6IpUNfRCTD3TpAmVmd6Mlr2Gif30vEhVnUcU="
-  },
-  "tomato-cucumber-salad.webp": {
-    "url": "tomato-cucumber-salad.webp",
-    "integrity": "sha256-e8CJAuc0oGR0VdI80LsrjtTmoMIe4q7k1MCAy4ohrvo="
+    "url": "styles.css?v=7041b33164d59c6fd1d1",
+    "integrity": "sha256-cEGzMWTVnG/R0eR+k4+nTliSqbiTBIAYuObuEYJfMfo="
   },
   "discover-source-frenchtoast.webp": {
     "url": "discover-source-frenchtoast.webp",
@@ -65,7 +53,7 @@ const ENTRIES = {
     "integrity": "sha256-Hm2jctVbrYLAXUJHtxRUgTC9Asugc1wL440UQOGbyOg="
   }
 };
-const CACHE = PREFIX + RELEASE + ':' + "b80d82c903d25c5814631f74ad964669ffe5d840607c373ed188825875e10513";
+const CACHE = PREFIX + RELEASE + ':' + "b41056a012f34a498fe8f5893616da9cf853941a57a8d97fea6f90b576746eb0";
 const absolute = file => new URL(file, SCOPE).href;
 const SHELL = absolute('index.html');
 const COMPLETE = absolute('__tastelab_ready__');
