@@ -1,0 +1,243 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // =======================================================
+    // 🧠 פונקציות זהות והרשאות (Meir TasteLab)
+    // מבנה, סדר וזהות לפי החוקים האמיתיים של Director's Cut:
+    // מנהל לפי מייל, משתמש מאושר לפי allowedUsers/{email},
+    // משתמש חדש יוצר לעצמו בקשת pending וממתין לאישור מנהל.
+    // מנהל אינו מקבל גישה לנתונים פרטיים או למפתחות של אחרים.
+    // =======================================================
+
+    function isLoggedIn() {
+      return request.auth != null
+        && "email" in request.auth.token
+        && request.auth.token.email is string
+        && request.auth.token.email.size() > 0;
+    }
+
+    function userEmail() {
+      return isLoggedIn() ? request.auth.token.email.lower() : "";
+    }
+
+    // מנהל האתר — אותם חשבונות כמו ב־Director's Cut
+    function isAdmin() {
+      return userEmail() in [
+        "meirhadad74@gmail.com",
+        "meirhadad75@gmail.com"
+      ];
+    }
+
+    function isApprovedUser() {
+      let email = userEmail();
+      return email != ""
+        && exists(/databases/$(database)/documents/allowedUsers/$(email))
+        && get(/databases/$(database)/documents/allowedUsers/$(email)).data.status == "approved";
+    }
+
+    // השעיה ישנה לפי UID (tasteLabCloudAccessV1) נשארת בלם בטיחות:
+    // משתמש מאושר שהושעה במפורש מאבד גישת ענן, מנהל לא ננעל בחוץ.
+    function isSuspended(userId) {
+      let path = /databases/$(database)/documents/tasteLabCloudAccessV1/$(userId);
+      return exists(path) && get(path).data.status == "suspended";
+    }
+
+    function isOwner(userId) {
+      return isLoggedIn() && request.auth.uid == userId
+        && (isAdmin() || (isApprovedUser() && !isSuspended(userId)));
+    }
+
+    // בעל החשבון בלבד — בודק isAdmin לפני isApprovedUser כדי למנוע שגיאות גישה ולקצר קריאות
+    function isStrictlySelf(userId) {
+      return isLoggedIn() && request.auth.uid == userId
+        && (isAdmin() || (isApprovedUser() && !isSuspended(userId)));
+    }
+
+    // =======================================================
+    // 🛡️ ולידציה מותאמת למסמכי TasteLab
+    // =======================================================
+
+    function isAccessDocSafe(emailId) {
+      let data = request.resource.data;
+      return emailId == emailId.lower() &&
+             data.keys().size() <= 12 &&
+             (!("email" in data) || data.email == emailId) &&
+             (!("displayName" in data) || data.displayName == null || (data.displayName is string && data.displayName.size() <= 300)) &&
+             (!("photoURL" in data) || data.photoURL == null || (data.photoURL is string && data.photoURL.size() <= 1500)) &&
+             (!("reviewedBy" in data) || data.reviewedBy == null || (data.reviewedBy is string && data.reviewedBy.size() <= 300)) &&
+             (!("status" in data) || data.status in ["pending", "approved", "rejected"]);
+    }
+
+    // פרופיל משתמש: רק השדות שהקוד כותב. נבדק לפי שדות שהשתנו (diff),
+    // כדי ששדות ישנים במסמך קיים לא יחסמו כתיבה לגיטימית.
+    // כולל resumeState (מצב המשך בין מכשירים, עד 30 מפתחות; הקוד כותב 21).
+    function isProfilePayloadSafe() {
+      let data = request.resource.data;
+      let old = resource == null ? {} : resource.data;
+      return data.diff(old).affectedKeys()
+          .hasOnly(['settings', 'shoppingList', 'seenIds', 'updatedAt', 'resumeState'])
+        && (!('resumeState' in data) || (data.resumeState is map
+          && data.resumeState.keys().size() <= 30))
+        && (!('settings' in data) || (data.settings is map
+          && data.settings.diff('settings' in old && old.settings is map ? old.settings : {})
+            .affectedKeys().hasOnly([
+              'lang', 'aiTranslate', 'adFreeVideo', 'kosherMode', 'noFishDairy',
+              'allergies', 'customExclusions', 'filterSaved', 'updatedAt'
+            ])))
+        && (!('shoppingList' in data) || data.shoppingList is list)
+        && (!('seenIds' in data) || (data.seenIds is list && data.seenIds.size() <= 10000));
+    }
+
+    // מתכון שמור: מסמך מוגבל במספר שדות, מזהה לא משתנה בעריכה
+    function isRecipePayloadSafe() {
+      let data = request.resource.data;
+      return data.keys().size() <= 120
+        && (!('id' in data) || data.id == null
+          || (data.id is string && data.id.size() <= 500));
+    }
+
+    function isNotChangingImmutableFields() {
+      let data = request.resource.data;
+      let oldData = resource.data;
+      return (!("id" in oldData) || oldData.id == null || !("id" in data) || string(data.id) == string(oldData.id));
+    }
+
+    // סנכרון מפתחות פרטי: רק 6 הספקים של האתר, revision לכל ספק.
+    // צורה: {schemaVersion:2, consentedAt, providers, revisions}
+    function isKeySyncPayloadSafe() {
+      let data = request.resource.data;
+      return data.keys().hasOnly(['schemaVersion', 'consentedAt', 'providers', 'revisions'])
+        && data.schemaVersion == 2
+        && data.providers is map
+        && data.revisions is map
+        && data.providers.keys().hasOnly([
+          'geminiKey', 'groqKey', 'openrouterKey',
+          'requestyKey', 'spoonacularKey', 'youtubeKey'
+        ])
+        && data.revisions.keys().hasOnly([
+          'geminiKey', 'groqKey', 'openrouterKey',
+          'requestyKey', 'spoonacularKey', 'youtubeKey'
+        ])
+        && data.revisions.size() == data.providers.size();
+    }
+
+    // עיצוב אתר משותף: רק שדות ה־CMS שהקוד מפרסם, בלי customCss/customCode
+    function isSiteConfigSafe() {
+      let data = request.resource.data;
+      return data.keys().hasOnly([
+          'brandName', 'brandLogo', 'pageTitle', 'videoAdBlockMode', 'announcement',
+          'navTabs', 'visibility', 'swipeActions', 'aiQuickChips', 'authGate',
+          'layout', 'theme', 'legal', 'starterRecipes', 'contentBlocks',
+          'navOrder', 'filters', 'uiCopy', 'textOverrides', 'objectStyles'
+        ])
+        && data.theme is map
+        && !('customCss' in data.theme);
+    }
+
+    // מצב גישה ישן לפי UID: מנהל בלבד כותב, רק approved/suspended
+    function isCloudAccessDocSafe() {
+      let data = request.resource.data;
+      return data.keys().hasOnly(['status', 'updatedAt'])
+        && data.status in ['approved', 'suspended']
+        && data.updatedAt == request.time;
+    }
+
+    // =======================================================
+    // 🔒 חוקי גישה
+    // =======================================================
+
+    // ברירת מחדל: הכול חסום, אלא אם כלל ספציפי למטה מתיר
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ניהול הרשאות ואישור משתמשים (לאדמין בלבד + בקשה עצמית של משתמש חדש)
+    match /allowedUsers/{emailId} {
+      allow list: if isAdmin();
+      allow get: if isAdmin() || (isLoggedIn() && userEmail() == emailId);
+
+      allow create: if (isAdmin() && isAccessDocSafe(emailId)) || (
+        isLoggedIn() &&
+        userEmail() == emailId &&
+        request.resource.data.keys().hasOnly([
+          "email", "uid", "displayName", "photoURL", "status", "requestedAt", "updatedAt"
+        ]) &&
+        request.resource.data.status == "pending" &&
+        request.resource.data.uid == request.auth.uid &&
+        isAccessDocSafe(emailId)
+      );
+
+      allow update: if (isAdmin() && isAccessDocSafe(emailId)) || (
+        isLoggedIn() &&
+        userEmail() == emailId &&
+        resource.data.status == "approved" &&
+        request.resource.data.status == "approved" &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          "uid", "displayName", "photoURL", "updatedAt"
+        ]) &&
+        (!("uid" in request.resource.data) || request.resource.data.uid == request.auth.uid) &&
+        isAccessDocSafe(emailId)
+      );
+
+      allow delete: if isAdmin();
+    }
+
+    // המאגר הפרטי והמבודד של כל משתמש (הגדרות, רשימת קניות, נצפו,
+    // מצב המשך ומתכונים שמורים) — פרטי לחשבון בלבד!
+    match /users/{userId} {
+      allow get: if isStrictlySelf(userId);
+      allow create, update: if isStrictlySelf(userId) && isProfilePayloadSafe();
+      allow delete: if isAdmin() && request.auth.uid == userId;
+
+      match /recipes/{recipeId} {
+        allow get, list, delete: if isStrictlySelf(userId);
+        allow create: if isStrictlySelf(userId) && isRecipePayloadSafe();
+        allow update: if isStrictlySelf(userId) && isRecipePayloadSafe()
+          && isNotChangingImmutableFields();
+      }
+    }
+
+    // סנכרון מפתחות API פרטי — בעלים בלבד, בלי חריג למנהל!
+    match /tasteLabKeySyncR25/{userId} {
+      allow get, delete: if isStrictlySelf(userId);
+      allow create, update: if isStrictlySelf(userId) && isKeySyncPayloadSafe();
+    }
+
+    // מאגר מפתחות ישן (שחזור) — בעלים בלבד, בלי חריג למנהל
+    match /tasteLabProviderKeysV1/{userId} {
+      allow get, create, update, delete: if isStrictlySelf(userId);
+    }
+
+    // דגל מוכנות סנכרון מפתחות ישן: קריאה למנהל/מאושר בלבד
+    match /tasteLabProviderKeySetupV1/{docId} {
+      allow get: if isAdmin() || isApprovedUser();
+    }
+
+    // מצב גישה/השעיה ישן לפי UID: בעלים קורא את עצמו, מנהל בלבד כותב.
+    // אישור גישה עצמו נעשה ב־allowedUsers, לא כאן.
+    match /tasteLabCloudAccessV1/{userId} {
+      allow get: if isAdmin() || (isLoggedIn() && request.auth.uid == userId);
+      allow create, update: if isAdmin()
+        && userId.matches('^[a-zA-Z0-9_-]{1,128}$')
+        && isCloudAccessDocSafe();
+      allow delete: if isAdmin();
+    }
+
+    // תפקיד מנהל ישן לפי UID: תאימות קריאה בלבד, לא מעניק גישה.
+    // מנהל נקבע לפי מייל (isAdmin), כמו ב־Director's Cut.
+    match /tasteLabAdminsV1/{userId} {
+      allow get: if isAdmin() || (isLoggedIn() && request.auth.uid == userId);
+      allow create, update: if isAdmin()
+        && request.resource.data.keys().hasOnly(['enabled'])
+        && request.resource.data.enabled is bool;
+      allow delete: if isAdmin();
+    }
+
+    // עיצוב אתר משותף: קריא לכולם, כתיבה למנהל בלבד (לפי מייל)
+    match /siteConfig/main {
+      allow get: if true;
+      allow create, update: if isAdmin() && isSiteConfigSafe();
+    }
+  }
+}
