@@ -1732,3 +1732,16 @@ a.recipe-source-chip:hover,a.recipe-source-chip:focus-visible{filter:brightness(
 .modal-source-row{margin:6px 0 2px}
 .timer-dock{flex-wrap:wrap}
 .timer-permission-hint{flex-basis:100%;font-size:.78rem;line-height:1.45;color:#fde68a}
+
+/* r75: house-source chip is a button opening the in-site source panel */
+button.recipe-source-chip,button.recipe-source-link{background:none;border:0;font:inherit;padding-block:4px;padding-inline:0;text-align:start}
+button.recipe-source-chip:hover,button.recipe-source-chip:focus-visible,button.recipe-source-link:hover,button.recipe-source-link:focus-visible{filter:brightness(1.2);text-decoration:underline}
+.source-panel-overlay{position:fixed;inset:0;z-index:4000;background:rgba(4,8,18,.72);display:flex;align-items:center;justify-content:center;padding:16px}
+.source-panel{position:relative;max-width:480px;width:100%;background:var(--card,#141b2e);color:var(--text,#f1f5f9);border:1px solid var(--border,#2b3550);border-radius:18px;padding:22px;box-shadow:0 24px 60px rgba(0,0,0,.5)}
+.source-panel h3{margin:0 0 10px;font-size:1.15rem}
+.source-panel p{margin:0 0 14px;line-height:1.6;color:var(--text-muted,#cbd5e1)}
+.source-panel-close{position:absolute;inset-inline-end:12px;top:12px;background:none;border:0;color:inherit;font-size:1.1rem;cursor:pointer;padding:6px}
+.source-panel-facts{display:grid;gap:8px;margin-bottom:16px}
+.source-panel-fact{display:flex;gap:10px;justify-content:space-between;border-bottom:1px solid var(--border,#2b3550);padding-bottom:6px}
+.source-panel-fact span{color:var(--text-muted,#94a3b8);font-size:.85rem}
+.source-panel-actions{display:flex;flex-wrap:wrap;gap:10px}

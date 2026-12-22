@@ -1040,6 +1040,7 @@ function applyLanguage() {
     allChoices: isHe ? "📋 הכל" : "📋 All",
     starred: isHe ? "⭐ מועדפים" : "⭐ Favorites",
     like: isHe ? "💚 אהבתי" : "💚 Liked",
+    cooking: isHe ? "▶ ממשיך לבשל" : "▶ Cooking now",
     cooked: isHe ? "👨‍🍳 הכנתי" : "👨‍🍳 Cooked",
     mine: isHe ? "📝 המתכונים שלי" : "📝 My Recipes",
     nope: isHe ? "❌ לא בשבילי" : "❌ Nope",
@@ -2997,37 +2998,155 @@ function recipeSourceName(r){
   const site=publicHttps(r?.sourceUrl); if(site){try{return new URL(site).hostname.replace(/^www\./,'');}catch{}}
   return 'TasteLab';
 }
-function recipeSourceChipHtml(r){const link=recipeSourceLink(r);const label=`${langText('מקור','Source')}: ${recipeSourceName(r)}`;const title=link.exact?langText('למתכון המדויק באתר המקור','Exact recipe on the source site'):langText('למתכון הזה ב־TasteLab (קישור לשיתוף)','This recipe in TasteLab (shareable link)');return `<a class="recipe-source-chip recipe-source-link" dir="auto" href="${esc(link.url)}" target="_blank" rel="noopener noreferrer" title="${esc(title)}" aria-label="${esc(label)} — ${esc(title)}">🔗 ${esc(label)} ↗</a>`;}
-// r49: direct link to the recipe on the source site, one quick click everywhere.
-// Exact source URL when available; homepage-only is labeled as such; house/mine/AI have no external link.
-function recipeSourceLink(r){
-  // r73: every recipe has a clickable source, no exceptions. External
-  // recipes link to the exact recipe on the source site; house/mine/AI and
-  // old saved recipes without an exact URL link deep into TasteLab itself
-  // (never a fake external homepage).
-  const url=publicHttps(r?.sourceUrl);
-  if(url&&!r?.isMine&&!['starter','mine','ai'].includes(r?.source)){
-    try{const u=new URL(url);const exact=u.pathname.replace(/\/+$/,'').length>0||u.search.length>0;
-      if(exact)return {url,exact:true,external:true};}catch{}
+// r75: every recipe source is clickable, no exceptions — and honest.
+// External recipe: exact recipe page on the source site, new tab (reconstructed
+// deterministically from the source id when an old saved copy lost sourceUrl).
+// House/mine/AI recipe has NO external source in the data, so clicking opens an
+// in-site source panel explaining that, instead of reopening TasteLab itself in
+// a duplicate tab (the r73/r74 deep-link behaviour Meir reported).
+const sourcePanelRecipes=new Map();
+function registerSourceRecipe(r){if(r?.id)sourcePanelRecipes.set(String(r.id),r);return r;}
+function reconstructedSourceUrl(r){
+  const id=String(r?.id||''),src=String(r?.source||'');
+  let m;
+  if((src==='themealdb'||src==='themealdb_stub')&&(m=id.match(/^mdb_(\d+)$/)))
+    return 'https://www.themealdb.com/meal/'+m[1];
+  if(src==='cocktaildb'&&(m=id.match(/^cdb_(\d+)$/)))
+    return 'https://www.thecocktaildb.com/drink/'+m[1];
+  if(src==='wikibooks_he'&&(m=id.match(/^hewb_(\d+)$/)))
+    return 'https://he.wikibooks.org/?curid='+m[1];
+  if(src==='wikibooks_en'&&id.startsWith('enwb_')&&id.length>5){
+    const slug=id.slice(5)==='Hummus_Greek'?'Hummus_(Greek)':id.slice(5);
+    return 'https://en.wikibooks.org/wiki/Cookbook:'+slug;
   }
-  return {url:recipeDeepLink(r||{}),exact:false,external:false};
+  if(src==='myplate'&&(m=id.match(/^usp_([-a-z0-9]+)$/)))
+    return 'https://myplate.food/recipes/'+m[1];
+  if(src==='spoonacular'&&(m=id.match(/^sp_(\d+)$/))){
+    const slug=String(r?.originalTitle||'').toLowerCase().normalize('NFKD')
+      .replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'');
+    if(slug)return 'https://spoonacular.com/'+slug+'-'+m[1];
+  }
+  return '';
 }
+function recipeSourceLink(r){
+  registerSourceRecipe(r);
+  const house=Boolean(r?.isMine)||['starter','mine','ai'].includes(r?.source);
+  if(!house){
+    const candidates=[r?.sourceUrl,r?.originalUrl,r?.url,r?.source_url];
+    for(const cand of candidates){
+      const url=publicHttps(cand);
+      if(!url)continue;
+      try{const u=new URL(url);
+        if(u.pathname.replace(/\/+$/,'').length>0||u.search.length>0)
+          return {kind:'external',url,exact:true,external:true};
+      }catch{}
+    }
+    const rebuilt=reconstructedSourceUrl(r);
+    if(rebuilt)return {kind:'external',url:rebuilt,exact:true,external:true,rebuilt:true};
+    const home=publicHttps(r?.sourceUrl);
+    return {kind:'panel',url:'',exact:false,external:false,homeUrl:home||''};
+  }
+  return {kind:'panel',url:'',exact:false,external:false,homeUrl:''};
+}
+function sourceChipInner(r,link){
+  const label=`${langText('מקור','Source')}: ${recipeSourceName(r)}`;
+  if(link.kind==='external'){
+    const title=langText('למתכון המדויק באתר המקור','Exact recipe on the source site');
+    return {label,title,html:`<a class="recipe-source-chip recipe-source-link" dir="auto" href="${esc(link.url)}" target="_blank" rel="noopener noreferrer" title="${esc(title)}" aria-label="${esc(label)} — ${esc(title)}">🔗 ${esc(label)} ↗</a>`};
+  }
+  const title=langText('פרטי המקור של המתכון','Recipe source details');
+  return {label,title,html:`<button type="button" class="recipe-source-chip recipe-source-link is-house-source" dir="auto" data-source-panel="${esc(String(r?.id||''))}" title="${esc(title)}" aria-label="${esc(label)} — ${esc(title)}">🏠 ${esc(label)}</button>`};
+}
+function recipeSourceChipHtml(r){return sourceChipInner(r,recipeSourceLink(r)).html;}
 function recipeSourceLinkHtml(r){
   const link=recipeSourceLink(r);
-  const label=link.exact?langText('למתכון המדויק באתר המקור ↗','Exact recipe on source site ↗'):langText('למתכון ב־TasteLab ↗','Recipe in TasteLab ↗');
-  return `<a class="recipe-source-link" href="${esc(link.url)}" target="_blank" rel="noopener noreferrer" dir="auto" aria-label="${esc(label)} — ${esc(recipeSourceName(r))}">🔗 ${esc(label)}</a>`;
+  if(link.kind==='external'){
+    const label=langText('למתכון המדויק באתר המקור ↗','Exact recipe on source site ↗');
+    return `<a class="recipe-source-link" href="${esc(link.url)}" target="_blank" rel="noopener noreferrer" dir="auto" aria-label="${esc(label)} — ${esc(recipeSourceName(r))}">🔗 ${esc(label)}</a>`;
+  }
+  const label=langText('פרטי המקור','Source details');
+  return `<button type="button" class="recipe-source-link is-house-source" data-source-panel="${esc(String(r?.id||''))}" dir="auto" aria-label="${esc(label)} — ${esc(recipeSourceName(r))}">🏠 ${esc(label)}</button>`;
 }
 function sourceCreditHtml(r) {
-  const c=r._recipeCredit, site=publicHttps(r.sourceUrl);
+  const c=r._recipeCredit;
   const link=(href,label)=>publicHttps(href)?`<a class="recipe-source-link" href="${esc(publicHttps(href))}" target="_blank" rel="noopener noreferrer">${esc(label)}</a>`:'';
   const name=recipeSourceName(r);
   const srcLink=recipeSourceLink(r);
-  const title=`<a class="recipe-source-link" href="${esc(srcLink.url)}" target="_blank" rel="noopener noreferrer" title="${esc(srcLink.exact?langText('למתכון המדויק באתר המקור','Exact recipe on the source site'):langText('למתכון הזה ב־TasteLab (קישור לשיתוף)','This recipe in TasteLab (shareable link)'))}">🔗 ${esc(langText('מקור','Source'))}: ${esc(name)} ↗</a>`;
+  const title=srcLink.kind==='external'
+    ? `<a class="recipe-source-link" href="${esc(srcLink.url)}" target="_blank" rel="noopener noreferrer" title="${esc(langText('למתכון המדויק באתר המקור','Exact recipe on the source site'))}">🔗 ${esc(langText('מקור','Source'))}: ${esc(name)} ↗</a>`
+    : `<button type="button" class="recipe-source-link is-house-source" data-source-panel="${esc(String(r?.id||''))}" title="${esc(langText('פרטי המקור של המתכון','Recipe source details'))}">🏠 ${esc(langText('מקור','Source'))}: ${esc(name)}</button>`;
   const bits=[c?.author?esc(c.author):'', c?.basedOn?esc(c.basedOn):'', link(c?.licenseUrl,c?.license||'')].filter(Boolean).join(' · ');
   const extra=[link(c?.revision,langText('גרסת המקור','Source revision')),link(c?.history,langText('כותבים ותולדות העריכה','Authors and edit history'))].filter(Boolean).join(' · ');
   const notes=[c?.changes||'', c?.machineTranslated?langText('המקור בפולנית; מהדורת המאגר תורגמה אוטומטית לאנגלית.','Polish original; catalog edition machine-translated to English.'):'', (r._translatedLang==='he'&&c)?langText('הטקסט תורגם לעברית; רישיון המקור חל גם על התרגום.','Translated into Hebrew; the original license also applies to the translation.'):''].filter(Boolean);
   return `<footer class="recipe-source-credit" dir="auto"><span>${title}${bits?' · '+bits:''}</span>${(extra||notes.length)?`<details class="source-credit-details"><summary>${esc(langText('פרטי רישיון','License details'))}</summary>${extra?`<div>${extra}</div>`:''}${notes.map(n=>`<div>${esc(n)}</div>`).join('')}</details>`:''}</footer>`;
 }
+// r75: in-site source panel for recipes with no external source page.
+function absoluteRecipeDeepLink(r){try{return new URL(recipeDeepLink(r||{}),location.href).href;}catch{return recipeDeepLink(r||{});}}
+function closeSourcePanel(){document.getElementById('sourcePanelOverlay')?.remove();}
+function openSourcePanel(recipeId){
+  const r=sourcePanelRecipes.get(String(recipeId))
+    || state.savedRecipes?.[recipeId]
+    || [...(state.discoverList||[]),...(state.deck||[])].find(x=>String(x?.id)===String(recipeId));
+  if(!r)return;
+  closeSourcePanel();
+  const isHe=state.settings.lang!=='en';
+  const name=recipeSourceName(r);
+  let heading,body;
+  if(r.source==='starter'&&!r.isMine){
+    heading=langText('🏠 מקור: מתכון בית מקורי של TasteLab','🏠 Source: original TasteLab house recipe');
+    body=langText('זהו מתכון מקורי שנכתב עבור TasteLab. אין לו אתר מקור חיצוני, ולכן אין קישור חיצוני לפתוח — המתכון המלא נמצא כאן, באתר.','This is an original recipe written for TasteLab. It has no external source site, so there is no external link to open — the full recipe is right here.');
+  }else if(r.source==='ai'&&!r.isMine){
+    heading=langText('🤖 מקור: נוצר ב־AI ב־TasteLab','🤖 Source: created with AI in TasteLab');
+    body=langText('המתכון נוצר ב־AI בתוך TasteLab ואין לו אתר מקור חיצוני.','This recipe was created with AI inside TasteLab and has no external source site.');
+  }else if(r.isMine||r.source==='mine'){
+    heading=langText('📝 מקור: המתכון שלי','📝 Source: my recipe');
+    body=langText('זהו מתכון מהספר האישי שלך ב־TasteLab, ואין לו אתר מקור חיצוני.','This recipe is from your personal TasteLab cookbook and has no external source site.');
+  }else{
+    heading=`🔗 ${langText('מקור','Source')}: ${name}`;
+    body=langText('למתכון השמור הזה לא נשמר קישור מדויק לדף המתכון באתר המקור, ולכן לא נמציא קישור. אפשר להגיע לאתר המקור מהכפתור למטה.','No exact link to this recipe page on the source site was saved, so we will not invent one. You can reach the source site with the button below.');
+  }
+  const c=r._recipeCredit||{};
+  const facts=[
+    r.title?`<div class="source-panel-fact"><span>${esc(langText('מתכון','Recipe'))}</span><strong dir="auto">${esc(r.title)}</strong></div>`:'',
+    (r.originalTitle&&r.originalTitle!==r.title)?`<div class="source-panel-fact"><span>${esc(langText('שם מקורי','Original name'))}</span><strong dir="auto">${esc(r.originalTitle)}</strong></div>`:'',
+    c.author?`<div class="source-panel-fact"><span>${esc(langText('מחבר','Author'))}</span><strong dir="auto">${esc(c.author)}</strong></div>`:'',
+    c.basedOn?`<div class="source-panel-fact"><span>${esc(langText('מבוסס על','Based on'))}</span><strong dir="auto">${esc(c.basedOn)}</strong></div>`:'',
+  ].filter(Boolean).join('');
+  const homeUrl=recipeSourceLink(r).homeUrl;
+  const overlay=document.createElement('div');
+  overlay.id='sourcePanelOverlay';
+  overlay.className='source-panel-overlay';
+  overlay.innerHTML=`<div class="source-panel" role="dialog" aria-modal="true" aria-label="${esc(heading)}" dir="${isHe?'rtl':'ltr'}">
+    <button type="button" class="source-panel-close" id="sourcePanelClose" aria-label="${esc(langText('סגור','Close'))}">✕</button>
+    <h3>${esc(heading)}</h3>
+    <p>${esc(body)}</p>
+    ${facts?`<div class="source-panel-facts">${facts}</div>`:''}
+    <div class="source-panel-actions">
+      <button type="button" class="btn btn-accent" id="sourcePanelCopy">📋 ${esc(langText('העתק קישור שיתוף למתכון','Copy share link to this recipe'))}</button>
+      ${homeUrl?`<a class="btn btn-glass" href="${esc(homeUrl)}" target="_blank" rel="noopener noreferrer">${esc(langText('לאתר המקור','Source site'))} ↗</a>`:''}
+      <button type="button" class="btn btn-glass" id="sourcePanelDone">${esc(langText('סגור','Close'))}</button>
+    </div>
+  </div>`;
+  document.body.appendChild(overlay);
+  overlay.addEventListener('click',e=>{if(e.target===overlay)closeSourcePanel();});
+  overlay.querySelector('#sourcePanelClose').addEventListener('click',closeSourcePanel);
+  overlay.querySelector('#sourcePanelDone').addEventListener('click',closeSourcePanel);
+  overlay.querySelector('#sourcePanelCopy').addEventListener('click',async()=>{
+    const url=absoluteRecipeDeepLink(r);
+    try{await navigator.clipboard.writeText(url);}
+    catch{const ta=document.createElement('textarea');ta.value=url;document.body.appendChild(ta);ta.select();try{document.execCommand('copy');}catch{}ta.remove();}
+    showToast(langText('📋 קישור השיתוף למתכון הועתק','📋 Recipe share link copied'));
+  });
+  overlay.querySelector('#sourcePanelDone')?.focus({preventScroll:true});
+}
+document.addEventListener('click',e=>{
+  const b=e.target.closest?.('[data-source-panel]');
+  if(!b)return;
+  e.preventDefault();e.stopPropagation();
+  openSourcePanel(b.dataset.sourcePanel);
+},true);
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeSourcePanel();});
+
 function sourceServingsHtml(r) {const n=Number(r.servings)||4;return r._exactSourceMeta && !r.servings?'':`<span>🍽️ ${n} ${n===1?langText('מנה','serving'):t('servingsLbl')}</span>`;}
 function sourceTimeBadge(r,legacy=false) {
   if(!r._exactSourceMeta && legacy && (Number(r.prepTime)>0||Number(r.cookTime)>0)) return `<span class="badge">⏱️ ${[Number(r.prepTime)>0?`${t('prep')} ${r.prepTime} ${t('mins')}`:'',Number(r.cookTime)>0?`${t('cook')} ${r.cookTime} ${t('mins')}`:''].filter(Boolean).join(' • ')}</span>`;
@@ -5149,20 +5268,23 @@ let tlUserMovedBound=false;
 function markUserMoved(){window.__tlUserMoved=true;}
 if(!tlUserMovedBound){tlUserMovedBound=true;addEventListener("pointerdown",markUserMoved,{once:true,passive:true});addEventListener("keydown",markUserMoved,{once:true});}
 function recipeDeepLink(r){const id=r?.id||r?.title||"";return "./#recipe="+encodeURIComponent(id);}
-function renderContinueBar(){
-  const bar=document.getElementById("continueRecipeBar");if(!bar)return;
+function continueCookingInfo(){
   const sess=loadSessionState();const cont=sess.continueRecipe;
-  const cookingOpen=!document.getElementById("cookingModeOverlay")?.classList.contains("hidden");
-  const modalOpen=!document.getElementById("recipeModalOverlay")?.classList.contains("hidden");
-  if(!cont?.recipe?.id||cookingOpen||(modalOpen&&state.currentRecipe?.id===cont.recipe.id)){bar.hidden=true;return;}
-  const isHe=state.settings.lang!=="en";
-  const step=(cont.stepIdx||0)+1;const total=cont.recipe.steps?.length||0;
-  const timerNote=sess.activeTimer?.endAt>Date.now()?(isHe?" · ⏱️ טיימר פעיל":" · ⏱️ timer running"):"";
-  bar.querySelector("#continueRecipeText").textContent=(isHe?"▶ המשך המתכון שעצרתי באמצע: ":"▶ Continue the recipe I stopped: ")+(cont.recipe.title||"")+(total?(isHe?` · שלב ${step} מתוך ${total}`:` · step ${step} of ${total}`):"")+timerNote;
-  bar.hidden=false;
-  if(!bar.dataset.bound){bar.dataset.bound="1";
-    document.getElementById("btnContinueRecipe").onclick=()=>{void openContinueRecipe();};
-    document.getElementById("btnDismissContinue").onclick=()=>{saveSessionState({continueRecipe:null});renderContinueBar();};
+  if(!cont?.recipe?.id)return null;
+  const rec=state.savedRecipes[cont.recipe.id]||cont.recipe;
+  return {cont,rec,step:(cont.stepIdx||0)+1,total:rec.steps?.length||cont.recipe.steps?.length||0,
+    timerActive:Boolean(sess.activeTimer?.endAt>Date.now())};
+}
+// r75: no top continue banner (Meir). The in-progress recipe lives in the
+// "ממשיך לבשל" group next to Liked, like Director's Cut "currently watching".
+function renderContinueBar(){
+  document.getElementById("continueRecipeBar")?.remove();
+  const info=continueCookingInfo();
+  const tab=document.querySelector('#favFilterTabs [data-fav-cat="cooking"]');
+  if(tab){
+    const cnt=document.getElementById('cnt-fav-cooking');
+    if(cnt)cnt.textContent=info?1:0;
+    tab.hidden=!info&&state.activeFavCat!=="cooking";
   }
 }
 async function openContinueRecipe(){
@@ -6498,7 +6620,8 @@ function renderFavoritesGridNow() {
   const all = [...byDish.values()];
   const isMineRec = (r) => Boolean(r.isMine || r.source === "mine" || r.source === "ai");
 
-  const counts = { allChoices: all.length, starred: 0, like: 0, cooked: 0, mine: 0, nope: 0, hide: 0 };
+  const cookingInfo = continueCookingInfo();
+  const counts = { allChoices: all.length, starred: 0, like: 0, cooking: cookingInfo ? 1 : 0, cooked: 0, mine: 0, nope: 0, hide: 0 };
   all.forEach(r => {
     const tag = normalizeChoiceTag(r.favTag);
     if (r.isFavorite) counts.starred++;
@@ -6509,6 +6632,8 @@ function renderFavoritesGridNow() {
     if (isMineRec(r)) counts.mine++;
   });
   Object.entries(counts).forEach(([k, v]) => { const el = document.getElementById(`cnt-fav-${k}`); if (el) el.textContent = v; });
+  const cookingTab=document.querySelector('#favFilterTabs [data-fav-cat="cooking"]');
+  if(cookingTab)cookingTab.hidden=!counts.cooking&&state.activeFavCat!=="cooking";
 
   const statsHost = document.getElementById("choicesStatsPills");
   if (statsHost) {
@@ -6516,6 +6641,7 @@ function renderFavoritesGridNow() {
       <span class="badge">📋 ${isHe ? "הכל" : "Total"}: ${counts.allChoices}</span>
       <span class="badge badge-gold">⭐ ${counts.starred}</span>
       <span class="badge badge-fav">💚 ${counts.like}</span>
+      ${counts.cooking ? `<span class="badge badge-gold">▶ ${counts.cooking}</span>` : ""}
       <span class="badge badge-cooked">👨‍🍳 ${counts.cooked}</span>
       <span class="badge">📝 ${counts.mine}</span>
       <span class="badge badge-nope">❌ ${counts.nope}</span>
@@ -6526,7 +6652,9 @@ function renderFavoritesGridNow() {
   const q = (document.getElementById("favSearchInput")?.value || "").trim().toLowerCase();
   const sortBy = document.getElementById("favSortSelect")?.value || "updated";
 
-  let baseFiltered = all.filter(r => {
+  let baseFiltered = state.activeFavCat === "cooking"
+    ? (cookingInfo ? [{...cookingInfo.rec, favTag: normalizeChoiceTag(cookingInfo.rec.favTag)}] : [])
+    : all.filter(r => {
     const tag = normalizeChoiceTag(r.favTag);
     if (state.activeFavCat === "starred" && !r.isFavorite) return false;
     if (state.activeFavCat === "mine" && !isMineRec(r)) return false;
@@ -6535,7 +6663,7 @@ function renderFavoritesGridNow() {
     return (r.title + " " + (r.originalTitle || "") + " " + (r.description || "") + " " + (r.area || "") + " " + (r.ingredients || []).map(i => i.name).join(" ")).toLowerCase().includes(q);
   });
 
-  const enforceSavedDiet = hasActiveDietaryFilters() && state.settings.filterSaved !== false && !state.bypassSavedDietary;
+  const enforceSavedDiet = state.activeFavCat !== "cooking" && hasActiveDietaryFilters() && state.settings.filterSaved !== false && !state.bypassSavedDietary;
   let hiddenByDiet = 0;
   let filtered = baseFiltered.filter(r => {
     if (!enforceSavedDiet) return true;
@@ -6569,6 +6697,7 @@ function renderFavoritesGridNow() {
           <div style="display:flex;gap:4px;flex-wrap:wrap;">
             ${r.isFavorite ? `<span class="badge badge-gold">⭐ ${isHe ? "מועדף" : "Fav"}</span>` : ""}
             <span class="badge ${statusBadge.cls}">${statusBadge.label}</span>
+            ${state.activeFavCat === "cooking" && cookingInfo ? `<span class="badge badge-gold">▶ ${isHe ? "שלב" : "Step"} ${cookingInfo.step}${cookingInfo.total ? ` ${isHe ? "מתוך" : "of"} ${cookingInfo.total}` : ""}${cookingInfo.timerActive ? " · ⏱️" : ""}</span>` : ""}
             ${dietWarning ? `<span class="badge badge-nope">⚠️ ${isHe ? "חורג מסינון" : "Filter Alert"}</span>` : ""}
           </div>
           ${r.userRating ? `<span class="badge badge-gold">★ ${Number(r.userRating) || 0}/10</span>` : `<span class="badge">${esc(catLabel(displayedRecipeCategory(r)))}</span>`}
@@ -6596,6 +6725,7 @@ function renderFavoritesGridNow() {
           <button class="btn btn-xs btn-glass" data-dl-rec="${esc(r.id)}" title="${t("downloadSingleTxtBtn")}" style="flex:0 0 auto;">📄</button>
           
           <button class="btn btn-xs btn-danger" data-del-rec="${esc(r.id)}" aria-label="${langText('הסר מתכון','Remove recipe')}" style="flex:0 0 auto;">🗑️</button>
+          ${state.activeFavCat === "cooking" ? `<button class="btn btn-xs btn-accent" data-continue-cooking="1" style="flex:1;">▶ ${isHe ? "המשך מהשלב הזה" : "Continue from this step"}</button>` : ""}
         </div>
       </div>
     </article>`;
@@ -6607,6 +6737,17 @@ function renderFavoritesGridNow() {
   }
   const bindActions = (host, recipes) => {
     bindCardButtons(host, recipes);
+    host.querySelectorAll("[data-continue-cooking]").forEach(btn => {
+      btn.onclick = () => { void openContinueRecipe(); };
+    });
+    if (state.activeFavCat === "cooking") {
+      host.querySelectorAll("[data-card-open]").forEach(card => {
+        card.onclick = e => {
+          if (e.target.closest('button,select,input,a,textarea,label,[contenteditable="true"]')) return;
+          void openContinueRecipe();
+        };
+      });
+    }
     host.querySelectorAll("[data-dl-rec]").forEach(btn => {
       btn.onclick = () => { const rec = state.savedRecipes[btn.dataset.dlRec]; if (rec) exportSingleRecipeTxt(rec, 1); };
     });
@@ -8861,7 +9002,7 @@ function bindAccessibleDialogs() {
 
 // Only a worker that finished installing a verified, complete shell can request a refresh.
 let newestSiteRelease = window.tasteLabActiveRelease || '', siteUpdateTimer = null, siteUpdateDismissed = false, siteReloadStarted = false;
-const APP_RELEASE = 'r74';
+const APP_RELEASE = 'r75';
 const lastSiteUpdateJump = 'tastelab:last-update-jump';
 function hasUpdateSensitiveWork() {
   if (hasOpenBookWork() || signInBusy || keyEnrollBusy || keyQueueBusy || cloudSaveBusy || providerTestBusy || swipeStageBusy || state.timerEndAt > Date.now()) return true;
