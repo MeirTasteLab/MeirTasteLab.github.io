@@ -5246,21 +5246,40 @@ function saveTopSwipeCard(){
   const top=state.deck[0]; if(!top||state.liveEditMode)return;
   saveSessionState({topSwipeRecipe:compactSwipeRecipe(top),deckQueue:state.deck.slice(0,8).map(compactSwipeRecipe).filter(Boolean)});
 }
+// r77 (Director's Cut pattern): session/scroll/search state is local-first.
+// Only a meaningful place change (view, filters, continue recipe, cooking
+// step, timer, top card) schedules a cloud resume write; scroll position
+// and search text ride along in that payload but never trigger a write
+// by themselves, so the sync status cannot flicker while browsing.
+const CLOUD_RESUME_KEYS = new Set(["view","deckCats","deckCat","discoverCat","discoverArea","discoverSort","favCat","favSort","topSwipeRecipe","openRecipeModal","cookingMode","continueRecipe","activeTimer"]);
 function saveSessionState(patch = {}) {
   const previous = loadSessionState();
-  if (Object.keys(patch).every(k => Object.is(previous[k], patch[k]))) return;
+  const changed = Object.keys(patch).filter(k => !equalData(previous[k], patch[k]));
+  if (!changed.length) return;
   sessionValue = { ...previous, ...patch, updatedAt: Date.now() };
   sessionDirty = true;
-  scheduleCloudResume();
+  if (changed.some(k => CLOUD_RESUME_KEYS.has(k))) scheduleCloudResume();
   clearTimeout(sessionFlush);
   sessionFlush = setTimeout(flushSessionState, 250);
 }
 
 // r63: resume last place across devices. Compact state only, no keys/recipe body.
-let cloudResumeTimer=null, cloudResumeApplied=false;
+let cloudResumeTimer=null, cloudResumeApplied=false, cloudResumeLastHash="", cloudResumeBusy=false, cloudResumeDirty=false;
+function stableResumeHash(v){if(Array.isArray(v))return "["+v.map(stableResumeHash).join(",")+"]";if(v&&typeof v==="object")return "{"+Object.keys(v).sort().filter(k=>k!=="updatedAt").map(k=>JSON.stringify(k)+":"+stableResumeHash(v[k])).join(",")+"}";return JSON.stringify(v)??"null";}
+function noteRemoteResumeHash(remote){try{if(remote&&typeof remote==="object"&&!cloudResumeBusy&&!cloudResumeDirty)cloudResumeLastHash=stableResumeHash(remote);}catch{}}
 function compactResumeState(){const v=loadSessionState();const cont=v.continueRecipe;let contRecipe=null;try{const c=cont?.recipe?compactSwipeRecipe(cont.recipe):null;if(c&&JSON.stringify(c).length<30000)contRecipe=c;}catch{}return {view:v.view,deckCats:v.deckCats,discoverCat:v.discoverCat,discoverArea:v.discoverArea,discoverSort:v.discoverSort,discoverQuery:v.discoverQuery,favCat:v.favCat,favSort:v.favSort,favQuery:v.favQuery,scrollY:v.scrollY,scrollByView:v.scrollByView,accountSection:v.accountSection,topSwipeId:v.topSwipeRecipe?.id||"",openRecipeId:v.openRecipeModal?.recipe?.id||"",openRecipeTitle:v.openRecipeModal?.recipe?.title||"",cookStep:v.cookingMode?.open?(v.cookingMode.stepIdx||0):(cont?cont.stepIdx||0:-1),continueRecipeId:cont?.recipe?.id||"",continueTitle:cont?.recipe?.title||"",continueRecipe:contRecipe,activeTimer:v.activeTimer?{endAt:v.activeTimer.endAt||0,label:v.activeTimer.label||"",paused:Boolean(v.activeTimer.paused),leftSec:v.activeTimer.leftSec||0}:null,updatedAt:v.updatedAt||Date.now()};}
-function scheduleCloudResume(){clearTimeout(cloudResumeTimer);cloudResumeTimer=setTimeout(()=>{void flushCloudResume();},1500);}
-async function flushCloudResume(){try{if(!state.db||!state.user?.uid||!isAccountWorkspace()||workspace!==state.user.uid||cloudAccessState!=="approved"||!navigator.onLine||typeof setDoc!=="function")return;await setDoc(doc(state.db,"users",state.user.uid),{resumeState:compactResumeState()},{merge:true});}catch(e){if(e?.code==="permission-denied")return;clearTimeout(cloudResumeTimer);cloudResumeTimer=setTimeout(()=>{void flushCloudResume();},15000);}}
+function scheduleCloudResume(){clearTimeout(cloudResumeTimer);cloudResumeTimer=setTimeout(()=>{void flushCloudResume();},900);}
+async function flushCloudResume(){
+  if(cloudResumeBusy){cloudResumeDirty=true;return;}
+  if(!state.db||!state.user?.uid||!isAccountWorkspace()||workspace!==state.user.uid||cloudAccessState!=="approved"||!navigator.onLine||typeof setDoc!=="function")return;
+  const payload=compactResumeState();
+  const hash=stableResumeHash(payload);
+  if(hash===cloudResumeLastHash)return; // already in the cloud: no write, no flicker
+  cloudResumeBusy=true;
+  try{await setDoc(doc(state.db,"users",state.user.uid),{resumeState:payload},{merge:true});cloudResumeLastHash=hash;}
+  catch(e){if(e?.code!=="permission-denied"){clearTimeout(cloudResumeTimer);cloudResumeTimer=setTimeout(()=>{void flushCloudResume();},15000);}}
+  finally{cloudResumeBusy=false;if(cloudResumeDirty){cloudResumeDirty=false;scheduleCloudResume();}}
+}
 addEventListener("pagehide",()=>{try{void flushCloudResume();}catch{}});
 // r73: "continue the recipe I stopped in the middle" + deep links + timer
 // notifications that can ring while the phone is locked.
@@ -5457,6 +5476,10 @@ function tryApplyPendingScroll() {
       window.scrollTo({ top: targetY, behavior: "instant" });
       if (document.documentElement.scrollHeight >= targetY + window.innerHeight * 0.5) {
         state.pendingScrollY = 0;
+      } else {
+        // r77: content still rendering (batched grid / async feed):
+        // keep the restore alive instead of expiring mid-render.
+        state.scrollRestoreGuardUntil = Math.max(state.scrollRestoreGuardUntil, Date.now() + 2000);
       }
     });
   });
@@ -6544,12 +6567,17 @@ function bindCardButtons(container, list) {
 }
 
 function renderDiscoverGrid() {
+  const anchorY = state.activeView === "discover" ? Math.round(window.scrollY || 0) : 0;
   const sort = document.getElementById("globalSortSelect").value;
   let list = state.discoverList.filter(isRecipeAllowedForFeed);
   if (sort === "fast") list.sort((a, b) => ((a.prepTime || 15) + (a.cookTime || 30)) - ((b.prepTime || 15) + (b.cookTime || 30)));
   if (sort === "title") list.sort((a, b) => (a.title || "").localeCompare(b.title || "", state.settings.lang === "en" ? "en" : "he"));
   const grid = document.getElementById("discoverGrid");
   grid.innerHTML = list.length ? list.map(renderRecipeCardHtml).join("") : `<div class="muted-text">${t("noRecipesFound")}</div>`;
+  if (anchorY > 0 && !state.pendingScrollY && Math.abs(window.scrollY - anchorY) > 4) {
+    window.scrollTo({ top: Math.min(anchorY, Math.max(0, document.documentElement.scrollHeight - window.innerHeight)), behavior: "instant" });
+  }
+  tryApplyPendingScroll();
   bindCardButtons(grid, list);
   observeAiImageCards(grid);
   tagObjectTemplates();
@@ -6620,6 +6648,9 @@ function renderFavoritesGrid() {
 }
 function renderFavoritesGridNow() {
   const gen = ++favRenderGen;
+  // r77 scroll anchor: rebuilding the grid must not move Meir's place.
+  const anchorY = state.activeView === "favorites" ? Math.round(window.scrollY || 0) : 0;
+  const anchorAt = performance.now();
   const isHe = state.settings.lang !== "en";
   const allRaw = Object.values(state.savedRecipes);
   const byDish = new Map();
@@ -6775,15 +6806,14 @@ function renderFavoritesGridNow() {
         const id = btn.dataset.delRec, backup = state.savedRecipes[id];
         if (!backup || !confirm(langText(`למחוק את ${backup.title} מהספר הזה?`, `Delete ${backup.title} from this cookbook?`))) return;
         if (!removeRecipeFromLibrary(id)) return;
-        showToast(isAccountWorkspace() ? langText("המחיקה ממתינה לאישור הענן.", "Deletion is pending cloud confirmation.")
-          : `${isHe ? "נמחק" : "Deleted"}: ${backup.title}`, isAccountWorkspace() ? null : () => saveRecipeToLibrary(backup));
+        showToast(`${isHe ? "נמחק" : "Deleted"}: ${backup.title}`, () => saveRecipeToLibrary(backup));
       };
     });
   };
   let at = 0;
   const append = () => {
     if (gen !== favRenderGen || state.activeView !== "favorites") return;
-    const batch = filtered.slice(at, at + (at === 0 ? 12 : 20)), host = document.createElement("template");
+    const batch = filtered.slice(at, at + (at === 0 ? 24 : 40)), host = document.createElement("template");
     host.innerHTML = batch.map(cardHtml).join("");
     const fragment = host.content, cards = [...fragment.children];
     bindActions(fragment, batch);
@@ -6798,6 +6828,10 @@ function renderFavoritesGridNow() {
     });
     at += batch.length;
     if (state.liveEditMode) mountVisualTargets(); else tagObjectTemplates();
+    if (anchorY > 0 && !state.pendingScrollY && performance.now() - anchorAt < 4000
+        && (window.__tlLastUserScroll || 0) < anchorAt && window.scrollY < anchorY - 4) {
+      window.scrollTo({ top: Math.min(anchorY, Math.max(0, document.documentElement.scrollHeight - window.innerHeight)), behavior: "instant" });
+    }
     tryApplyPendingScroll();
     if (at < filtered.length) {
       if (typeof requestIdleCallback === "function") requestIdleCallback(append, { timeout: 150 });
@@ -7575,6 +7609,34 @@ function loadPending() {
   personalPending = next;
   for (const token of conflictingDrafts) if (!next.has(token)) conflictingDrafts.delete(token);
 }
+let accountBookTimer = null, accountBookHash = "";
+function persistAccountBookLocal(immediate = false) {
+  if (!isAccountWorkspace()) return;
+  clearTimeout(accountBookTimer);
+  const write = () => {
+    if (!isAccountWorkspace()) return;
+    try {
+      const compact = {};
+      for (const [id, r] of Object.entries(state.savedRecipes)) {
+        if (!r || typeof r !== "object") continue;
+        const c = { ...r };
+        for (const k of ["image", "_sourcePhoto", "_aiImageUrl"]) {
+          if (typeof c[k] === "string" && c[k].startsWith("data:") && c[k].length > 60000) c[k] = "";
+        }
+        compact[id] = c;
+      }
+      const json = JSON.stringify(compact);
+      const hash = json.length + ":" + Object.keys(compact).length;
+      if (hash === accountBookHash) return;
+      if (json.length > 4500000) return; // keep previous copy rather than fail
+      localStorage.setItem(scopedKey(KEYS.SAVED), json);
+      localStorage.setItem(scopedKey(KEYS.SHOPPING), JSON.stringify(state.shoppingList));
+      accountBookHash = hash;
+    } catch { /* quota: cloud remains source of truth */ }
+  };
+  if (immediate) write(); else accountBookTimer = setTimeout(write, 800);
+}
+addEventListener('pagehide', () => { try { persistAccountBookLocal(true); } catch {} });
 function updatePersonalView({firstProfile=false}={}) {
   if (!isAccountWorkspace()) return;
   let refreshFeed=firstProfile;
@@ -7624,6 +7686,7 @@ function updatePersonalView({firstProfile=false}={}) {
       }
     }
   }
+  if (recipesReady) persistAccountBookLocal();
   if (booted) {
     if (refreshFeed) refreshDietarySurfaces();
     renderAccountUI(); renderFavoritesGrid(); renderShoppingList();
@@ -7686,12 +7749,40 @@ async function saveRecipeToLibrary(recipe, { addOnly = false } = {}) {
   renderFavoritesGrid();
   return true;
 }
+function clearContinueIfDeleted(id) {
+  const sess = loadSessionState();
+  if (sess.continueRecipe?.recipe?.id === id) {
+    saveSessionState({ continueRecipe: null, cookingMode: null });
+  }
+  renderContinueBar();
+}
+function removeRecipeCardFromDom(id) {
+  try { document.querySelectorAll(`#favoritesGrid [data-fav-id="${CSS.escape(id)}"]`).forEach(el => el.remove()); } catch {}
+}
 function removeRecipeFromLibrary(id) {
   if (!validRecipeId(id)) return false;
+  const wasContinue = loadSessionState().continueRecipe?.recipe?.id === id;
   if (isAccountWorkspace()) {
-    const before = remoteRecipes.get(id);
-    if (!before || !keepPending({ id: `recipe:${id}`, before, after: null })) return false;
-    updatePersonalView();
+    const before = remoteRecipes.get(id) ?? null;
+    const known = before || state.savedRecipes[id] || wasContinue;
+    if (!known) return false;
+    if (before) {
+      // Queued tombstone: applied over the cloud view immediately and
+      // flushed like Director's Cut deletes; never blocked by edits.
+      if (!keepPending({ id: `recipe:${id}`, before, after: null })) return false;
+    } else {
+      // Not in the cloud (house/continue/local-only): cancel any queued
+      // save for it so it cannot resurrect, nothing to delete remotely.
+      loadPending();
+      for (const [token, op] of [...personalPending]) {
+        if (op.id === `recipe:${id}`) { personalPending.delete(token); try { localStorage.removeItem(personalPrefix() + token); } catch {} }
+      }
+    }
+    delete state.savedRecipes[id];
+    removeRecipeCardFromDom(id);
+    clearContinueIfDeleted(id);
+    persistAccountBookLocal(true);
+    renderFavoritesGrid(); renderAccountUI();
     void flushPersonalChanges();
     return true;
   }
@@ -7700,6 +7791,8 @@ function removeRecipeFromLibrary(id) {
   if (!saveLocal(KEYS.SAVED, next)) return false;
   if (state.savedRecipes[id]) enqueueOfflineLocal({ id: `recipe:${id}`, before: state.savedRecipes[id], after: null });
   state.savedRecipes = next;
+  removeRecipeCardFromDom(id);
+  clearContinueIfDeleted(id);
   renderFavoritesGrid();
   return true;
 }
@@ -7748,10 +7841,14 @@ async function flushPersonalChanges({ retry = false, retryConflicts = false } = 
   const attempted = new Set();
   try {
     let failure = "";
-    for (const op of personalPending.values()) {
-      if (!current() || !cloudCanWrite()) break;
+    // r77: parallel chunks of 8 like Director's Cut flushPendingSync;
+    // each op still runs its own transaction conflict check per document.
+    const pendingOps = [...personalPending.values()];
+    for (let chunkStart = 0; chunkStart < pendingOps.length; chunkStart += 8) {
+      await Promise.all(pendingOps.slice(chunkStart, chunkStart + 8).map(async op => {
+      if (!current() || !cloudCanWrite()) return;
       attempted.add(op.token);
-      if (!retryConflicts && conflictingDrafts.has(op.token)) continue;
+      if (!retryConflicts && conflictingDrafts.has(op.token)) return;
       const ref = personalDoc(db, uid, op.id);
       try {
         let observed;
@@ -7780,13 +7877,20 @@ async function flushPersonalChanges({ retry = false, retryConflicts = false } = 
             if (changed) tx.set(ref, patch, { merge: true });
           } else {
             const already = op.after === null ? now === null : Boolean(now && Object.keys(op.after).every(k => equalData(now[k], op.after[k])));
-            if (!already && !equalData(now, op.before)) throw Error("conflict");
+            // r77: deletion is unconditional like Director's Cut deleteDoc;
+            // a version change elsewhere must not trap it as a conflict.
+            if (!already && op.after !== null && !equalData(now, op.before)) throw Error("conflict");
             observed = already ? now : op.after === null ? null : { ...now, ...op.after };
             if (!already && op.after === null) tx.delete(ref);
             else if (!already) tx.set(ref, observed);
           }
         }, { maxAttempts: 3 });
-        localStorage.removeItem(prefix + op.token);
+        // r77: if this queue entry was merged with a newer change while
+        // the flush was in flight (e.g. delete during save), keep it for
+        // the next flush instead of dropping it (resurrection bug).
+        const storedNow = readRaw(prefix + op.token, null);
+        if (storedNow && JSON.stringify(storedNow) !== JSON.stringify(op)) attempted.delete(op.token);
+        else localStorage.removeItem(prefix + op.token);
         if (!current()) return;
         conflictingDrafts.delete(op.token);
         lastCloudSave = new Date().toISOString();
@@ -7801,21 +7905,22 @@ async function flushPersonalChanges({ retry = false, retryConflicts = false } = 
             remoteProfile = next;
           }
         } else {
-          const id = op.id.slice(7), existing = remoteRecipes.get(id) ?? null;
-          if (equalData(existing, op.before) || equalData(existing, observed)) {
-            if (observed) remoteRecipes.set(id, observed);
-            else remoteRecipes.delete(id);
-          }
+          const id = op.id.slice(7);
+          // r77: server confirmed this write; the local remote cache must
+          // reflect it unconditionally or a deleted recipe resurrects in
+          // the view/local copy when snapshot objects differ in shape.
+          if (observed) remoteRecipes.set(id, observed);
+          else remoteRecipes.delete(id);
           if (modalWriteBase?.id === id && equalData(modalWriteBase.base, op.before)) modalWriteBase.base = observed;
           if (editorWriteBase?.id === id && equalData(editorWriteBase.base, op.before)) editorWriteBase.base = observed;
         }
       } catch (err) {
         if (!current()) return;
-        if (err.message === "conflict") { conflictingDrafts.add(op.token); continue; }
-        failure = err.code === "permission-denied" ? "write-denied"
-          : ["unavailable","aborted","deadline-exceeded","network-request-failed"].includes(err.code) || err.message === "unavailable" ? "retry" : "write-error";
-        break;
+        if (err.message === "conflict") { conflictingDrafts.add(op.token); return; }
+        failure = failure || (err.code === "permission-denied" ? "write-denied"
+          : ["unavailable","aborted","deadline-exceeded","network-request-failed"].includes(err.code) || err.message === "unavailable" ? "retry" : "write-error");
       }
+      }));
     }
     if (current()) {
       cloudIssue = failure || (conflictingDrafts.size ? "conflict" : "");
@@ -7902,6 +8007,13 @@ function initFirebase() {
     ({ getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, signOut, onAuthStateChanged, setPersistence, browserLocalPersistence } = auth);
     ({ initializeFirestore, memoryLocalCache, persistentLocalCache, persistentMultipleTabManager, doc, setDoc, deleteDoc, getDoc, collection, onSnapshot, runTransaction, getDocFromServer, getDocsFromServer, serverTimestamp } = fire);
     cloudProject = String(cfg.projectId);
+    // r77: warm the SDK cache now so the next refresh loads Firebase
+    // from cache even if the network/SW fetch path is slow or down.
+    try { void caches.open('tastelab-sdk').then(c => c.addAll([
+      "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js",
+      "https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js",
+      "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js"
+    ])).catch(() => {}); } catch {}
     state.fbApp = initializeApp(cfg);
     state.auth = getAuth(state.fbApp);
     try { void setPersistence(state.auth, browserLocalPersistence).catch(() => {}); } catch {}
@@ -8134,6 +8246,11 @@ async function fsRestRecipes(uid){
   return out;
 }
 
+// r77: a resumeState/updatedAt-only profile echo is not a data change.
+function profileDataChanged(a, b) {
+  const strip = x => { if (!x || typeof x !== "object") return x ?? null; const { resumeState, updatedAt, ...rest } = x; return rest; };
+  return !equalData(strip(a), strip(b));
+}
 function startCloudListeners(uid) {
   stopPersonalReads();
   cloudDataError = "";
@@ -8176,7 +8293,7 @@ function startCloudListeners(uid) {
   const restOrSdk=async(restFn,sdkFn)=>{try{return await restFn();}catch(e){if(e?.code==="permission-denied")throw e;return sdkFn();}};
   Promise.allSettled([restOrSdk(()=>fsRestProfile(uid),sdkProfile),restOrSdk(()=>fsRestRecipes(uid),sdkRecipes)]).then(([prof, recs]) => {
     if (!current()) return;
-    if (prof.status === 'fulfilled') { const data = prof.value; const fp = !profileReady; const ch = fp || !equalData(data, remoteProfile); remoteProfile = data; profileReady = profileOnline = true; profileServerAt = Date.now(); ready(ch, true, fp); }
+    if (prof.status === 'fulfilled') { const data = prof.value; const fp = !profileReady; const ch = fp || profileDataChanged(data, remoteProfile); remoteProfile = data; noteRemoteResumeHash(data?.resumeState); profileReady = profileOnline = true; profileServerAt = Date.now(); ready(ch, true, fp); }
     else if (!profileReady) failed("profile", prof.reason);
     if (recs.status === 'fulfilled') { const data = recs.value; const ch = !recipesReady || data.size !== remoteRecipes.size; remoteRecipes = data; recipesReady = recipesOnline = true; recipesServerAt = Date.now(); ready(ch, true); }
     else if (!recipesReady) failed("recipes", recs.reason);
@@ -8185,11 +8302,11 @@ function startCloudListeners(uid) {
     if (!current()) return;
     profileSnapPending = snap.metadata.hasPendingWrites;
     if (snap.metadata.fromCache && profileReady) { if (!profileServerAt) profileOnline = false; if (booted) renderAccountUI(); return; } // r65 cache event after server read must not flip online off (race -> 'paused' forever)
-    if (profileSnapPending) { if (booted) renderSyncOverview(); return; }
+    if (profileSnapPending) return; // r77: pending-write echo, not a status change
     const data = snap.exists() ? snap.data() : null;
     const firstProfile = !profileReady;
-    const changed = firstProfile || !equalData(data, remoteProfile), reconnected = !profileOnline;
-    remoteProfile = data;
+    const changed = firstProfile || profileDataChanged(data, remoteProfile), reconnected = !profileOnline;
+    remoteProfile = data; noteRemoteResumeHash(data?.resumeState);
     profileReady = true; profileOnline = !snap.metadata.fromCache || Boolean(profileServerAt); if (!snap.metadata.fromCache) profileServerAt = Date.now();
     ready(changed, reconnected, firstProfile);
   }, err => failed("profile", err));
@@ -8197,7 +8314,7 @@ function startCloudListeners(uid) {
     if (!current()) return;
     recipesSnapPending = snap.metadata.hasPendingWrites;
     if (snap.metadata.fromCache && recipesReady) { if (!recipesServerAt) recipesOnline = false; if (booted) renderAccountUI(); return; } // r65 same race guard
-    if (recipesSnapPending) { if (booted) renderSyncOverview(); return; }
+    if (recipesSnapPending) return; // r77: pending-write echo, not a status change
     const data = new Map(snap.docs.filter(d => validRecipeId(d.id)).map(d => [d.id, d.data()]));
     const changed = !recipesReady || data.size !== remoteRecipes.size || [...data].some(([id, item]) => !equalData(item, remoteRecipes.get(id))), reconnected = !recipesOnline;
     remoteRecipes = data;
@@ -8385,7 +8502,10 @@ function accountDataSyncInfo() {
   if (cloudIssue && !(cloudIssue === 'retry' && cloudRetryTimer && !conflictingDrafts.size)) return syncInfo('save-error','error','שינויים בחשבון לא סונכרנו','Account changes not synced');
   if (!state.cloudLoaded) return syncInfo('checking','pending','בודק את נתוני החשבון','Checking account data');
   if (!profileOnline || !recipesOnline) return syncInfo('paused','pending','החיבור לנתוני החשבון נעצר','Account sync paused');
-  if (personalPending.size || cloudSaveBusy || profileSnapPending || recipesSnapPending) return syncInfo('pending','pending','שינויי החשבון ממתינים','Account changes pending');
+  // r77: like Director's Cut, pending = real queued changes only. Snapshot
+  // metadata (hasPendingWrites) and background resume writes never flip
+  // the status orange, so green stays stable while browsing.
+  if (personalPending.size) return syncInfo('pending','pending','שינויי החשבון ממתינים','Account changes pending');
   if (hasPersonalInputDraft()) return syncInfo('draft','pending','טיוטה בחשבון טרם נשמרה','Unsaved account draft');
   return syncInfo('synced','synced','נתוני החשבון מסונכרנים','Account data synced');
 }
@@ -8412,7 +8532,7 @@ function accountKeySyncInfo() {
   if (keyConflict) return syncInfo('conflict','error','התנגשות במפתחות','Key edits conflict','מפתח נערך במכשיר אחר. השינויים בדפדפן ממתינים לבדיקה.','A key changed on another device. Your browser edits need review.');
   if (keyStoreStatus === 'write-error') return syncInfo('save-error','error','שמירת מפתחות לא אושרה','Key save not confirmed','הענן לא אישר את השמירה. השינויים ממתינים בדפדפן; אפשר לנסות שוב.','Cloud save was not confirmed. Your edits are pending in this browser; you can retry.');
   if (keyEnrollBusy) return syncInfo('enrolling','pending','מפעיל סנכרון מפתחות','Enabling key sync');
-  if (keyQueueBusy || keyPending().length || keyFeed?.receipt || keyFeed?.docPending) return syncInfo('pending','pending','שינויי מפתחות ממתינים','Key edits pending','השינויים במפתחות ממתינים לאימות מול הענן.','Key changes are waiting for cloud confirmation.');
+  if (keyQueueBusy || keyPending().length || keyFeed?.receipt) return syncInfo('pending','pending','שינויי מפתחות ממתינים','Key edits pending','השינויים במפתחות ממתינים לאימות מול הענן.','Key changes are waiting for cloud confirmation.');
   if (Object.keys(keyDrafts()).length) return syncInfo('draft','pending','שינויי מפתחות טרם נשמרו','Unsaved key edits');
   if (!keyFeedFresh()) return keyFeed?.ready
     ? syncInfo('paused','pending','החיבור למפתחות נעצר','Key sync paused')
@@ -9013,7 +9133,7 @@ function bindAccessibleDialogs() {
 
 // Only a worker that finished installing a verified, complete shell can request a refresh.
 let newestSiteRelease = window.tasteLabActiveRelease || '', siteUpdateTimer = null, siteUpdateDismissed = false, siteReloadStarted = false;
-const APP_RELEASE = 'r76';
+const APP_RELEASE = 'r77';
 const lastSiteUpdateJump = 'tastelab:last-update-jump';
 function hasUpdateSensitiveWork() {
   if (hasOpenBookWork() || signInBusy || keyEnrollBusy || keyQueueBusy || cloudSaveBusy || providerTestBusy || swipeStageBusy || state.timerEndAt > Date.now()) return true;
@@ -9407,7 +9527,7 @@ function bindEvents() {
     saveSessionState({ scrollY: y, scrollByView:{...(prev.scrollByView||{}),[state.activeView]:y}, accountSection:section });
     if (state.currentRecipe) saveRecipeModalSession();
   };
-  const cancelPendingScroll = () => { state.pendingScrollY = 0; state.scrollRestoreGuardUntil = 0; };
+  const cancelPendingScroll = () => { state.pendingScrollY = 0; state.scrollRestoreGuardUntil = 0; window.__tlLastUserScroll = performance.now(); };
   window.addEventListener("wheel", cancelPendingScroll, { passive: true });
   window.addEventListener("touchmove", cancelPendingScroll, { passive: true });
   window.addEventListener("scroll", () => { clearTimeout(scrollTimer); scrollTimer = setTimeout(persistCurrentScroll, 150); }, { passive: true });
@@ -11469,6 +11589,18 @@ function initFullCmsEngine() {
   if (restoreAccount) {
     // r73 Director's Cut pattern: render local data immediately, never block
     // boot on the cloud; the account book merges in place when verified.
+    // r77: actually preload this account's local copy so refresh shows the
+    // book (and scroll place) instantly, even before/without verification.
+    try {
+      const [proj, uid] = requested;
+      const saved = { ...readRaw(`tastelab:v2:${proj}:${uid}:${KEYS.SAVED}`, {}),
+                      ...readRaw(`tastelab:v5:${proj}:${uid}:${KEYS.SAVED}`, {}) };
+      const entries = Object.entries(saved).filter(([id, r]) => validRecipeId(id) && r && typeof r === "object");
+      if (entries.length) state.savedRecipes = Object.fromEntries(entries);
+      const shop = readRaw(`tastelab:v5:${proj}:${uid}:${KEYS.SHOPPING}`, null)
+                || readRaw(`tastelab:v2:${proj}:${uid}:${KEYS.SHOPPING}`, null);
+      if (Array.isArray(shop) && shop.length) state.shoppingList = shop.filter(x => x && typeof x.text === "string");
+    } catch {}
     restoreDeferred = true;
     const header = document.getElementById("syncBadge");
     if (header) header.textContent = langText("● בודק גישה לענן", "● Checking cloud access");
