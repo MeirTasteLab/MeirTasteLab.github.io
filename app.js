@@ -2991,6 +2991,7 @@ function uniqueCatalogRecipes(items) {
 }
 // r45: every recipe names its source, quietly. AI-image label stays separate.
 function recipeSourceName(r){
+  r=repairRecipeIdentity(r?.id||'',r||{});
   if(r?._recipeCredit?.name)return r._recipeCredit.name;
   const map={starter:langText('מתכון בית · TasteLab','House recipe · TasteLab'),mine:langText('המתכון שלי','My recipe'),ai:langText('נוצר ב־AI','Created with AI'),themealdb:'TheMealDB',spoonacular:'Spoonacular',myplate:'MyPlate.food',wikibooks_he:langText('ויקיספר בעברית','Hebrew Wikibooks'),wikibooks_en:'Wikibooks Cookbook',cocktaildb:'TheCocktailDB',open_recipe_corpus:'Open Recipe Corpus',rcpbx:'rcpbx.com'};
   if(r?.isMine)return map.mine;
@@ -3029,6 +3030,7 @@ function reconstructedSourceUrl(r){
   return '';
 }
 function recipeSourceLink(r){
+  r=repairRecipeIdentity(r?.id||'',r||{});
   registerSourceRecipe(r);
   const house=Boolean(r?.isMine)||['starter','mine','ai'].includes(r?.source);
   if(!house){
@@ -5289,8 +5291,8 @@ if(!tlUserMovedBound){tlUserMovedBound=true;addEventListener("pointerdown",markU
 function recipeDeepLink(r){const id=r?.id||r?.title||"";return "./#recipe="+encodeURIComponent(id);}
 function continueCookingInfo(){
   const sess=loadSessionState();const cont=sess.continueRecipe;
-  if(!cont?.recipe?.id)return null;
-  const rec=state.savedRecipes[cont.recipe.id]||cont.recipe;
+  if(!cont?.recipe?.id||isRecipeDeleted(cont.recipe.id))return null;
+  const rec=repairRecipeIdentity(cont.recipe.id,state.savedRecipes[cont.recipe.id]||cont.recipe);
   return {cont,rec,step:(cont.stepIdx||0)+1,total:rec.steps?.length||cont.recipe.steps?.length||0,
     timerActive:Boolean(sess.activeTimer?.endAt>Date.now())};
 }
@@ -5412,9 +5414,13 @@ function applyCloudResume(remote){try{
   const local=loadSessionState();
   if(!(Number(remote.updatedAt)> (local.updatedAt||0)+1000))return;
   cloudResumeApplied=true;
-  const contRec=remote.continueRecipe||(remote.continueRecipeId?{id:remote.continueRecipeId,title:remote.continueTitle}:null);
+  let contRec=remote.continueRecipe||(remote.continueRecipeId?{id:remote.continueRecipeId,title:remote.continueTitle}:null);
+  // r78: a stale cloud resume must not resurrect a deleted continue recipe,
+  // and an explicit empty continue in a newer resume clears it everywhere.
+  if(contRec?.id&&isRecipeDeleted(contRec.id))contRec=null;
+  const remoteClearsContinue=!contRec&&"continueRecipeId" in remote&&!remote.continueRecipeId;
   const patch={view:remote.view,deckCats:remote.deckCats,discoverCat:remote.discoverCat,discoverArea:remote.discoverArea,discoverSort:remote.discoverSort,discoverQuery:remote.discoverQuery,favCat:remote.favCat,favSort:remote.favSort,favQuery:remote.favQuery,scrollY:remote.scrollY||0,scrollByView:remote.scrollByView||{},accountSection:remote.accountSection||"",topSwipeRecipe:remote.topSwipeId?{id:remote.topSwipeId}:local.topSwipeRecipe,
-    continueRecipe:contRec?.id?{recipe:contRec,stepIdx:Math.max(0,remote.cookStep||0),updatedAt:Number(remote.updatedAt)}:local.continueRecipe,
+    continueRecipe:contRec?.id?{recipe:repairRecipeIdentity(contRec.id,contRec),stepIdx:Math.max(0,remote.cookStep||0),updatedAt:Number(remote.updatedAt)}:(remoteClearsContinue?null:local.continueRecipe),
     activeTimer:remote.activeTimer?.endAt>Date.now()||remote.activeTimer?.paused?remote.activeTimer:local.activeTimer};
   sessionValue={...local,...patch,updatedAt:Number(remote.updatedAt)};sessionDirty=true;flushSessionState();
   state.deckCats=validSwipeTypes(Array.isArray(remote.deckCats)?remote.deckCats:[]);state.activeDiscoverCat=remote.discoverCat||"all";state.activeFavCat=remote.favCat||"allChoices";
@@ -6803,9 +6809,21 @@ function renderFavoritesGridNow() {
     });
     host.querySelectorAll("[data-del-rec]").forEach(btn => {
       btn.onclick = async () => {
-        const id = btn.dataset.delRec, backup = state.savedRecipes[id];
-        if (!backup || !confirm(langText(`למחוק את ${backup.title} מהספר הזה?`, `Delete ${backup.title} from this cookbook?`))) return;
-        if (!removeRecipeFromLibrary(id)) return;
+        const id = btn.dataset.delRec;
+        // r78: the continue card may hold a copy that is not in the book;
+        // the old handler silently did nothing then ("לא מגיב לי").
+        const contRec = loadSessionState().continueRecipe?.recipe;
+        const backup = state.savedRecipes[id] || (contRec?.id === id ? contRec : null)
+          || batch.find(r => r.id === id) || { id, title: id };
+        if (!confirm(langText(`למחוק את ${backup.title} מהספר הזה?`, `Delete ${backup.title} from this cookbook?`))) return;
+        // Delete every saved copy of the same dish, so a duplicate copy
+        // cannot reappear in its place after the delete.
+        const dishKey = sourceTitleKey(backup);
+        const ids = new Set([id, ...Object.values(state.savedRecipes)
+          .filter(r => dishKey && sourceTitleKey(r) === dishKey).map(r => r.id)]);
+        let ok = true;
+        for (const delId of ids) ok = removeRecipeFromLibrary(delId) && ok;
+        if (!ok) { showToast(langText("המחיקה לא הצליחה. נסו שוב.", "Delete failed. Try again.")); renderFavoritesGrid(); return; }
         showToast(`${isHe ? "נמחק" : "Deleted"}: ${backup.title}`, () => saveRecipeToLibrary(backup));
       };
     });
@@ -7620,15 +7638,26 @@ function persistAccountBookLocal(immediate = false) {
       for (const [id, r] of Object.entries(state.savedRecipes)) {
         if (!r || typeof r !== "object") continue;
         const c = { ...r };
+        delete c._orig; delete c._origCard; // r78: heavy duplicates, cloud has them
         for (const k of ["image", "_sourcePhoto", "_aiImageUrl"]) {
           if (typeof c[k] === "string" && c[k].startsWith("data:") && c[k].length > 60000) c[k] = "";
         }
         compact[id] = c;
       }
-      const json = JSON.stringify(compact);
-      const hash = json.length + ":" + Object.keys(compact).length;
+      let json = JSON.stringify(compact);
+      // r78: NEVER keep a stale copy because the book is big — that stale
+      // copy resurrected deleted recipes on every reload (680-recipe book).
+      // Shed heavy bodies progressively; ids/titles/tags always persist.
+      if (json.length > 4200000) {
+        for (const c of Object.values(compact)) { delete c.prepAhead; delete c.tips; }
+        json = JSON.stringify(compact);
+      }
+      if (json.length > 4200000) {
+        for (const c of Object.values(compact)) { c.steps = (c.steps || []).slice(0, 3); c.description = String(c.description || "").slice(0, 200); }
+        json = JSON.stringify(compact);
+      }
+      const hash = json.length + ":" + Object.keys(compact).sort().join(",");
       if (hash === accountBookHash) return;
-      if (json.length > 4500000) return; // keep previous copy rather than fail
       localStorage.setItem(scopedKey(KEYS.SAVED), json);
       localStorage.setItem(scopedKey(KEYS.SHOPPING), JSON.stringify(state.shoppingList));
       accountBookHash = hash;
@@ -7641,13 +7670,45 @@ function updatePersonalView({firstProfile=false}={}) {
   if (!isAccountWorkspace()) return;
   let refreshFeed=firstProfile;
   if (recipesReady) {
-    const view = {...state.savedRecipes, ...Object.fromEntries([...remoteRecipes].map(([id, r]) => [id, displayAccountRecipe(id, r)]).filter(([, r]) => r))};
+    // r78 (Director's Cut pattern): the server book is the truth. The old
+    // union view ({...localCopy, ...remote}) resurrected every recipe Meir
+    // deleted, because absence from the cloud never removed the stale local
+    // copy. Local-only recipes survive only when they were never in the
+    // cloud (offline-created / pre-account) and are not tombstoned.
+    loadPending();
+    const pendingIds = new Set([...personalPending.values()].filter(op => op.id.startsWith("recipe:")).map(op => op.id.slice(7)));
+    let lastCloudIds = new Set();
+    try { const v = JSON.parse(localStorage.getItem(scopedKey(KEYS.LAST_CLOUD_IDS)) || "[]");
+      if (Array.isArray(v)) lastCloudIds = new Set(v.filter(x => typeof x === "string")); } catch {}
+    const view = {};
+    for (const [id, r] of Object.entries(state.savedRecipes)) {
+      if (remoteRecipes.has(id) || pendingIds.has(id)) continue;
+      if (lastCloudIds.has(id) || isRecipeDeleted(id)) { markRecipeDeleted(id); continue; } // deleted remotely / here; tombstone so the stale local copy can never bring it back
+      view[id] = r; // never uploaded yet: keep, do not lose his data
+    }
+    for (const [id, r] of remoteRecipes) {
+      if (isRecipeDeleted(id) && !pendingIds.has(id)) {
+        // Deleted here but the cloud delete never landed: re-queue it.
+        const before = r;
+        queueMicrotask(() => { if (isAccountWorkspace() && remoteRecipes.has(id)) {
+          keepPending({ id: `recipe:${id}`, before, after: null }); void flushPersonalChanges(); } });
+        continue;
+      }
+      const shown = displayAccountRecipe(id, r);
+      if (shown) view[id] = shown;
+    }
     for (const op of personalPending.values()) if (op.id.startsWith("recipe:")) {
       const id = op.id.slice(7);
       if (op.after) { const draft = displayAccountRecipe(id, op.after); if (draft) view[id] = draft; }
       else delete view[id];
     }
     state.savedRecipes = view;
+    try { localStorage.setItem(scopedKey(KEYS.LAST_CLOUD_IDS), JSON.stringify([...remoteRecipes.keys()])); } catch {}
+    const contId = loadSessionState().continueRecipe?.recipe?.id;
+    if (contId && (isRecipeDeleted(contId) || (lastCloudIds.has(contId) && !remoteRecipes.has(contId) && !view[contId]))) {
+      saveSessionState({ continueRecipe: null, cookingMode: null });
+      renderContinueBar();
+    }
   }
   if (profileReady) {
     const prev = cloudPreferences(state.settings);
@@ -7694,9 +7755,72 @@ function updatePersonalView({firstProfile=false}={}) {
   }
 }
 const accountDefaults = { lang: "he", aiTranslate: true, adFreeVideo: true, kosherMode: DEFAULT_KOSHER, noFishDairy: false, allergies: [], customExclusions: "", filterSaved: true };
+// r78: identity fields (id/source/sourceUrl/credit/photo) must never be
+// overwritten by a merge with a different recipe. Meir's saved salmon
+// (starter_salmon_bowl, a house recipe with no external source) had picked
+// up a Wikibooks credit/author and a stuffed-grape-leaves photo from another
+// recipe. The id prefix + the built-in starter definition are authoritative
+// for identity; his own edits (title/ingredients/steps/tags/rating) stay.
+const ID_SOURCE_PREFIXES = [["starter_","starter"],["enwb_","wikibooks_en"],["hewb_","wikibooks_he"],
+  ["mdb_","themealdb"],["cdb_","cocktaildb"],["usp_","myplate"],["sp_","spoonacular"]];
+function builtInStarterById(id) {
+  try { return [...STARTER_RECIPES, ...BUNDLED_DRINKS].find(r => r.id === id) || null; } catch { return null; }
+}
+function repairRecipeIdentity(id, r) {
+  if (!r || typeof r !== "object") return r;
+  const out = { ...r, id };
+  const prefixSource = (ID_SOURCE_PREFIXES.find(([p]) => String(id).startsWith(p)) || [])[1];
+  const starter = prefixSource === "starter" ? builtInStarterById(id) : null;
+  if (starter) {
+    out.source = "starter";
+    out.originalTitle = starter.originalTitle || out.originalTitle;
+    delete out.sourceUrl; delete out.originalUrl; delete out.source_url; delete out._recipeCredit;
+    if (out.author && /wikibooks|contributors/i.test(String(out.author))) delete out.author;
+    const localHousePhoto = v => typeof v === "string" && /^\.\/[a-z0-9-]+\.webp$/i.test(v);
+    const userPhoto = v => typeof v === "string" && v.startsWith("data:");
+    if (!localHousePhoto(out.image) && !userPhoto(out.image)) out.image = starter.image || "";
+    if (!localHousePhoto(out._sourcePhoto) && !userPhoto(out._sourcePhoto)) delete out._sourcePhoto;
+    return out;
+  }
+  if (prefixSource && out.source !== prefixSource && !out.isMine) {
+    out.source = prefixSource;
+    const creditName = String(out._recipeCredit?.name || "");
+    const creditFits = { wikibooks_en: /wikibooks/i, wikibooks_he: /wikibooks|ויקיספר/i, themealdb: /mealdb/i,
+      cocktaildb: /cocktaildb/i, myplate: /myplate/i, spoonacular: /spoonacular/i }[prefixSource];
+    if (creditName && creditFits && !creditFits.test(creditName)) delete out._recipeCredit;
+  }
+  return out;
+}
+// r78 tombstones: a deleted recipe id is remembered on this device so a
+// stale local book copy / stale cloud resumeState can never resurrect it.
+// Saving the recipe again (undo / re-like) clears the tombstone.
+function deletedIdsKey() { return `tastelab:deleted:${workspace}:v1`; }
+function loadDeletedIds() {
+  // Merge every workspace's tombstones: cloud resume can apply before the
+  // workspace switch settles, and a delete must win regardless of timing.
+  const out = {};
+  try { for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (!k?.startsWith("tastelab:deleted:")) continue;
+      const v = JSON.parse(localStorage.getItem(k) || "{}");
+      if (v && typeof v === "object" && !Array.isArray(v)) Object.assign(out, v);
+    } } catch {}
+  return out;
+}
+function isRecipeDeleted(id) { return Boolean(loadDeletedIds()[id]); }
+function markRecipeDeleted(id) {
+  try { const m = loadDeletedIds(); m[id] = Date.now();
+    const keys = Object.keys(m).sort((a, b) => m[a] - m[b]);
+    while (keys.length > 2000) delete m[keys.shift()];
+    localStorage.setItem(deletedIdsKey(), JSON.stringify(m)); } catch {}
+}
+function clearRecipeDeleted(id) {
+  try { const m = loadDeletedIds(); if (id in m) { delete m[id];
+    localStorage.setItem(deletedIdsKey(), JSON.stringify(m)); } } catch {}
+}
 function displayAccountRecipe(id, r) {
   const rec = safeRecipeForDisplay(id, r);
-  return rec ? { ingredients: [], steps: [], prepAhead: [], description: "", image: "", ...structuredClone(rec) } : null;
+  return rec ? repairRecipeIdentity(id, { ingredients: [], steps: [], prepAhead: [], description: "", image: "", ...structuredClone(rec) }) : null;
 }
 function keepPending(op) {
   // r73 Director's Cut queue: editing always works; the change is queued on
@@ -7728,7 +7852,8 @@ function keepPending(op) {
 }
 async function saveRecipeToLibrary(recipe, { addOnly = false } = {}) {
   if (!validRecipeId(recipe?.id)) return false;
-  const clean = JSON.parse(JSON.stringify({ ...recipe, updatedAt: new Date().toISOString() }));
+  const clean = repairRecipeIdentity(recipe.id, JSON.parse(JSON.stringify({ ...recipe, updatedAt: new Date().toISOString() })));
+  clearRecipeDeleted(clean.id); // explicit re-save / undo un-deletes
   if (isAccountWorkspace()) {
     const id = `recipe:${clean.id}`;
     const modalOpen = !document.getElementById("recipeModalOverlay")?.classList.contains("hidden");
@@ -7762,10 +7887,9 @@ function removeRecipeCardFromDom(id) {
 function removeRecipeFromLibrary(id) {
   if (!validRecipeId(id)) return false;
   const wasContinue = loadSessionState().continueRecipe?.recipe?.id === id;
+  markRecipeDeleted(id); // r78: tombstone first, whatever copy it lives in
   if (isAccountWorkspace()) {
     const before = remoteRecipes.get(id) ?? null;
-    const known = before || state.savedRecipes[id] || wasContinue;
-    if (!known) return false;
     if (before) {
       // Queued tombstone: applied over the cloud view immediately and
       // flushed like Director's Cut deletes; never blocked by edits.
@@ -7788,7 +7912,7 @@ function removeRecipeFromLibrary(id) {
   }
   const next = { ...state.savedRecipes };
   delete next[id];
-  if (!saveLocal(KEYS.SAVED, next)) return false;
+  saveLocal(KEYS.SAVED, next); // r78: quota failure must not veto the delete
   if (state.savedRecipes[id]) enqueueOfflineLocal({ id: `recipe:${id}`, before: state.savedRecipes[id], after: null });
   state.savedRecipes = next;
   removeRecipeCardFromDom(id);
@@ -8195,7 +8319,7 @@ function loadAccountWorkspace(uid) {
   state.settings = { ...structuredClone(accountDefaults), ...localPrefs, ...Object.fromEntries(deviceSettingsFields.map(k => [k, typeof device[k] === "string" ? device[k] : ""])), updatedAt: "" };
   // Never flash 0: show this account's local copy immediately, merge cloud over it.
   const localSaved = {...readRaw(prefix + KEYS.SAVED, {}), ...readRaw(scopedKey(KEYS.SAVED), {})};
-  state.savedRecipes = Object.fromEntries(Object.entries(localSaved).filter(([id,r]) => validRecipeId(id) && r && typeof r === 'object').map(([id,r]) => [id, displayAccountRecipe(id, r) || r]));
+  state.savedRecipes = Object.fromEntries(Object.entries(localSaved).filter(([id,r]) => validRecipeId(id) && r && typeof r === 'object' && !isRecipeDeleted(id)).map(([id,r]) => [id, displayAccountRecipe(id, r) || r])); // r78: tombstoned never even flash back
   const localShop = [...(readRaw(prefix + KEYS.SHOPPING, []) || []), ...(readRaw(scopedKey(KEYS.SHOPPING), []) || [])];
   state.shoppingList = [...new Map(localShop.filter(x => x && typeof x.text === 'string').map(x => [x.text, x])).values()];
   state.seenIds = new Set([...(readRaw(prefix + KEYS.SWIPE_MEM, []) || []), ...(readRaw(scopedKey(KEYS.SWIPE_MEM), []) || [])].filter(x => typeof x === 'string'));
@@ -9133,7 +9257,7 @@ function bindAccessibleDialogs() {
 
 // Only a worker that finished installing a verified, complete shell can request a refresh.
 let newestSiteRelease = window.tasteLabActiveRelease || '', siteUpdateTimer = null, siteUpdateDismissed = false, siteReloadStarted = false;
-const APP_RELEASE = 'r77';
+const APP_RELEASE = 'r78';
 const lastSiteUpdateJump = 'tastelab:last-update-jump';
 function hasUpdateSensitiveWork() {
   if (hasOpenBookWork() || signInBusy || keyEnrollBusy || keyQueueBusy || cloudSaveBusy || providerTestBusy || swipeStageBusy || state.timerEndAt > Date.now()) return true;
