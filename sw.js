@@ -1,12 +1,12 @@
 // TasteLab release installer. Versions are cache keys, never repository filenames.
-const RELEASE = "r75";
+const RELEASE = "r76";
 const SCOPE = new URL(self.registration.scope);
 const PREFIX = `tastelab-stable:${SCOPE.href}:`;
 const LEGACY = `tastelab-shell:${SCOPE.href}:`;
 const ENTRIES = {
   "app.js": {
-    "url": "app.js?v=aa2ebccb7e40c5c63584",
-    "integrity": "sha256-qi68y35AxcY1hJYMT0FLi7VL5DGPeXh88mhCBlMISEM="
+    "url": "app.js?v=5c21683e0c97585c5849",
+    "integrity": "sha256-XCFoPgyXWFxYSXuJH55wi61VszX10hh9VufX/x/5zX0="
   },
   "icon-192.png": {
     "url": "icon-192.png",
@@ -18,7 +18,7 @@ const ENTRIES = {
   },
   "index.html": {
     "url": "index.html",
-    "integrity": "sha256-PaBCz/4HLZGEsUiKlvCUQgYgaI1Ls0xiQ9ex3NuTxi0="
+    "integrity": "sha256-ti7AztJYPtPI48YvEn4iyP/THBU2XcYo0IKxKrbDJEU="
   },
   "manifest.json": {
     "url": "manifest.json",
@@ -61,7 +61,7 @@ const ENTRIES = {
     "integrity": "sha256-e8CJAuc0oGR0VdI80LsrjtTmoMIe4q7k1MCAy4ohrvo="
   }
 };
-const CACHE = PREFIX + RELEASE + ':' + "c5f3127aa39f5ec8a0004dd6ca3c9f05469aa20edb488955319f04d722b90561";
+const CACHE = PREFIX + RELEASE + ':' + "1f37b45c0c3df27b53f32b77ac8fbf8eeaa800bcbef937ffb7e53e8c2c58cea6";
 const absolute = file => new URL(file, SCOPE).href;
 const SHELL = absolute('index.html');
 const COMPLETE = absolute('__tastelab_ready__');

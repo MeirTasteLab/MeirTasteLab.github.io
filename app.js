@@ -5275,16 +5275,28 @@ function continueCookingInfo(){
   return {cont,rec,step:(cont.stepIdx||0)+1,total:rec.steps?.length||cont.recipe.steps?.length||0,
     timerActive:Boolean(sess.activeTimer?.endAt>Date.now())};
 }
-// r75: no top continue banner (Meir). The in-progress recipe lives in the
-// "ממשיך לבשל" group next to Liked, like Director's Cut "currently watching".
+// r76 (Meir): no continue message/popup anywhere. The in-progress recipe
+// lives ONLY in the "ממשיך לבשל" group in הבחירות שלי, pinned immediately
+// after "הכל" (left of it in RTL), shown only when a continue exists.
+function placeCookingGroupTab(){
+  const host=document.getElementById("favFilterTabs");
+  const allTab=host?.querySelector('[data-fav-cat="allChoices"]');
+  const tab=host?.querySelector('[data-fav-cat="cooking"]');
+  if(host&&allTab&&tab&&allTab.nextElementSibling!==tab)allTab.after(tab);
+  return tab||null;
+}
 function renderContinueBar(){
   document.getElementById("continueRecipeBar")?.remove();
   const info=continueCookingInfo();
-  const tab=document.querySelector('#favFilterTabs [data-fav-cat="cooking"]');
+  const tab=placeCookingGroupTab();
   if(tab){
     const cnt=document.getElementById('cnt-fav-cooking');
     if(cnt)cnt.textContent=info?1:0;
-    tab.hidden=!info&&state.activeFavCat!=="cooking";
+    tab.hidden=!info;
+    if(!info&&state.activeFavCat==="cooking"){
+      state.activeFavCat="allChoices";
+      document.querySelectorAll("#favFilterTabs .cat-tab").forEach(b=>b.classList.toggle("active",b.dataset.favCat==="allChoices"));
+    }
   }
 }
 async function openContinueRecipe(){
@@ -5396,8 +5408,8 @@ function applyCloudResume(remote){try{
   if(booted&&!userMoved&&remote.view&&remote.view!==state.activeView)switchView(remote.view,{preserveScroll:true,skipSave:true});
   else if(booted&&!userMoved)tryApplyPendingScroll();
   if(booted)renderContinueBar();
-  const rec=(remote.openRecipeId&&state.savedRecipes[remote.openRecipeId])||(remote.continueRecipe?.ingredients?.length?remote.continueRecipe:null)||(remote.openRecipeId&&state.deck?.find(r=>r.id===remote.openRecipeId))||null;
-  if(rec&&booted&&!userMoved&&remote.cookStep>=0&&document.getElementById("recipeModalOverlay")?.classList.contains("hidden")){openRecipeModal(rec).then(()=>{if(state.currentRecipe)openCookingMode(state.currentRecipe,remote.cookStep,true);}).catch(()=>{});}
+  // r76: cloud resume never pops the recipe/cooking window open (Meir).
+  // Continue state stays saved; he resumes manually from the group.
   if(remote.activeTimer?.endAt>Date.now()&&!state.timerEndAt)startTimer(Math.ceil((remote.activeTimer.endAt-Date.now())/1000),remote.activeTimer.label,remote.activeTimer.endAt);
 }catch{}}
 function saveRecipeModalSession() {
@@ -6632,8 +6644,8 @@ function renderFavoritesGridNow() {
     if (isMineRec(r)) counts.mine++;
   });
   Object.entries(counts).forEach(([k, v]) => { const el = document.getElementById(`cnt-fav-${k}`); if (el) el.textContent = v; });
-  const cookingTab=document.querySelector('#favFilterTabs [data-fav-cat="cooking"]');
-  if(cookingTab)cookingTab.hidden=!counts.cooking&&state.activeFavCat!=="cooking";
+  const cookingTab=placeCookingGroupTab();
+  if(cookingTab)cookingTab.hidden=!counts.cooking;
 
   const statsHost = document.getElementById("choicesStatsPills");
   if (statsHost) {
@@ -6641,7 +6653,6 @@ function renderFavoritesGridNow() {
       <span class="badge">📋 ${isHe ? "הכל" : "Total"}: ${counts.allChoices}</span>
       <span class="badge badge-gold">⭐ ${counts.starred}</span>
       <span class="badge badge-fav">💚 ${counts.like}</span>
-      ${counts.cooking ? `<span class="badge badge-gold">▶ ${counts.cooking}</span>` : ""}
       <span class="badge badge-cooked">👨‍🍳 ${counts.cooked}</span>
       <span class="badge">📝 ${counts.mine}</span>
       <span class="badge badge-nope">❌ ${counts.nope}</span>
@@ -9002,7 +9013,7 @@ function bindAccessibleDialogs() {
 
 // Only a worker that finished installing a verified, complete shell can request a refresh.
 let newestSiteRelease = window.tasteLabActiveRelease || '', siteUpdateTimer = null, siteUpdateDismissed = false, siteReloadStarted = false;
-const APP_RELEASE = 'r75';
+const APP_RELEASE = 'r76';
 const lastSiteUpdateJump = 'tastelab:last-update-jump';
 function hasUpdateSensitiveWork() {
   if (hasOpenBookWork() || signInBusy || keyEnrollBusy || keyQueueBusy || cloudSaveBusy || providerTestBusy || swipeStageBusy || state.timerEndAt > Date.now()) return true;
@@ -10284,8 +10295,14 @@ function cmsFilterRows(cfg, id) {
   const known = nodes.map(el => el.dataset[attr]);
   const saved = cfg?.filters?.[id];
   const fromFile = Array.isArray(saved?.order) ? saved.order.filter(k => known.includes(k)) : [];
-  const order = [...new Set([all, ...fromFile, ...known])];
-  const hidden = (Array.isArray(saved?.hidden) ? saved.hidden : []).filter(k => k !== all && known.includes(k));
+  let order = [...new Set([all, ...fromFile, ...known])];
+  let hidden = (Array.isArray(saved?.hidden) ? saved.hidden : []).filter(k => k !== all && known.includes(k));
+  if (id === "favFilterTabs" && known.includes("cooking")) {
+    // r76: "ממשיך לבשל" is pinned immediately after "הכל" and never CMS-hidden;
+    // its visibility is driven only by whether a continue recipe exists.
+    order = [all, "cooking", ...order.filter(k => k !== all && k !== "cooking")];
+    hidden = hidden.filter(k => k !== "cooking");
+  }
   return { host, order, hidden, nodes: new Map(nodes.map(el => [el.dataset[attr], el])) };
 }
 function applyCmsFilters(cms) {
@@ -10306,6 +10323,7 @@ function applyCmsFilters(cms) {
     if (order.some((k, i) => current[i] !== nodes.get(k))) order.forEach(k => { const el = nodes.get(k); if (el) host.append(el); });
     if (stateKey==="deckCats") renderSwipeTypeSelection();
   }
+  renderContinueBar();
 }
 
 function cmsCopyTargets() {
@@ -11558,16 +11576,10 @@ function initFullCmsEngine() {
   switchView(sess.view, { preserveScroll: true, skipSave: true });
   if (sess.view === "swipe") setTimeout(prefetchRandomRecipes, 1200);
 
-  const rememberedRecipe = safeRecipeForDisplay(sess.openRecipeModal?.recipe?.id, sess.openRecipeModal?.recipe);
-  const openOnBoot = rememberedRecipe?.source === "starter" || String(rememberedRecipe?.id).startsWith("starter_")
-    ? state.savedRecipes[rememberedRecipe.id] || getActiveStarterRecipes().find(r => r.id === rememberedRecipe.id) || rememberedRecipe : rememberedRecipe;
-  if (openOnBoot && isRecipeAllowedByDietary(openOnBoot) && !dietaryProfilePending()) {
-    openRecipeModal(openOnBoot, sess.openRecipeModal).then(() => {
-      if (sess.cookingMode?.open && state.currentRecipe) {
-        openCookingMode(state.currentRecipe, sess.cookingMode.stepIdx || 0, true);
-      }
-    }).catch(() => closeModal("recipeModalOverlay", { skipHistoryBack: true }));
-  }
+  // r76 (Meir): opening/refreshing never pops the continue recipe or cooking
+  // mode open. The site opens on the last screen; he continues manually from
+  // the "ממשיך לבשל" group in הבחירות שלי. Deep link #recipe= still opens.
+  const openOnBoot = null;
 
   if (sess.activeTimer?.paused && sess.activeTimer.leftSec > 0) {
     state.timerLabel = sess.activeTimer.label || t("timerTitle"); state.timerLeftSec = sess.activeTimer.leftSec; state.timerPaused = true;
