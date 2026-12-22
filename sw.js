@@ -1,12 +1,12 @@
 // TasteLab release installer. Versions are cache keys, never repository filenames.
-const RELEASE = "r72";
+const RELEASE = "r73";
 const SCOPE = new URL(self.registration.scope);
 const PREFIX = `tastelab-stable:${SCOPE.href}:`;
 const LEGACY = `tastelab-shell:${SCOPE.href}:`;
 const ENTRIES = {
   "app.js": {
-    "url": "app.js?v=550316540b72bdda0438",
-    "integrity": "sha256-VQMWVAtyvdoEOKn1vKBW8Z5dtJ/EKIVYycYjT2Fu3Ek="
+    "url": "app.js?v=a62571958cb23e0e092e",
+    "integrity": "sha256-piVxlYyyPg4JLinByQmVuEYHV30kx2GEt3iBgHcRcgo="
   },
   "icon-192.png": {
     "url": "icon-192.png",
@@ -18,7 +18,7 @@ const ENTRIES = {
   },
   "index.html": {
     "url": "index.html",
-    "integrity": "sha256-6OrYJ+LxhhVSSap5F59uPyeWNTWAYYABn2BP+PPRpLU="
+    "integrity": "sha256-ZZNBsSu0u2apM+i4Idourx44oWT1DdBLywVaYpM8FaM="
   },
   "manifest.json": {
     "url": "manifest.json",
@@ -37,8 +37,8 @@ const ENTRIES = {
     "integrity": "sha256-Q5nbZWuPUzoWjhiDuO+18fns/nmTAcyQqDMadvOOqN8="
   },
   "styles.css": {
-    "url": "styles.css?v=e587df43cc7809a5f9b8",
-    "integrity": "sha256-5YffQ8x4CaX5uK5kTiZm64Rp+Hh9Vd/ZJd2aQEr7Pkw="
+    "url": "styles.css?v=b0603a2edc0b1a6181c8",
+    "integrity": "sha256-sGA6LtwLGmGByOt+Na2e9+vwhCGSsa1gj8g08A6XZFE="
   },
   "discover-source-frenchtoast.webp": {
     "url": "discover-source-frenchtoast.webp",
@@ -61,7 +61,7 @@ const ENTRIES = {
     "integrity": "sha256-e8CJAuc0oGR0VdI80LsrjtTmoMIe4q7k1MCAy4ohrvo="
   }
 };
-const CACHE = PREFIX + RELEASE + ':' + "d1be31668c8b684fcd913bfb854c6f42d38b901c584537c76fc07088854b8d6b";
+const CACHE = PREFIX + RELEASE + ':' + "6de56e3e25cd252293cefff0cf900c95d89f6f30b32989d03a41ef87d90abaa8";
 const absolute = file => new URL(file, SCOPE).href;
 const SHELL = absolute('index.html');
 const COMPLETE = absolute('__tastelab_ready__');
@@ -96,6 +96,16 @@ self.addEventListener('message', event => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE);
     if (await cache.match(COMPLETE)) event.ports[0].postMessage({type:'TASTELAB_RELEASE',release:RELEASE});
+  })());
+});
+
+// r73: timer notification click focuses/opens the app.
+self.addEventListener('notificationclick', event => {
+  event.notification.close();
+  event.waitUntil((async () => {
+    const list = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    for (const client of list) { if ('focus' in client) return client.focus(); }
+    if (self.clients.openWindow) return self.clients.openWindow(new URL('./', SCOPE).href);
   })());
 });
 
@@ -137,6 +147,19 @@ self.addEventListener('fetch', event => {
   const req = event.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
+  // r73 Director's Cut pattern: cache-first the exact Firebase SDK modules so
+  // repeat opens do not depend on the network for the SDK itself.
+  if (url.origin === 'https://www.gstatic.com' && /^\/firebasejs\/10\.7\.1\/firebase-(app|auth|firestore)\.js$/.test(url.pathname)) {
+    event.respondWith((async () => {
+      const cache = await caches.open('tastelab-sdk');
+      const hit = await cache.match(req);
+      if (hit) return hit;
+      const res = await fetch(req);
+      if (res.ok) { try { await cache.put(req, res.clone()); } catch {} }
+      return res;
+    })());
+    return;
+  }
   if (!IN_SCOPE(url)) {
     // r47: runtime cache for cross-origin source recipe images (incl. opaque
     // CORS-blocked responses) so a quota end never removes a shown photo.

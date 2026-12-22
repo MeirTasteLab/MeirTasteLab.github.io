@@ -52,7 +52,9 @@ service cloud.firestore {
       let data = request.resource.data;
       let old = resource == null ? {} : resource.data;
       return data.diff(old).affectedKeys()
-          .hasOnly(['settings', 'shoppingList', 'seenIds', 'updatedAt'])
+          .hasOnly(['settings', 'shoppingList', 'seenIds', 'updatedAt', 'resumeState'])
+        && (!('resumeState' in data) || (data.resumeState is map
+          && data.resumeState.keys().size() <= 30))
         && (!('settings' in data) || (data.settings is map
           && data.settings.diff('settings' in old && old.settings is map ? old.settings : {})
             .affectedKeys().hasOnly([
@@ -60,12 +62,12 @@ service cloud.firestore {
               'allergies', 'customExclusions', 'filterSaved', 'updatedAt'
             ])))
         && (!('shoppingList' in data) || data.shoppingList is list)
-        && (!('seenIds' in data) || (data.seenIds is list && data.seenIds.size() <= 5000));
+        && (!('seenIds' in data) || (data.seenIds is list && data.seenIds.size() <= 10000));
     }
 
     // מתכון שמור: מסמך מוגבל בגודל שדות, בלי שדות חופשיים אינסופיים
     function isRecipePayloadSafe() {
-      return request.resource.data.keys().size() <= 80;
+      return request.resource.data.keys().size() <= 120;
     }
 
     // סנכרון מפתחות פרטי: רק 6 הספקים של האתר, ערכי מחרוזת מוגבלים,

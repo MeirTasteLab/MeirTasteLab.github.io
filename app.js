@@ -1,4 +1,4 @@
-let initializeApp, getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, signOut, onAuthStateChanged;
+let initializeApp, getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, signOut, onAuthStateChanged, setPersistence, browserLocalPersistence;
 let initializeFirestore, memoryLocalCache, persistentLocalCache, persistentMultipleTabManager, doc, setDoc, deleteDoc, getDoc, collection, onSnapshot, runTransaction, getDocFromServer, getDocsFromServer, serverTimestamp;
 let firebaseReady;
 const CLOUD_TAB = "mcc_workspace_v2";
@@ -26,9 +26,9 @@ function scopedKey(key) {
   const next = workspace !== "local" && [KEYS.SAVED, KEYS.SETTINGS, KEYS.SHOPPING, KEYS.SWIPE_MEM].includes(key);
   return `tastelab:${next ? "v5" : "v2"}:${workspace === "local" ? "local" : `${cloudProject}:${workspace}`}:${key}`;
 }
-function setCloudTab(value) { try { sessionStorage.setItem(CLOUD_TAB, value); } catch {} }
-function enterAccountViewOnReload() { try { sessionStorage.setItem("mcc_workspace_entry_v2", "1"); } catch {} }
-function getCloudTab() { try { return sessionStorage.getItem(CLOUD_TAB) || ""; } catch { return ""; } }
+function setCloudTab(value) { try { sessionStorage.setItem(CLOUD_TAB, value); } catch {} try { if (value) localStorage.setItem("tastelab:cloud-tab-v1", value); else localStorage.removeItem("tastelab:cloud-tab-v1"); } catch {} }
+function enterAccountViewOnReload() { try { sessionStorage.removeItem("mcc_workspace_entry_v2"); } catch {} }
+function getCloudTab() { try { return sessionStorage.getItem(CLOUD_TAB) || localStorage.getItem("tastelab:cloud-tab-v1") || ""; } catch { return ""; } }
 const isAccountWorkspace = () => workspace !== "local";
 function hasStoredValue(key) { try { return localStorage.getItem(key) !== null; } catch { return false; } }
 function readLocalCollection(key, fallback, validate) {
@@ -2993,30 +2993,36 @@ function recipeSourceName(r){
   const site=publicHttps(r?.sourceUrl); if(site){try{return new URL(site).hostname.replace(/^www\./,'');}catch{}}
   return 'TasteLab';
 }
-function recipeSourceChipHtml(r){const link=recipeSourceLink(r);const label=`${langText('מקור','Source')}: ${recipeSourceName(r)}`;return link?`<a class="recipe-source-chip recipe-source-link" dir="auto" href="${esc(link.url)}" target="_blank" rel="noopener noreferrer" title="${esc(link.exact?langText('למתכון באתר המקור','Recipe on source site'):langText('לאתר המקור','Source site'))}">${esc(label)} ↗</a>`:`<span class="recipe-source-chip" dir="auto">${esc(label)}</span>`;}
+function recipeSourceChipHtml(r){const link=recipeSourceLink(r);const label=`${langText('מקור','Source')}: ${recipeSourceName(r)}`;const title=link.exact?langText('למתכון המדויק באתר המקור','Exact recipe on the source site'):langText('למתכון הזה ב־TasteLab (קישור לשיתוף)','This recipe in TasteLab (shareable link)');return `<a class="recipe-source-chip recipe-source-link" dir="auto" href="${esc(link.url)}" target="_blank" rel="noopener noreferrer" title="${esc(title)}" aria-label="${esc(label)} — ${esc(title)}">🔗 ${esc(label)} ↗</a>`;}
 // r49: direct link to the recipe on the source site, one quick click everywhere.
 // Exact source URL when available; homepage-only is labeled as such; house/mine/AI have no external link.
 function recipeSourceLink(r){
-  if(!r||r.isMine||['starter','mine','ai'].includes(r.source))return null;
-  const home={themealdb:'https://www.themealdb.com/',spoonacular:'https://spoonacular.com/',myplate:'https://myplate.food/',wikibooks_he:'https://he.wikibooks.org/',wikibooks_en:'https://en.wikibooks.org/wiki/Cookbook:Table_of_Contents',cocktaildb:'https://www.thecocktaildb.com/',rcpbx:'https://rcpbx.com/'};
-  const url=publicHttps(r.sourceUrl);
-  if(url){try{const u=new URL(url);const exact=u.pathname.replace(/\/+$/,'').length>0;return {url,exact};}catch{}}
-  return home[r.source]?{url:home[r.source],exact:false}:null;
+  // r73: every recipe has a clickable source, no exceptions. External
+  // recipes link to the exact recipe on the source site; house/mine/AI and
+  // old saved recipes without an exact URL link deep into TasteLab itself
+  // (never a fake external homepage).
+  const url=publicHttps(r?.sourceUrl);
+  if(url&&!r?.isMine&&!['starter','mine','ai'].includes(r?.source)){
+    try{const u=new URL(url);const exact=u.pathname.replace(/\/+$/,'').length>0||u.search.length>0;
+      if(exact)return {url,exact:true,external:true};}catch{}
+  }
+  return {url:recipeDeepLink(r||{}),exact:false,external:false};
 }
 function recipeSourceLinkHtml(r){
-  const link=recipeSourceLink(r);if(!link)return '';
-  const label=link.exact?langText('למתכון באתר המקור ↗','Recipe on source site ↗'):langText('לאתר המקור ↗','Source site ↗');
-  return `<a class="recipe-source-link" href="${esc(link.url)}" target="_blank" rel="noopener noreferrer" dir="auto" aria-label="${esc(label)} — ${esc(recipeSourceName(r))}">${esc(label)}</a>`;
+  const link=recipeSourceLink(r);
+  const label=link.exact?langText('למתכון המדויק באתר המקור ↗','Exact recipe on source site ↗'):langText('למתכון ב־TasteLab ↗','Recipe in TasteLab ↗');
+  return `<a class="recipe-source-link" href="${esc(link.url)}" target="_blank" rel="noopener noreferrer" dir="auto" aria-label="${esc(label)} — ${esc(recipeSourceName(r))}">🔗 ${esc(label)}</a>`;
 }
 function sourceCreditHtml(r) {
   const c=r._recipeCredit, site=publicHttps(r.sourceUrl);
   const link=(href,label)=>publicHttps(href)?`<a class="recipe-source-link" href="${esc(publicHttps(href))}" target="_blank" rel="noopener noreferrer">${esc(label)}</a>`:'';
   const name=recipeSourceName(r);
-  const title=site?link(site,name+' ↗'):esc(name);
-  const bits=[title, c?.author?esc(c.author):'', c?.basedOn?esc(c.basedOn):'', link(c?.licenseUrl,c?.license||'')].filter(Boolean).join(' · ');
+  const srcLink=recipeSourceLink(r);
+  const title=`<a class="recipe-source-link" href="${esc(srcLink.url)}" target="_blank" rel="noopener noreferrer" title="${esc(srcLink.exact?langText('למתכון המדויק באתר המקור','Exact recipe on the source site'):langText('למתכון הזה ב־TasteLab (קישור לשיתוף)','This recipe in TasteLab (shareable link)'))}">🔗 ${esc(langText('מקור','Source'))}: ${esc(name)} ↗</a>`;
+  const bits=[c?.author?esc(c.author):'', c?.basedOn?esc(c.basedOn):'', link(c?.licenseUrl,c?.license||'')].filter(Boolean).join(' · ');
   const extra=[link(c?.revision,langText('גרסת המקור','Source revision')),link(c?.history,langText('כותבים ותולדות העריכה','Authors and edit history'))].filter(Boolean).join(' · ');
   const notes=[c?.changes||'', c?.machineTranslated?langText('המקור בפולנית; מהדורת המאגר תורגמה אוטומטית לאנגלית.','Polish original; catalog edition machine-translated to English.'):'', (r._translatedLang==='he'&&c)?langText('הטקסט תורגם לעברית; רישיון המקור חל גם על התרגום.','Translated into Hebrew; the original license also applies to the translation.'):''].filter(Boolean);
-  return `<footer class="recipe-source-credit" dir="auto"><span>${esc(langText('מקור','Source'))}: ${bits}</span>${(extra||notes.length)?`<details class="source-credit-details"><summary>${esc(langText('פרטי רישיון','License details'))}</summary>${extra?`<div>${extra}</div>`:''}${notes.map(n=>`<div>${esc(n)}</div>`).join('')}</details>`:''}</footer>`;
+  return `<footer class="recipe-source-credit" dir="auto"><span>${title}${bits?' · '+bits:''}</span>${(extra||notes.length)?`<details class="source-credit-details"><summary>${esc(langText('פרטי רישיון','License details'))}</summary>${extra?`<div>${extra}</div>`:''}${notes.map(n=>`<div>${esc(n)}</div>`).join('')}</details>`:''}</footer>`;
 }
 function sourceServingsHtml(r) {const n=Number(r.servings)||4;return r._exactSourceMeta && !r.servings?'':`<span>🍽️ ${n} ${n===1?langText('מנה','serving'):t('servingsLbl')}</span>`;}
 function sourceTimeBadge(r,legacy=false) {
@@ -5060,6 +5066,16 @@ function loadSessionState() {
     flushSessionState();
     sessionKey = key;
     sessionValue = readRaw(key, {});
+    // r73: device-level last-place mirror. The scoped session differs between
+    // the local book and the account book, so switching to the cloud used to
+    // reopen an old screen (e.g. "My Choices") instead of where Meir stopped.
+    try {
+      const mirror = readRaw("tastelab:last-place-v1", null);
+      if (mirror?.value && Number(mirror.value.updatedAt) > (Number(sessionValue?.updatedAt) || 0)
+        && (mirror.owner === workspace || mirror.owner === "local" || workspace === "local")) {
+        sessionValue = mirror.value; sessionDirty = true;
+      }
+    } catch {}
   }
   const raw = sessionValue || {};
   const validViews = ["swipe", "discover", "ai", "upload", "favorites", "shopping", "account"];
@@ -5078,6 +5094,7 @@ function loadSessionState() {
     scrollY: Math.min(200000, Math.max(0, Number(raw.scrollY) || 0)),
     openRecipeModal: raw.openRecipeModal || null,
     cookingMode: raw.cookingMode || null,
+    continueRecipe: (raw.continueRecipe && raw.continueRecipe.recipe?.id) ? raw.continueRecipe : null,
     activeTimer: raw.activeTimer || null,
     scrollByView: (raw.scrollByView && typeof raw.scrollByView === "object") ? raw.scrollByView : {},
     accountSection: typeof raw.accountSection === "string" ? raw.accountSection : "",
@@ -5091,7 +5108,7 @@ function flushSessionState() {
   clearTimeout(sessionFlush); sessionFlush = null;
   if (!sessionDirty) return;
   sessionDirty = false;
-  try { localStorage.setItem(sessionKey, JSON.stringify(sessionValue)); }
+  try { localStorage.setItem(sessionKey, JSON.stringify(sessionValue)); try { localStorage.setItem("tastelab:last-place-v1", JSON.stringify({ owner: workspace, value: sessionValue })); } catch {} }
   catch { if (!storageNotice && booted) { storageNotice = true; showToast(langText("לא ניתן לשמור את מצב המסך בדפדפן.", "The browser could not save the current screen state.")); } }
 }
 // r66: persist the EXACT current card (full compact recipe, no data images)
@@ -5118,11 +5135,111 @@ function saveSessionState(patch = {}) {
 
 // r63: resume last place across devices. Compact state only, no keys/recipe body.
 let cloudResumeTimer=null, cloudResumeApplied=false;
-function compactResumeState(){const v=loadSessionState();return {view:v.view,deckCats:v.deckCats,discoverCat:v.discoverCat,discoverArea:v.discoverArea,discoverSort:v.discoverSort,discoverQuery:v.discoverQuery,favCat:v.favCat,favSort:v.favSort,favQuery:v.favQuery,scrollY:v.scrollY,scrollByView:v.scrollByView,accountSection:v.accountSection,topSwipeId:v.topSwipeRecipe?.id||"",openRecipeId:v.openRecipeModal?.recipe?.id||"",cookStep:v.cookingMode?.open?(v.cookingMode.stepIdx||0):-1,updatedAt:v.updatedAt||Date.now()};}
-function scheduleCloudResume(){clearTimeout(cloudResumeTimer);cloudResumeTimer=setTimeout(()=>{try{if(!state.db||!state.user?.uid||!navigator.onLine||typeof setDoc!=="function")return;void setDoc(doc(state.db,"users",state.user.uid),{resumeState:compactResumeState()},{merge:true}).catch(()=>{});}catch{}},3000);}
+function compactResumeState(){const v=loadSessionState();const cont=v.continueRecipe;let contRecipe=null;try{const c=cont?.recipe?compactSwipeRecipe(cont.recipe):null;if(c&&JSON.stringify(c).length<30000)contRecipe=c;}catch{}return {view:v.view,deckCats:v.deckCats,discoverCat:v.discoverCat,discoverArea:v.discoverArea,discoverSort:v.discoverSort,discoverQuery:v.discoverQuery,favCat:v.favCat,favSort:v.favSort,favQuery:v.favQuery,scrollY:v.scrollY,scrollByView:v.scrollByView,accountSection:v.accountSection,topSwipeId:v.topSwipeRecipe?.id||"",openRecipeId:v.openRecipeModal?.recipe?.id||"",openRecipeTitle:v.openRecipeModal?.recipe?.title||"",cookStep:v.cookingMode?.open?(v.cookingMode.stepIdx||0):(cont?cont.stepIdx||0:-1),continueRecipeId:cont?.recipe?.id||"",continueTitle:cont?.recipe?.title||"",continueRecipe:contRecipe,activeTimer:v.activeTimer?{endAt:v.activeTimer.endAt||0,label:v.activeTimer.label||"",paused:Boolean(v.activeTimer.paused),leftSec:v.activeTimer.leftSec||0}:null,updatedAt:v.updatedAt||Date.now()};}
+function scheduleCloudResume(){clearTimeout(cloudResumeTimer);cloudResumeTimer=setTimeout(()=>{void flushCloudResume();},1500);}
+async function flushCloudResume(){try{if(!state.db||!state.user?.uid||!isAccountWorkspace()||workspace!==state.user.uid||cloudAccessState!=="approved"||!navigator.onLine||typeof setDoc!=="function")return;await setDoc(doc(state.db,"users",state.user.uid),{resumeState:compactResumeState()},{merge:true});}catch(e){if(e?.code==="permission-denied")return;clearTimeout(cloudResumeTimer);cloudResumeTimer=setTimeout(()=>{void flushCloudResume();},15000);}}
+addEventListener("pagehide",()=>{try{void flushCloudResume();}catch{}});
+// r73: "continue the recipe I stopped in the middle" + deep links + timer
+// notifications that can ring while the phone is locked.
+let tlUserMovedBound=false;
+function markUserMoved(){window.__tlUserMoved=true;}
+if(!tlUserMovedBound){tlUserMovedBound=true;addEventListener("pointerdown",markUserMoved,{once:true,passive:true});addEventListener("keydown",markUserMoved,{once:true});}
+function recipeDeepLink(r){const id=r?.id||r?.title||"";return "./#recipe="+encodeURIComponent(id);}
+function renderContinueBar(){
+  const bar=document.getElementById("continueRecipeBar");if(!bar)return;
+  const sess=loadSessionState();const cont=sess.continueRecipe;
+  const cookingOpen=!document.getElementById("cookingModeOverlay")?.classList.contains("hidden");
+  const modalOpen=!document.getElementById("recipeModalOverlay")?.classList.contains("hidden");
+  if(!cont?.recipe?.id||cookingOpen||(modalOpen&&state.currentRecipe?.id===cont.recipe.id)){bar.hidden=true;return;}
+  const isHe=state.settings.lang!=="en";
+  const step=(cont.stepIdx||0)+1;const total=cont.recipe.steps?.length||0;
+  const timerNote=sess.activeTimer?.endAt>Date.now()?(isHe?" · ⏱️ טיימר פעיל":" · ⏱️ timer running"):"";
+  bar.querySelector("#continueRecipeText").textContent=(isHe?"▶ המשך המתכון שעצרתי באמצע: ":"▶ Continue the recipe I stopped: ")+(cont.recipe.title||"")+(total?(isHe?` · שלב ${step} מתוך ${total}`:` · step ${step} of ${total}`):"")+timerNote;
+  bar.hidden=false;
+  if(!bar.dataset.bound){bar.dataset.bound="1";
+    document.getElementById("btnContinueRecipe").onclick=()=>{void openContinueRecipe();};
+    document.getElementById("btnDismissContinue").onclick=()=>{saveSessionState({continueRecipe:null});renderContinueBar();};
+  }
+}
+async function openContinueRecipe(){
+  const cont=loadSessionState().continueRecipe;if(!cont?.recipe?.id)return;
+  const rec=state.savedRecipes[cont.recipe.id]||cont.recipe;
+  try{await openRecipeModal(rec);if(state.currentRecipe)await openCookingMode(state.currentRecipe,cont.stepIdx||0,true);}catch{}
+  renderContinueBar();
+}
+async function openRecipeFromHash(){
+  const m=/(?:^|[#&])recipe=([^&]+)/.exec(location.hash||"");if(!m)return false;
+  let id="";try{id=decodeURIComponent(m[1]);}catch{id=m[1];}
+  const rec=state.savedRecipes[id]||state.deck?.find(r=>r.id===id)||Object.values(state.savedRecipes).find(r=>r.title===id)
+    ||getActiveStarterRecipes().find(r=>r.id===id||r.title===id)||loadSessionState().continueRecipe?.recipe;
+  if(rec&&(rec.id===id||rec.title===id)){try{await openRecipeModal(rec);return true;}catch{return false;}}
+  return false;
+}
+function timerNotificationOptions(label,triggerAt){
+  const isHe=state.settings.lang!=="en";
+  const opts={body:(isHe?"הטיימר הסתיים: ":"Timer finished: ")+(label||""),icon:"./icon.png",badge:"./icon-192.png",
+    tag:"tastelab-timer",renotify:true,requireInteraction:true,vibrate:[400,150,400,150,600],
+    data:{url:"./"}};
+  if(triggerAt&&"TimestampTrigger" in window){try{opts.showTrigger=new TimestampTrigger(triggerAt);}catch{}}
+  return opts;
+}
+async function timerSwRegistration(){
+  try{if(!("serviceWorker" in navigator))return null;return await navigator.serviceWorker.ready;}catch{return null;}
+}
+async function scheduleTimerNotification(endAt,label){
+  try{
+    if(!("Notification" in window)||Notification.permission!=="granted")return false;
+    const reg=await timerSwRegistration();if(!reg?.showNotification)return false;
+    await cancelTimerNotification();
+    const opts=timerNotificationOptions(label,endAt);
+    if(!opts.showTrigger)return false; // no trigger support: page alarm + wake check cover it
+    await reg.showNotification("Meir Taste Lab 🔔",opts);return true;
+  }catch{return false;}
+}
+async function cancelTimerNotification(){
+  try{const reg=await timerSwRegistration();if(!reg?.getNotifications)return;
+    const list=await reg.getNotifications({tag:"tastelab-timer",includeTriggered:true});
+    list.forEach(n=>n.close());}catch{}
+}
+async function showTimerNotification(label){
+  try{
+    if(!("Notification" in window)||Notification.permission!=="granted")return false;
+    const reg=await timerSwRegistration();
+    if(reg?.showNotification){await reg.showNotification("Meir Taste Lab 🔔",timerNotificationOptions(label,0));return true;}
+    new Notification("Meir Taste Lab 🔔",{body:label||"",icon:"./icon.png"});return true;
+  }catch{return false;}
+}
+function timerPermissionHint(){
+  const el=document.getElementById("timerPermissionHint");if(!el)return;
+  const isHe=state.settings.lang!=="en";
+  if(!("Notification" in window)){el.textContent=isHe?"הדפדפן הזה לא תומך בהתראות — הטיימר יצלצל כשהאתר פתוח.":"This browser has no notifications — the timer rings while the site is open.";el.hidden=false;return;}
+  if(Notification.permission==="granted"){el.hidden=true;return;}
+  el.textContent=Notification.permission==="denied"
+    ?(isHe?"🔔 ההתראות חסומות לאתר, אז הטיימר לא יוכל לצלצל כשהטלפון נעול. אפשרו התראות בהגדרות הדפדפן לאתר הזה, ומומלץ להתקין את האתר כאפליקציה.":"🔔 Notifications are blocked, so the timer cannot ring while the phone is locked. Allow notifications for this site and install it as an app.")
+    :(isHe?"🔔 כדי שהטיימר יצלצל גם כשהטלפון נעול: אשרו התראות כשתתבקשו, ומומלץ להתקין את האתר כאפליקציה.":"🔔 For the timer to ring while the phone is locked: allow notifications when asked, and install the site as an app.");
+  el.hidden=false;
+}
+function checkTimerOnWake(){
+  try{
+    const sess=loadSessionState();const t=sess.activeTimer;
+    if(t?.paused||!t?.endAt)return;
+    if(state.timerEndAt&&state.timerEndAt>Date.now())return;
+    if(t.endAt<=Date.now()){if(Date.now()-t.endAt<60*60*1000)triggerTimerFinished(t.label);}
+    else if(!state.timerInterval)startTimer(Math.ceil((t.endAt-Date.now())/1000),t.label,t.endAt);
+  }catch{}
+}
+document.addEventListener("visibilitychange",()=>{if(!document.hidden){checkTimerOnWake();
+  if(!document.getElementById("cookingModeOverlay")?.classList.contains("hidden")&&"wakeLock" in navigator&&!state.wakeLock)
+    navigator.wakeLock.request("screen").then(w=>{state.wakeLock=w;}).catch(()=>{});
+}});
+addEventListener("pageshow",()=>checkTimerOnWake());
+addEventListener("hashchange",()=>{void openRecipeFromHash();});
+
 function applyCloudResume(remote){try{
   if(cloudResumeApplied||!remote||typeof remote!=="object"||Array.isArray(remote))return;
-  if(booted&&state.deck?.length)return; // r67 cloud update never replaces the card being viewed
+  // r73: apply the newer cloud place even if a deck is already shown, but
+  // never yank the screen after Meir already started interacting here.
+  const userMoved=Boolean(window.__tlUserMoved);
   const str=(v,d="")=>typeof v==="string"?v.slice(0,200):d;
   remote={...remote,view:["swipe","discover","ai","upload","favorites","shopping","account"].includes(remote.view)?remote.view:"swipe",
     deckCats:Array.isArray(remote.deckCats)?remote.deckCats.filter(x=>typeof x==="string").slice(0,20):[],
@@ -5131,11 +5248,17 @@ function applyCloudResume(remote){try{
     scrollY:Math.min(200000,Math.max(0,Number(remote.scrollY)||0)),
     scrollByView:(remote.scrollByView&&typeof remote.scrollByView==="object"&&!Array.isArray(remote.scrollByView))?remote.scrollByView:{},
     accountSection:str(remote.accountSection),topSwipeId:str(remote.topSwipeId),openRecipeId:str(remote.openRecipeId),
+    openRecipeTitle:str(remote.openRecipeTitle),continueRecipeId:str(remote.continueRecipeId),continueTitle:str(remote.continueTitle),
+    continueRecipe:(remote.continueRecipe&&typeof remote.continueRecipe==="object"&&typeof remote.continueRecipe.id==="string")?remote.continueRecipe:null,
+    activeTimer:(remote.activeTimer&&typeof remote.activeTimer==="object")?{endAt:Number(remote.activeTimer.endAt)||0,label:str(remote.activeTimer.label),paused:Boolean(remote.activeTimer.paused),leftSec:Number(remote.activeTimer.leftSec)||0}:null,
     cookStep:Number.isFinite(Number(remote.cookStep))?Math.min(200,Math.max(-1,Number(remote.cookStep))):-1};
   const local=loadSessionState();
   if(!(Number(remote.updatedAt)> (local.updatedAt||0)+1000))return;
   cloudResumeApplied=true;
-  const patch={view:remote.view,deckCats:remote.deckCats,discoverCat:remote.discoverCat,discoverArea:remote.discoverArea,discoverSort:remote.discoverSort,discoverQuery:remote.discoverQuery,favCat:remote.favCat,favSort:remote.favSort,favQuery:remote.favQuery,scrollY:remote.scrollY||0,scrollByView:remote.scrollByView||{},accountSection:remote.accountSection||"",topSwipeRecipe:remote.topSwipeId?{id:remote.topSwipeId}:null};
+  const contRec=remote.continueRecipe||(remote.continueRecipeId?{id:remote.continueRecipeId,title:remote.continueTitle}:null);
+  const patch={view:remote.view,deckCats:remote.deckCats,discoverCat:remote.discoverCat,discoverArea:remote.discoverArea,discoverSort:remote.discoverSort,discoverQuery:remote.discoverQuery,favCat:remote.favCat,favSort:remote.favSort,favQuery:remote.favQuery,scrollY:remote.scrollY||0,scrollByView:remote.scrollByView||{},accountSection:remote.accountSection||"",topSwipeRecipe:remote.topSwipeId?{id:remote.topSwipeId}:local.topSwipeRecipe,
+    continueRecipe:contRec?.id?{recipe:contRec,stepIdx:Math.max(0,remote.cookStep||0),updatedAt:Number(remote.updatedAt)}:local.continueRecipe,
+    activeTimer:remote.activeTimer?.endAt>Date.now()||remote.activeTimer?.paused?remote.activeTimer:local.activeTimer};
   sessionValue={...local,...patch,updatedAt:Number(remote.updatedAt)};sessionDirty=true;flushSessionState();
   state.deckCats=validSwipeTypes(Array.isArray(remote.deckCats)?remote.deckCats:[]);state.activeDiscoverCat=remote.discoverCat||"all";state.activeFavCat=remote.favCat||"allChoices";
   resumeSwipeId=remote.topSwipeId||"";
@@ -5144,10 +5267,12 @@ function applyCloudResume(remote){try{
   document.querySelectorAll("#discoverCategoryTabs .cat-tab").forEach(b=>b.classList.toggle("active",b.dataset.cat===state.activeDiscoverCat));
   document.querySelectorAll("#favFilterTabs .cat-tab").forEach(b=>b.classList.toggle("active",b.dataset.favCat===state.activeFavCat));
   state.pendingScrollY=remote.scrollY||0;state.scrollRestoreGuardUntil=Date.now()+4500;
-  if(booted&&remote.view&&remote.view!==state.activeView)switchView(remote.view,{preserveScroll:true,skipSave:true});
-  else if(booted)tryApplyPendingScroll();
-  const rec=remote.openRecipeId?state.savedRecipes[remote.openRecipeId]:null;
-  if(rec&&booted&&document.getElementById("recipeModalOverlay")?.classList.contains("hidden")){openRecipeModal(rec).then(()=>{if(remote.cookStep>=0&&state.currentRecipe)openCookingMode(state.currentRecipe,remote.cookStep,true);}).catch(()=>{});}
+  if(booted&&!userMoved&&remote.view&&remote.view!==state.activeView)switchView(remote.view,{preserveScroll:true,skipSave:true});
+  else if(booted&&!userMoved)tryApplyPendingScroll();
+  if(booted)renderContinueBar();
+  const rec=(remote.openRecipeId&&state.savedRecipes[remote.openRecipeId])||(remote.continueRecipe?.ingredients?.length?remote.continueRecipe:null)||(remote.openRecipeId&&state.deck?.find(r=>r.id===remote.openRecipeId))||null;
+  if(rec&&booted&&!userMoved&&remote.cookStep>=0&&document.getElementById("recipeModalOverlay")?.classList.contains("hidden")){openRecipeModal(rec).then(()=>{if(state.currentRecipe)openCookingMode(state.currentRecipe,remote.cookStep,true);}).catch(()=>{});}
+  if(remote.activeTimer?.endAt>Date.now()&&!state.timerEndAt)startTimer(Math.ceil((remote.activeTimer.endAt-Date.now())/1000),remote.activeTimer.label,remote.activeTimer.endAt);
 }catch{}}
 function saveRecipeModalSession() {
   const r = state.currentRecipe;
@@ -5163,7 +5288,9 @@ function saveRecipeModalSession() {
     compactRec.image = "";
   }
   const cookOpen = !document.getElementById("cookingModeOverlay")?.classList.contains("hidden");
+  const prevCont = loadSessionState().continueRecipe;
   saveSessionState({
+    continueRecipe: { recipe: compactRec, stepIdx: cookOpen ? state.cookStepIdx : (prevCont?.recipe?.id === r.id ? (prevCont.stepIdx || 0) : 0), updatedAt: Date.now() },
     openRecipeModal: {
       recipe: compactRec,
       scaleMode: state.scaleMode,
@@ -5590,6 +5717,7 @@ function renderRecipeModalContent() {
           ${r._translatedBy ? `<span class="badge">🌐 ${esc(r._translatedBy)}</span>` : ""}
         </div>
         <h2 style="font-size:1.6rem;font-weight:900;word-break:break-word;">${esc(r.title)}</h2>
+        <div class="modal-source-row">${recipeSourceChipHtml(r)}</div>
         ${getEnglishSubtitle(r) ? `<div id="modalEnSub" class="modal-en-sub" dir="ltr" title="לחץ להעתקת השם באנגלית">${esc(getEnglishSubtitle(r))}</div>` : ""}
         ${r.description ? `<p class="muted-text" style="margin-top:4px;">${esc(r.description)}</p>` : ""}
         ${r._exactSourceMeta&&(!r.servings||r._fixedSourceMeasures)?`<p class="muted-text">${esc(langText("הכמויות כפי שפורסמו במקור; לא בוצעה המרה לפי מספר סועדים.","Quantities are shown as published; serving rescaling is unavailable for this recipe."))}</p>`:""}
@@ -6004,7 +6132,7 @@ async function ensureCookingTranslation(r) {
   const lang=state.settings.lang;
   if (lang!=="he" || !r || isRecommendationReady(r,"he")) return true;
   const extra=document.getElementById("cookModeExtra");
-  if (extra) extra.innerHTML=`<div class="cook-translate-status" role="status">⏳ מתרגם את המתכון לעברית…</div>`;
+  if (extra) { extra.innerHTML=`<div class="cook-translate-status" role="status">⏳ מתרגם את המתכון לעברית…</div>`; extra.insertAdjacentHTML("beforeend",recipeSourceChipHtml(r)); }
   try {
     trRetryAfter=0; const ready=await prepareHebrewRecommendation(r,null,{forceFull:true});
     if (ready) {
@@ -6017,7 +6145,7 @@ async function ensureCookingTranslation(r) {
     }
     throw new Error("incomplete");
   } catch {
-    if (extra) extra.innerHTML=`<div class="cook-translate-status" role="alert">⚠️ התרגום לעברית לא הושלם. <button type="button" class="btn btn-accent" id="btnCookRetryTranslate">נסה לתרגם שוב</button></div>`;
+    if (extra) { extra.innerHTML=`<div class="cook-translate-status" role="alert">⚠️ התרגום לעברית לא הושלם. <button type="button" class="btn btn-accent" id="btnCookRetryTranslate">נסה לתרגם שוב</button></div>`; extra.insertAdjacentHTML("beforeend",recipeSourceChipHtml(r)); }
     const retryBtn=document.getElementById("btnCookRetryTranslate"); const overlay=document.getElementById("cookingModeOverlay"); if(overlay) overlay.inert=false;
     retryBtn?.addEventListener("click",async()=>{retryBtn.disabled=true;retryBtn.textContent="⏳ מתרגם…";await ensureCookingTranslation(r);});
     return false;
@@ -6050,7 +6178,7 @@ function renderCookStep() {
   const mins = detectMinutesInStep(st.text);
   if (!(state.settings.lang==="he" && r && !isRecommendationReady(r,"he"))) extra.innerHTML = mins > 0 ? `<button class="btn btn-accent" id="btnCookStepTimer">${t("startTimerBtn", mins)}</button>` : "";
   document.getElementById("btnCookStepTimer")?.addEventListener("click", () => startTimer(mins * 60, `${state.settings.lang === "en" ? "Step" : "שלב"} ${state.cookStepIdx + 1}`));
-  if(r&&recipeSourceLink(r)&&!extra.querySelector(".recipe-source-link"))extra.insertAdjacentHTML("beforeend",recipeSourceChipHtml(r));
+  if(r&&!extra.querySelector(".recipe-source-link"))extra.insertAdjacentHTML("beforeend",recipeSourceChipHtml(r));
   document.getElementById("cookPrevBtn").disabled = state.cookStepIdx === 0;
   document.getElementById("cookPrevBtn").textContent = t("cookPrev");
   document.getElementById("cookNextBtn").textContent = state.cookStepIdx === steps.length - 1 ? t("cookDone") : t("cookNext");
@@ -6106,6 +6234,8 @@ function stopTimerAlarmAndHide() {
   const stopBtn = document.getElementById("timerStopBtn");
   if (stopBtn) stopBtn.textContent = "✕";
   saveSessionState({ activeTimer: null });
+  void cancelTimerNotification();
+  const hint=document.getElementById("timerPermissionHint"); if(hint)hint.hidden=true;
 }
 
 function triggerTimerFinished(label) {
@@ -6130,13 +6260,13 @@ function triggerTimerFinished(label) {
     if (stopBtn) stopBtn.textContent = isHe ? "✓ סגור" : "✓ Done";
   }
 
-  // צלצול חוזר 4 פעמים (כל 1.7 שניות) עד לחיצה על סגור
+  // r73: ring until dismissed (max ~2 minutes), not just 4 bursts.
   let rings = 0;
   playKitchenAlarmBurst();
-  if (navigator.vibrate) navigator.vibrate([260, 120, 260, 120, 400]);
+  if (navigator.vibrate) navigator.vibrate([400, 150, 400, 150, 600]);
   state.timerRingInterval = setInterval(() => {
     rings++;
-    if (rings >= 4) {
+    if (rings >= 70) {
       clearInterval(state.timerRingInterval);
       state.timerRingInterval = null;
       return;
@@ -6148,12 +6278,9 @@ function triggerTimerFinished(label) {
   const msg = isHe ? `🔔 הטיימר הסתיים: ${label}!` : `🔔 Timer finished: ${label}!`;
   showToast(msg);
 
-  // התראת מערכת קטנה אם ניתנה הרשאה
-  if ("Notification" in window && Notification.permission === "granted") {
-    try {
-      new Notification("Meir Taste Lab 🔔", { body: msg, icon: "./icon.png" });
-    } catch {}
-  }
+  // r73: Service Worker notification (works on Android / locked phone),
+  // replacing the plain page Notification that mobile Chrome rejects.
+  void showTimerNotification(label);
 }
 
 
@@ -6167,7 +6294,8 @@ function toggleTimerPause() {
     state.timerPaused=true;
     state.timerLeftSec=Math.max(1,Math.ceil((state.timerEndAt-Date.now())/1000));
     clearInterval(state.timerInterval); state.timerInterval=null;
-    saveSessionState({activeTimer:null});
+    saveSessionState({activeTimer:{endAt:0,label:state.timerLabel,paused:true,leftSec:state.timerLeftSec}});
+    void cancelTimerNotification();
     if(btn) btn.textContent="▶";
   }
 }
@@ -6176,15 +6304,17 @@ function startTimer(sec, label, existingEndAt = null) {
   clearInterval(state.timerRingInterval);
   unlockTimerAudio();
 
-  // מבקש הרשאת התראות בצורה עדינה בהפעלת הטיימר הראשונה
+  // r73: ask clearly (in Hebrew, in the dock) so the timer can ring locked.
   if (!existingEndAt && "Notification" in window && Notification.permission === "default") {
-    Notification.requestPermission().catch(() => {});
+    Notification.requestPermission().then(() => { timerPermissionHint(); void scheduleTimerNotification(state.timerEndAt, state.timerLabel); }).catch(() => {});
   }
+  timerPermissionHint();
 
   const endAt = existingEndAt || (Date.now() + Math.max(1, Number(sec) || 60) * 1000);
   state.timerEndAt = endAt;
   state.timerLabel = label || t("timerTitle");
-  saveSessionState({ activeTimer: { endAt: state.timerEndAt, label: state.timerLabel } });
+  saveSessionState({ activeTimer: { endAt: state.timerEndAt, label: state.timerLabel, paused: false, leftSec: 0 } });
+  void scheduleTimerNotification(state.timerEndAt, state.timerLabel);
 
   const dock = document.getElementById("timerDock");
   const stopBtn = document.getElementById("timerStopBtn");
@@ -6418,23 +6548,7 @@ function renderFavoritesGridNow() {
   });
 
   const grid = document.getElementById("favoritesGrid");
-  document.getElementById("favDietNotice")?.remove();
-  if (hasActiveDietaryFilters() && state.settings.filterSaved !== false && (hiddenByDiet > 0 || state.bypassSavedDietary)) {
-    const notice = document.createElement("div");
-    notice.id = "favDietNotice";
-    notice.className = "dietary-hidden-notice";
-    notice.innerHTML = state.bypassSavedDietary
-      ? `<span>👁️ ${isHe ? "מציג זמנית גם מתכונים שאינם תואמים לסינון הכשרות/האלרגיות." : "Temporarily showing recipes outside your kosher/allergy filters."}</span>
-         <button type="button" id="btnToggleSavedDietBypass" class="btn btn-xs btn-accent">🛡️ ${isHe ? "החזר סינון" : "Re-enable Filter"}</button>`
-      : `<span>🛡️ ${isHe ? `הוסתרו ${hiddenByDiet} מתכונים שלא תואמים לסינון הכשרות/האלרגיות שלך.` : `${hiddenByDiet} saved recipes hidden by your kosher/allergy filters.`}</span>
-         <button type="button" id="btnToggleSavedDietBypass" class="btn btn-xs btn-glass">👁️ ${isHe ? "הצג זמנית" : "Show Anyway"}</button>`;
-    grid.parentNode.insertBefore(notice, grid);
-    document.getElementById("btnToggleSavedDietBypass").onclick = () => {
-      state.bypassSavedDietary = !state.bypassSavedDietary;
-      renderFavoritesGrid();
-    };
-  }
-
+  document.getElementById("favDietNotice")?.remove(); // r73: no hidden-by-filter banner (filter itself unchanged)
   const cardHtml = r => {
     const presentation = savedCardPresentation(r);
     const photo = savedCardPhoto(r);
@@ -6588,7 +6702,7 @@ let accessTimer, personalTimer, personalEpoch = 0, profileReady = false, recipes
 let profileSnapPending = false, recipesSnapPending = false;
 let remoteProfile = null, remoteRecipes = new Map(), personalPending = new Map();
 const conflictingDrafts = new Set();
-const CLOUD_RETRY_MS = [1500,5000];
+const CLOUD_RETRY_MS = [1500, 5000, 15000, 30000, 60000];
 let cloudRetryTimer = null, cloudRetryCount = 0;
 let cloudIssue = "", lastCloudSave = "", lastVerifiedCloud = 0, cloudSaveBusy = false, cloudSaveStartedAt = 0, modalWriteBase = null, editorWriteBase = null;
 let shownProfile = null;
@@ -7365,19 +7479,25 @@ function displayAccountRecipe(id, r) {
   return rec ? { ingredients: [], steps: [], prepAhead: [], description: "", image: "", ...structuredClone(rec) } : null;
 }
 function keepPending(op) {
-  if (!state.cloudLoaded || !canSync()) {
-    showToast(langText("הענן טרם נטען. לא נשמר שינוי בספר החשבון.", "Cloud data has not loaded. No account change was saved."));
-    return false;
-  }
+  // r73 Director's Cut queue: editing always works; the change is queued on
+  // the device and flushed when the cloud is verified/online.
+  if (!isAccountWorkspace()) return false;
   loadPending();
   const overlap = [...personalPending.values()].find(p => p.id === op.id && (op.id !== "profile" || p.fields.some(f => op.fields.some(g => g.key === f.key))));
   if (overlap) {
-    const withoutTime = val => val && Object.fromEntries(Object.entries(val).filter(([key])=>key!=="updatedAt"));
-    const same = op.id === "profile" ? op.fields.every(field=>overlap.fields.some(prior=>prior.key===field.key && equalData(prior.after,field.after)))
-      : equalData(withoutTime(overlap.after),withoutTime(op.after));
-    if (same && !conflictingDrafts.has(overlap.token)) return false;
-    showToast(langText("כבר יש שינוי ממתין לפריט הזה. בדקו את מצב הסנכרון בחשבון.", "There is already a pending change for this item. Check sync status in Account."));
-    return false;
+    // Merge into the queued change instead of rejecting the edit: keep the
+    // original base, take the newest value.
+    if (op.id === "profile") {
+      for (const f of op.fields) {
+        const prior = overlap.fields.find(p => p.key === f.key);
+        if (prior) prior.after = f.after; else overlap.fields.push(f);
+      }
+      try { localStorage.setItem(personalPrefix() + overlap.token, JSON.stringify(overlap)); } catch {}
+      renderAccountUI(); return true;
+    }
+    overlap.after = op.after;
+    try { localStorage.setItem(personalPrefix() + overlap.token, JSON.stringify(overlap)); } catch {}
+    renderAccountUI(); return true;
   }
   op.token = crypto.randomUUID();
   try { localStorage.setItem(personalPrefix() + op.token, JSON.stringify(op)); }
@@ -7438,7 +7558,7 @@ function saveShoppingAndSync() {
 }
 function saveUserProfileToCloud(keys) {
   if (!isAccountWorkspace()) return true;
-  if (!shownProfile || !state.cloudLoaded) {
+  if (!shownProfile) {
     showToast(langText("הענן טרם נטען. ערכו שוב לאחר טעינת ספר החשבון.", "Cloud data has not loaded. Edit again after the account cookbook loads."));
     return false;
   }
@@ -7583,20 +7703,15 @@ function openVerifiedAccount(uid) {
     return false;
   }
   try { sessionStorage.removeItem("tastelab_remembered_entry_v1"); } catch {}
-  if (restoreDeferred) {
-    // A verified reply can arrive after mobile starts rendering. Use that live
-    // verification here rather than reloading into the same slow boot again.
-    restoreDeferred = false;
-    loadAccountWorkspace(uid);
-    state.swipeHistory = [];
-    state.cms = mergeCmsConfig(designScopeIsCloud() ? (publicCms || readRaw(cmsPublicCacheKey(), {})) : readRaw(KEYS.CMS + ":local", publicCms || readRaw(cmsPublicCacheKey(), state.cms)));
-    populateSettingsUI(); applyLanguage(); applyCmsToDom(); updateCmsAdminVisibility();
-    refreshDietarySurfaces(); renderFavoritesGrid(); renderShoppingList(); renderAccountUI();
-    return true;
-  }
+  // r73 Director's Cut pattern: open the account book in place, never reload
+  // (a reload lost the exact screen/recipe/step Meir was on).
+  restoreDeferred = false;
   flushSessionState();
-  try { sessionStorage.setItem("tastelab_cloud_entry_view_r11", state.activeView); } catch {}
-  location.reload();
+  loadAccountWorkspace(uid);
+  state.cms = mergeCmsConfig(designScopeIsCloud() ? (publicCms || readRaw(cmsPublicCacheKey(), {})) : readRaw(KEYS.CMS + ":local", publicCms || readRaw(cmsPublicCacheKey(), state.cms)));
+  populateSettingsUI(); applyLanguage(); applyCmsToDom(); updateCmsAdminVisibility();
+  refreshDietarySurfaces(); renderFavoritesGrid(); renderShoppingList(); renderAccountUI(); renderContinueBar();
+  if (state.activeView === "swipe" && state.deck.length) renderSwipeDeck();
   return true;
 }
 function maybeAutoOpenAccount() {
@@ -7627,13 +7742,15 @@ function initFirebase() {
       import("https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js")
     ]);
     ({ initializeApp } = app);
-    ({ getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, signOut, onAuthStateChanged } = auth);
+    ({ getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, signOut, onAuthStateChanged, setPersistence, browserLocalPersistence } = auth);
     ({ initializeFirestore, memoryLocalCache, persistentLocalCache, persistentMultipleTabManager, doc, setDoc, deleteDoc, getDoc, collection, onSnapshot, runTransaction, getDocFromServer, getDocsFromServer, serverTimestamp } = fire);
     cloudProject = String(cfg.projectId);
     state.fbApp = initializeApp(cfg);
     state.auth = getAuth(state.fbApp);
-    try { state.db = initializeFirestore(state.fbApp, { localCache: persistentLocalCache(), experimentalForceLongPolling: true }) /* r62 Director exact: force long polling, mobile WebChannel hangs without it */; }
-    catch { state.db = initializeFirestore(state.fbApp, { localCache: memoryLocalCache(), experimentalForceLongPolling: true }); }
+    try { void setPersistence(state.auth, browserLocalPersistence).catch(() => {}); } catch {}
+    try { state.db = initializeFirestore(state.fbApp, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }), experimentalForceLongPolling: true }); }
+    catch { try { state.db = initializeFirestore(state.fbApp, { localCache: persistentLocalCache(), experimentalForceLongPolling: true }); }
+      catch { state.db = initializeFirestore(state.fbApp, { localCache: memoryLocalCache(), experimentalForceLongPolling: true }); } }
     subscribeCmsFromCloud();
     getRedirectResult(state.auth).then(r=>{if(r?.user)showToast(langText('הכניסה הצליחה. פותח את ספר החשבון אחרי בדיקת ההרשאה.','Signed in. Opening your account cookbook after the access check.'));}).catch(e=>{if(e?.code&&e.code!=='auth/no-auth-event')showToast(langText('כניסת Google במובייל לא הושלמה ('+e.code+'). נסו שוב בדפדפן Chrome רגיל, לא בתוך אפליקציה.','Mobile Google sign-in did not finish ('+e.code+'). Retry in regular Chrome, not inside an app.'));});
     return new Promise(resolve => {
@@ -7762,7 +7879,9 @@ function leaveCloudWorkspace() {
 function loadAccountWorkspace(uid) {
 
   stopKeySync({forget:true}); legacyKeyStatus = 'idle';
-  cancelSwipeContinuation(); swipeSearchRun=null; state.deckAbortCtrl?.abort(); state.deckReqSeq++; state.isLoadingDeck=false; state.deck=[]; swipeTerminal=""; resumeSwipeId="";
+  cancelSwipeContinuation(); swipeSearchRun=null; state.deckAbortCtrl?.abort(); state.deckReqSeq++; state.isLoadingDeck=false; swipeTerminal="";
+  // r73: keep the card Meir is looking at; only seed the resume id if empty.
+  if (!state.deck.length) resumeSwipeId = loadSessionState().topSwipeRecipe?.id || "";
   workspace = uid;
   const prefix = `tastelab:v2:${cloudProject}:${workspace}:`;
   hasPreviousAccountCopy = [KEYS.SAVED, KEYS.SHOPPING, KEYS.SETTINGS].some(k => hasStoredValue(prefix + k));
@@ -7782,6 +7901,45 @@ function loadAccountWorkspace(uid) {
   startCloudListeners(uid);
   if (booted) refreshProviderKeyFields();
   startKeySync();
+}
+
+// r73 Director's Cut fast pull: read profile+recipes over Firestore REST
+// (ID token, hard timeout), falling back to the SDK reads below.
+function fsRestValue(v){
+  if(!v||typeof v!=="object")return null;
+  if("nullValue" in v)return null;
+  if("booleanValue" in v)return Boolean(v.booleanValue);
+  if("integerValue" in v)return Number(v.integerValue);
+  if("doubleValue" in v)return Number(v.doubleValue);
+  if("stringValue" in v)return String(v.stringValue);
+  if("timestampValue" in v)return String(v.timestampValue);
+  if("mapValue" in v)return fsRestFields(v.mapValue?.fields||{});
+  if("arrayValue" in v)return (v.arrayValue?.values||[]).map(fsRestValue);
+  return null;
+}
+function fsRestFields(fields){return Object.fromEntries(Object.entries(fields||{}).map(([k,v])=>[k,fsRestValue(v)]));}
+async function fsRestGet(path,timeoutMs){
+  const user=state.auth?.currentUser;if(!user||!cloudProject)throw Error("no-auth");
+  const token=await user.getIdToken();
+  const ctrl=new AbortController();const timer=setTimeout(()=>ctrl.abort(),timeoutMs);
+  try{
+    const res=await fetch(`https://firestore.googleapis.com/v1/projects/${encodeURIComponent(cloudProject)}/databases/(default)/documents/${path}`,
+      {headers:{Authorization:`Bearer ${token}`},signal:ctrl.signal});
+    if(res.status===404)return null;
+    if(!res.ok){const e=Error("rest-"+res.status);e.code=res.status===403?"permission-denied":"unavailable";throw e;}
+    return await res.json();
+  }finally{clearTimeout(timer);}
+}
+async function fsRestProfile(uid){const doc=await fsRestGet(`users/${encodeURIComponent(uid)}`,5000);return doc?fsRestFields(doc.fields||{}):null;}
+async function fsRestRecipes(uid){
+  const out=new Map();let pageToken="";
+  for(let page=0;page<12;page++){
+    const q=`users/${encodeURIComponent(uid)}/recipes?pageSize=300${pageToken?`&pageToken=${encodeURIComponent(pageToken)}`:""}`;
+    const data=await fsRestGet(q,7000);if(!data)break;
+    for(const d of data.documents||[]){const id=String(d.name||"").split("/").pop();if(validRecipeId(id))out.set(id,fsRestFields(d.fields||{}));}
+    pageToken=data.nextPageToken||"";if(!pageToken)break;
+  }
+  return out;
 }
 
 function startCloudListeners(uid) {
@@ -7819,12 +7977,16 @@ function startCloudListeners(uid) {
       const wait = Math.min(60000, 8000 * 2 ** Math.min(3, window.__tlCloudRetry - 1));
       setTimeout(() => { if (canSync() && !state.cloudLoaded) startCloudListeners(uid); }, wait); }
   }, 8000);
-  // Fast parallel server reads; onSnapshot below keeps live updates.
-  Promise.allSettled([getDocFromServer(doc(state.db, "users", uid)), getDocsFromServer(collection(state.db, "users", uid, "recipes"))]).then(([prof, recs]) => {
+  // r73: REST fast pull first (Director's Cut), SDK server reads as fallback;
+  // onSnapshot below keeps live updates either way.
+  const sdkProfile=async()=>{const v=await getDocFromServer(doc(state.db,"users",uid));return v.exists()?v.data():null;};
+  const sdkRecipes=async()=>{const v=await getDocsFromServer(collection(state.db,"users",uid,"recipes"));return new Map(v.docs.filter(d=>validRecipeId(d.id)).map(d=>[d.id,d.data()]));};
+  const restOrSdk=async(restFn,sdkFn)=>{try{return await restFn();}catch(e){if(e?.code==="permission-denied")throw e;return sdkFn();}};
+  Promise.allSettled([restOrSdk(()=>fsRestProfile(uid),sdkProfile),restOrSdk(()=>fsRestRecipes(uid),sdkRecipes)]).then(([prof, recs]) => {
     if (!current()) return;
-    if (prof.status === 'fulfilled') { const data = prof.value.exists() ? prof.value.data() : null; const fp = !profileReady; const ch = fp || !equalData(data, remoteProfile); remoteProfile = data; profileReady = profileOnline = true; profileServerAt = Date.now(); ready(ch, true, fp); }
+    if (prof.status === 'fulfilled') { const data = prof.value; const fp = !profileReady; const ch = fp || !equalData(data, remoteProfile); remoteProfile = data; profileReady = profileOnline = true; profileServerAt = Date.now(); ready(ch, true, fp); }
     else if (!profileReady) failed("profile", prof.reason);
-    if (recs.status === 'fulfilled') { const data = new Map(recs.value.docs.filter(d => validRecipeId(d.id)).map(d => [d.id, d.data()])); const ch = !recipesReady || data.size !== remoteRecipes.size; remoteRecipes = data; recipesReady = recipesOnline = true; recipesServerAt = Date.now(); ready(ch, true); }
+    if (recs.status === 'fulfilled') { const data = recs.value; const ch = !recipesReady || data.size !== remoteRecipes.size; remoteRecipes = data; recipesReady = recipesOnline = true; recipesServerAt = Date.now(); ready(ch, true); }
     else if (!recipesReady) failed("recipes", recs.reason);
   });
   state.unsubUser = onSnapshot(doc(state.db, "users", uid), { includeMetadataChanges: true }, snap => {
@@ -8533,6 +8695,7 @@ function switchView(name, { preserveScroll = false, skipSave = false, fromBack =
   if (name === "account") { populateSettingsUI(); renderAccountUI(); }
   else maskProviderInputs();
   if (state.liveEditMode) mountVisualTargets();
+  renderContinueBar();
 }
 
 function closeModal(id, { fromBack = false, skipHistoryBack = false } = {}) {
@@ -8550,6 +8713,7 @@ function closeModal(id, { fromBack = false, skipHistoryBack = false } = {}) {
     saveRecipeModalSession();
   }
   if (wasOpen && !fromBack && !skipHistoryBack) popModalHistoryIfTop(id);
+  renderContinueBar();
 }
 function bindAccessibleDialogs() {
   const selectors = ["recipeModalOverlay", "cookingModeOverlay", "cmsStudioModal", "legalModalOverlay", "workspaceLoading"];
@@ -8588,7 +8752,7 @@ function bindAccessibleDialogs() {
 
 // Only a worker that finished installing a verified, complete shell can request a refresh.
 let newestSiteRelease = window.tasteLabActiveRelease || '', siteUpdateTimer = null, siteUpdateDismissed = false, siteReloadStarted = false;
-const APP_RELEASE = 'r72';
+const APP_RELEASE = 'r73';
 const lastSiteUpdateJump = 'tastelab:last-update-jump';
 function hasUpdateSensitiveWork() {
   if (hasOpenBookWork() || signInBusy || keyEnrollBusy || keyQueueBusy || cloudSaveBusy || providerTestBusy || swipeStageBusy || state.timerEndAt > Date.now()) return true;
@@ -8959,7 +9123,7 @@ function bindEvents() {
   document.getElementById("cookPrevBtn").onclick = () => { if (state.cookStepIdx > 0) { state.cookStepIdx--; renderCookStep(); } };
   document.getElementById("cookNextBtn").onclick = () => {
     if (state.cookStepIdx < (state.currentRecipe?.steps?.length || 1) - 1) { state.cookStepIdx++; renderCookStep(); }
-    else { closeModal("cookingModeOverlay"); showToast("🎉 בתיאבון!"); }
+    else { saveSessionState({ continueRecipe: null }); closeModal("cookingModeOverlay"); showToast("🎉 בתיאבון!"); renderContinueBar(); }
   };
   document.getElementById("timerAddMinBtn").onclick = () => {
     if (state.timerEndAt > Date.now()) {
@@ -11035,16 +11199,14 @@ function initFullCmsEngine() {
   try { requested = JSON.parse(getCloudTab()); } catch {}
   const restoreAccount = navigator.onLine && Array.isArray(requested) && requested.length === 2 && requested[0] === getFbCfg()?.projectId;
   if (restoreAccount) {
-    const cloudReady = initFirebase();
+    // r73 Director's Cut pattern: render local data immediately, never block
+    // boot on the cloud; the account book merges in place when verified.
+    restoreDeferred = true;
     const header = document.getElementById("syncBadge");
     if (header) header.textContent = langText("● בודק גישה לענן", "● Checking cloud access");
-    let timer;
-    const timeout = new Promise(resolve => { timer = setTimeout(() => resolve(false), 2500); }); // r65 local-first boot, cloud opens in background
-    const ready = await Promise.race([cloudReady, timeout]);
-    clearTimeout(timer);
-    if (navigator.onLine && ready && authEligible && state.user?.uid === requested[1] && cloudProject === requested[0]) loadAccountWorkspace(requested[1]);
-    else if (["signed-out","no-approval","suspended","unverified"].includes(cloudAccessState)) setCloudTab("");
-    else restoreDeferred = true;
+    void initFirebase();
+  } else if (navigator.onLine) {
+    void initFirebase(); // start SDK+auth immediately, in parallel with render
   }
   state.cms = mergeCmsConfig(designScopeIsCloud() ? (publicCms || readRaw(cmsPublicCacheKey(), {})) : readRaw(KEYS.CMS + ":local", publicCms || readRaw(cmsPublicCacheKey(), state.cms)));
   hasPreviousLocalCopy = [KEYS.SAVED, KEYS.SHOPPING, KEYS.SETTINGS].some(hasStoredValue);
@@ -11099,15 +11261,9 @@ function initFullCmsEngine() {
   window.addEventListener("pageshow", e => { if (e.persisted) { resumeCloud(); resumeSwipe(); } });
   if ("scrollRestoration" in history) history.scrollRestoration = "manual";
   const sess = loadSessionState();
-  try { if (sessionStorage.getItem("mcc_workspace_entry_v2")) { Object.assign(sess, { view: "account", scrollY: 0, openRecipeModal: null, cookingMode: null }); sessionStorage.removeItem("mcc_workspace_entry_v2"); } } catch {}
-
-  try {
-    const entry = sessionStorage.getItem("tastelab_cloud_entry_view_r11");
-    sessionStorage.removeItem("tastelab_cloud_entry_view_r11");
-    if (isAccountWorkspace() && ["account", "swipe", "discover", "favorites", "shopping", "ai", "upload"].includes(entry)) {
-      Object.assign(sess, { view: entry, scrollY: 0, openRecipeModal: null, cookingMode: null });
-    }
-  } catch {}
+  // r73: reopen exactly where Meir stopped. No forced account/favorites
+  // screen and no clearing the open recipe/cooking step on boot.
+  try { sessionStorage.removeItem("mcc_workspace_entry_v2"); sessionStorage.removeItem("tastelab_cloud_entry_view_r11"); } catch {}
   state.deckCats = sess.deckCats;
   state.activeDiscoverCat = sess.discoverCat;
   state.activeFavCat = sess.favCat;
@@ -11154,7 +11310,7 @@ function initFullCmsEngine() {
 
   const rememberedRecipe = safeRecipeForDisplay(sess.openRecipeModal?.recipe?.id, sess.openRecipeModal?.recipe);
   const openOnBoot = rememberedRecipe?.source === "starter" || String(rememberedRecipe?.id).startsWith("starter_")
-    ? state.savedRecipes[rememberedRecipe.id] || getActiveStarterRecipes().find(r => r.id === rememberedRecipe.id) : rememberedRecipe;
+    ? state.savedRecipes[rememberedRecipe.id] || getActiveStarterRecipes().find(r => r.id === rememberedRecipe.id) || rememberedRecipe : rememberedRecipe;
   if (openOnBoot && isRecipeAllowedByDietary(openOnBoot) && !dietaryProfilePending()) {
     openRecipeModal(openOnBoot, sess.openRecipeModal).then(() => {
       if (sess.cookingMode?.open && state.currentRecipe) {
@@ -11163,12 +11319,22 @@ function initFullCmsEngine() {
     }).catch(() => closeModal("recipeModalOverlay", { skipHistoryBack: true }));
   }
 
-  if (sess.activeTimer?.endAt) {
+  if (sess.activeTimer?.paused && sess.activeTimer.leftSec > 0) {
+    state.timerLabel = sess.activeTimer.label || t("timerTitle"); state.timerLeftSec = sess.activeTimer.leftSec; state.timerPaused = true;
+    const dock = document.getElementById("timerDock");
+    if (dock) { dock.classList.remove("hidden", "is-finished");
+      document.getElementById("timerLabel").textContent = state.timerLabel;
+      const m = String(Math.floor(state.timerLeftSec / 60)).padStart(2, "0"), s2 = String(state.timerLeftSec % 60).padStart(2, "0");
+      document.getElementById("timerDisplay").textContent = `${m}:${s2}`;
+      const pb = document.getElementById("timerPauseBtn"); if (pb) pb.textContent = "▶"; }
+  } else if (sess.activeTimer?.endAt) {
     const remMs = sess.activeTimer.endAt - Date.now();
     if (remMs > 0) startTimer(Math.ceil(remMs / 1000), sess.activeTimer.label, sess.activeTimer.endAt);
-    else if (remMs > -15 * 60 * 1000) triggerTimerFinished(sess.activeTimer.label);
+    else if (remMs > -60 * 60 * 1000) triggerTimerFinished(sess.activeTimer.label);
     else saveSessionState({ activeTimer: null });
   }
+  renderContinueBar();
+  void openRecipeFromHash();
   if (!state.isAdmin && state.cms?.legal?.showPopupToGuests !== false && readRaw(KEYS.LEGAL, null) !== 1 && !openOnBoot) {
     document.getElementById("legalModalOverlay").classList.remove("hidden");
   }
@@ -11177,7 +11343,7 @@ function initFullCmsEngine() {
   document.getElementById("bootFallback").hidden = true;
   if (damagedLocalKeys.size) document.getElementById("localRecoveryNotice").hidden = false;
   const startBackground = () => {
-    if (navigator.onLine && (!restoreAccount || !state.auth)) void initFirebase();
+    if (navigator.onLine && !state.auth) void initFirebase();
     maybeAutoOpenAccount();
     const fonts = document.createElement("link");
     fonts.rel = "stylesheet";
@@ -11185,8 +11351,7 @@ function initFullCmsEngine() {
     fonts.media = "print"; fonts.onload = () => { fonts.media = "all"; };
     document.head.append(fonts);
   };
-  if (typeof requestIdleCallback === "function") requestIdleCallback(startBackground, { timeout: 1200 });
-  else setTimeout(startBackground, 50);
+  startBackground();
 })().catch(error => {
   console.error("TasteLab startup failed:", error);
   document.getElementById("bootFallback").hidden = false;

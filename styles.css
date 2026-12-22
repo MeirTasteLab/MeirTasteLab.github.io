@@ -1719,3 +1719,16 @@ body.live-edit-mode #cardStack .top-card .card-poster-bg { pointer-events: auto;
   .recipe-img-wrap .saved-photo-note{padding:2.2rem 6px .6rem}
   .ai-generate-btn{max-inline-size:100%;white-space:normal;overflow-wrap:anywhere;min-block-size:44px;line-height:1.25}
 }
+
+/* r73: continue-recipe bar, always-clickable source, timer hint */
+.continue-recipe-bar{display:flex;align-items:center;gap:8px;margin:10px auto 4px;max-width:880px;padding:8px 10px;border-radius:16px;border:1.5px solid var(--accent);position:relative;z-index:5}
+.continue-recipe-main{flex:1;text-align:start;background:none;border:none;color:var(--text);font:inherit;font-weight:800;cursor:pointer;padding:8px 6px;min-height:44px}
+.continue-recipe-main:hover{text-decoration:underline}
+.recipe-source-chip{font-size:.78rem;color:var(--accent,#f5c518);opacity:1;font-weight:700}
+a.recipe-source-chip{text-decoration:underline;text-underline-offset:3px;cursor:pointer;padding-block:4px}
+a.recipe-source-chip:hover,a.recipe-source-chip:focus-visible{filter:brightness(1.2)}
+.recipe-source-credit{font-size:.85rem;opacity:1;color:var(--text)}
+.recipe-source-credit a{color:var(--accent,#f5c518);font-weight:800;text-decoration:underline;text-underline-offset:3px}
+.modal-source-row{margin:6px 0 2px}
+.timer-dock{flex-wrap:wrap}
+.timer-permission-hint{flex-basis:100%;font-size:.78rem;line-height:1.45;color:#fde68a}
