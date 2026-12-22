@@ -121,8 +121,12 @@ const DEFAULT_FIREBASE_CONFIG = {
   measurementId: "G-5CTL6XPESP"
 };
 
-const ADMIN_ROLES = "tasteLabAdminsV1";
+const ADMIN_ROLES = "tasteLabAdminsV1"; // legacy read-compat only; admin is by email (r74)
 const CLOUD_ACCESS = "tasteLabCloudAccessV1";
+// r74: identity exactly like Director's Cut — admin by email,
+// approved users via allowedUsers/{email}, new users request pending.
+const ADMIN_EMAILS = ["meirhadad74@gmail.com", "meirhadad75@gmail.com"];
+const isAdminEmail = email => ADMIN_EMAILS.includes(String(email || "").toLowerCase());
 const UID_PATTERN = /^[a-zA-Z0-9_-]{1,128}$/;
 const KEYS = {
   SAVED: "mcc_saved_recipes_v1",
@@ -6697,6 +6701,7 @@ function getFbCfg() {
 // Both the profile and recipe collection must be acknowledged by the server before
 // this workspace accepts edits. Cache snapshots never establish a write base.
 let cloudAccessState = "checking", cloudAccessError = "", cloudAccessSource = "", cloudDataError = "";
+let unsubAdminUsers = null, adminUsers = [], lastNotifiedPendingCount = 0; // r74 Director's Cut admin panel
 let stopPersonalReads = () => {}, refreshAccess = () => {};
 let accessTimer, personalTimer, personalEpoch = 0, profileReady = false, recipesReady = false, profileOnline = false, recipesOnline = false, profileServerAt = 0, recipesServerAt = 0;
 let profileSnapPending = false, recipesSnapPending = false;
@@ -7777,33 +7782,67 @@ function initFirebase() {
           if (booted) renderAccountUI();
           resolve(false); return;
         }
-        const refs = [doc(state.db, CLOUD_ACCESS, u.uid), doc(state.db, ADMIN_ROLES, u.uid), doc(state.db, "allowedUsers", u.email.toLowerCase())];
-        const checked = new Map(); checked.set(0,{data:null}); /* r60 verified Google = own data immediately, background checks only */
+        const emailLower = u.email.toLowerCase();
+        const emailAdmin = isAdminEmail(emailLower);
+        const refs = [doc(state.db, CLOUD_ACCESS, u.uid), doc(state.db, "allowedUsers", emailLower)];
+        const checked = new Map();
+        let pendingCreateAttempted = false, approvedTouchAttempted = false, adminTouchAttempted = false;
+        // Director's Cut: admin's own allowedUsers doc is kept approved.
+        const touchAdminDoc = data => {
+          if (adminTouchAttempted || !emailAdmin || data?.status === "approved") return;
+          adminTouchAttempted = true;
+          setDoc(refs[1], { email: emailLower, uid: u.uid,
+            displayName: u.displayName ? String(u.displayName).slice(0, 300) : "",
+            photoURL: u.photoURL && u.photoURL.length <= 1500 ? u.photoURL : "",
+            status: "approved", updatedAt: new Date().toISOString() }, { merge: true }).catch(() => {});
+        };
+        // Director's Cut flow: a new non-admin user creates their own
+        // allowedUsers pending request once; the site keeps working locally.
+        const ensurePendingRequest = () => {
+          if (pendingCreateAttempted || emailAdmin) return;
+          pendingCreateAttempted = true;
+          const photo = u.photoURL && u.photoURL.length <= 1500 ? u.photoURL : null;
+          runTransaction(state.db, async tx => {
+            const snap = await tx.get(refs[1]);
+            if (snap.exists()) return;
+            tx.set(refs[1], { email: emailLower, uid: u.uid,
+              displayName: u.displayName ? String(u.displayName).slice(0, 300) : null,
+              photoURL: photo, status: "pending",
+              requestedAt: serverTimestamp(), updatedAt: serverTimestamp() });
+          }).then(() => {
+            if (request !== seq) return;
+            if (!checked.get(1)?.data) { checked.set(1, { data: { email: emailLower, uid: u.uid, status: "pending" } }); update(); }
+          }).catch(e => {
+            if (request !== seq) return;
+            checked.set(1, { err: e?.code || "unavailable" }); update();
+          });
+        };
+        // Approved user keeps uid/displayName/photoURL fresh (rules allow only these).
+        const touchApprovedDoc = data => {
+          if (approvedTouchAttempted || emailAdmin) return;
+          if (data.uid === u.uid && (data.displayName || null) === (u.displayName || null)
+            && (data.photoURL || null) === (u.photoURL || null)) return;
+          approvedTouchAttempted = true;
+          const photo = u.photoURL && u.photoURL.length <= 1500 ? u.photoURL : null;
+          setDoc(refs[1], { uid: u.uid,
+            displayName: u.displayName ? String(u.displayName).slice(0, 300) : null,
+            photoURL: photo, updatedAt: serverTimestamp() }, { merge: true }).catch(() => {});
+        };
         const update = () => {
           if (request !== seq) return;
-          const [access, role, legacy] = [0, 1, 2].map(i => checked.get(i));
-          const admin = Boolean(role?.data?.enabled === true && Object.keys(role.data).length === 1);
-          roleReadState = admin ? "admin" : role?.err ? "denied" : role ? "missing" : "checking";
-          const inherited = legacy?.data?.status === "approved" && (!Object.hasOwn(legacy.data, "uid") || legacy.data.uid === u.uid);
+          const [access, legacy] = [0, 1].map(i => checked.get(i));
+          const admin = emailAdmin;
+          roleReadState = admin ? "admin" : "missing";
           let status = "checking", reason = "", source = "";
-          if (access?.err && !checked.get(3)) {
-            // Probe doc may be blocked by unpublished rules while own data is
-            // readable. Verified Google sign-in + own-doc read = approved.
-            checked.set(3, {pending:true});
-            getDocFromServer(doc(state.db, "users", u.uid)).then(() => {
-              if (request !== seq) return;
-              checked.set(0, {data:null}); checked.set(3, {ok:true}); update();
-            }).catch(e2 => {
-              if (request !== seq) return;
-              checked.set(3, {err:e2?.code||"unavailable"}); update();
-            });
-            status = "checking";
-          }
-          else if (access?.err) { status = "check-failed"; reason = checked.get(3)?.err || access.err; source = CLOUD_ACCESS; }
-          else if (access?.data) status = access.data.status === "approved" ? "approved" : access.data.status === "suspended" ? "suspended" : "no-approval";
-          // Automatic: a verified Google sign-in is enough for the user's own
-          // private data. Only an explicit suspension blocks access.
-          else if (access) status = "approved";
+          if (!emailAdmin && access?.data?.status === "suspended") status = "suspended";
+          else if (emailAdmin) { status = "approved"; if (legacy && !legacy.err) touchAdminDoc(legacy.data); } // admin enters immediately
+          else if (!access || !legacy) status = "checking";
+          else if (access.err || legacy.err) { status = "check-failed"; reason = legacy.err || access.err; source = legacy.err ? "allowedUsers" : CLOUD_ACCESS; }
+          else if (legacy.data?.status === "approved") { status = "approved"; touchApprovedDoc(legacy.data); }
+          else if (legacy.data?.status === "pending") status = "pending-approval";
+          else if (legacy.data?.status === "rejected") status = "no-approval";
+          else if (!legacy.data) { status = "pending-approval"; ensurePendingRequest(); }
+          else status = "no-approval";
           if (status !== "checking") { clearTimeout(accessTimer); if (status === "approved") window.__tlAccessRetry = 0; }
           cloudAccessState = status;
           cloudAccessError = reason; cloudAccessSource = source;
@@ -7816,19 +7855,20 @@ function initFirebase() {
             if (booted) refreshProviderKeyFields();
             stopPersonalReads();if (booted && state.activeView==="swipe")renderSwipeDeck();
           }
-          if (isAccountWorkspace() && ["suspended", "no-approval"].includes(status)) { leaveCloudWorkspace(); resolve(false); return; }
+          if (isAccountWorkspace() && ["suspended", "no-approval", "pending-approval"].includes(status)) { leaveCloudWorkspace(); resolve(false); return; }
           if (state.isApproved && !wasActive) {
             startCloudListeners(u.uid);
             if (booted) refreshProviderKeyFields();
             startKeySync();
           }
+          if (state.isAdmin) startAdminUsersListener(); else stopAdminUsersListener();
           if (booted) { renderAccountUI(); updateCmsAdminVisibility(); }
           if (status !== "checking") {
-            if (["suspended","no-approval"].includes(status) && restoreDeferred) { restoreDeferred = false; setCloudTab(""); refreshDietarySurfaces(); }
+            if (["suspended","no-approval","pending-approval"].includes(status) && restoreDeferred) { restoreDeferred = false; setCloudTab(""); refreshDietarySurfaces(); }
             maybeAutoOpenAccount(); resolve(authEligible);
           }
         };
-        update(); /* r60 immediate approval, background suspension check may revoke */
+        update(); /* r74: admin approved immediately; others wait for allowedUsers */
         accessTimer = setTimeout(() => {
           if (request === seq && cloudAccessState === "checking") {
             // Mobile networks are slow: keep checking + retry, show local data meanwhile.
@@ -7838,13 +7878,13 @@ function initFirebase() {
             setTimeout(() => { if (state.auth?.currentUser?.uid === u.uid && cloudAccessState !== "approved") refreshAccess(); }, Math.min(30000, 5000 * window.__tlAccessRetry));
           }
         }, 8000);
-        // Fast path: parallel server reads, approve on own-doc read; admin/legacy stay background.
-        Promise.allSettled([getDocFromServer(refs[0]), getDocFromServer(doc(state.db, "users", u.uid))]).then(([a, own]) => {
+        // Fast path: parallel server reads of suspension + approval docs.
+        Promise.allSettled(refs.map(ref => getDocFromServer(ref))).then(results => {
           if (request !== seq) return;
-          if (a.status === 'fulfilled') checked.set(0, { data: a.value.exists() ? a.value.data() : null });
-          else if (own.status === 'fulfilled') { checked.set(0, { data: null }); checked.set(3, { ok: true }); }
-          else checked.set(0, { err: own.reason?.code || a.reason?.code || 'unavailable' });
-          if (own.status === 'rejected' && a.status === 'fulfilled' && !a.value.exists()) { checked.set(0, { err: own.reason?.code || 'unavailable' }); checked.set(3, { err: own.reason?.code || 'unavailable' }); }
+          results.forEach((r, i) => {
+            if (r.status === 'fulfilled') checked.set(i, { data: r.value.exists() ? r.value.data() : null });
+            else if (!checked.get(i)?.data) checked.set(i, { err: r.reason?.code || 'unavailable' });
+          });
           update();
         });
         const unsubs = refs.map((ref, i) => onSnapshot(ref, { includeMetadataChanges: true }, snap => {
@@ -8021,6 +8061,73 @@ stopPersonalReads = () => {
   state.cloudLoaded = profileReady = recipesReady = profileOnline = recipesOnline = profileSnapPending = recipesSnapPending = cloudSaveBusy = false; profileServerAt = recipesServerAt = 0;
 };
 
+// r74 Director's Cut admin panel: live allowedUsers list, approve/reject/delete,
+// toast when new pending requests arrive. Admin only; never reads private books.
+function stopAdminUsersListener() {
+  unsubAdminUsers?.(); unsubAdminUsers = null; adminUsers = []; lastNotifiedPendingCount = 0;
+  document.getElementById("adminUsersList")?.replaceChildren();
+}
+function startAdminUsersListener() {
+  if (!state.isAdmin || !state.db || unsubAdminUsers) return;
+  unsubAdminUsers = onSnapshot(collection(state.db, "allowedUsers"), snap => {
+    if (!state.isAdmin) { stopAdminUsersListener(); return; }
+    adminUsers = (snap.docs || []).map(d => ({ emailId: d.id, ...d.data() }))
+      .sort((a, b) => String(b.updatedAt || b.requestedAt || "").localeCompare(String(a.updatedAt || a.requestedAt || "")));
+    renderAdminUsersPanel();
+    const pendingCnt = adminUsers.filter(u => u.status === "pending").length;
+    if (pendingCnt > lastNotifiedPendingCount && lastNotifiedPendingCount >= 0 && booted)
+      showToast(langText(`🛡️ יש ${pendingCnt} בקשות הצטרפות ממתינות לאישורך במסך "חשבון"`, `🛡️ ${pendingCnt} join requests are waiting for your approval in Account`));
+    lastNotifiedPendingCount = pendingCnt;
+  }, () => {});
+}
+function renderAdminUsersPanel() {
+  const listEl = document.getElementById("adminUsersList");
+  const summary = document.getElementById("adminUsersSummary");
+  if (!listEl || !state.isAdmin) return;
+  const counts = { pending: 0, approved: 0, rejected: 0 };
+  adminUsers.forEach(u => { if (counts[u.status] !== undefined) counts[u.status]++; });
+  if (summary) summary.textContent = counts.pending > 0
+    ? langText(`🟡 ${counts.pending} ממתינים • 🟢 ${counts.approved} מאושרים`, `🟡 ${counts.pending} pending • 🟢 ${counts.approved} approved`)
+    : langText(`🟢 ${counts.approved} מאושרים • אין ממתינים`, `🟢 ${counts.approved} approved • none pending`);
+  if (!adminUsers.length) { listEl.innerHTML = `<p class="muted-text">${langText("אין משתמשים ברשימה.", "No users in the list.")}</p>`; return; }
+  listEl.innerHTML = adminUsers.map(u => {
+    const email = String(u.email || u.emailId || "").toLowerCase();
+    const isSelf = email === String(state.user?.email || "").toLowerCase();
+    const badge = u.status === "approved" ? "🟢 מאושר" : u.status === "rejected" ? "🔴 חסום" : "🟡 ממתין לאישור";
+    return `<div class="admin-user-row" style="display:flex;justify-content:space-between;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid rgba(255,255,255,.08)">
+      <div style="min-width:0"><strong>${esc(u.displayName || email)}</strong>${isSelf ? " 👑 אדמין" : ""} <span>${badge}</span>
+      <div class="muted-text" dir="ltr" style="text-align:right">${esc(email)}</div></div>
+      <div class="btn-row" style="flex-shrink:0">
+        ${u.status !== "approved" ? `<button type="button" class="btn btn-sm btn-success" data-adm-approve="${esc(email)}">✅ אשר</button>` : ""}
+        ${!isSelf && u.status !== "rejected" ? `<button type="button" class="btn btn-sm btn-danger" data-adm-reject="${esc(email)}">🚫 חסום</button>` : ""}
+        ${!isSelf ? `<button type="button" class="btn btn-sm btn-glass" data-adm-delete="${esc(email)}">🗑️</button>` : ""}
+      </div></div>`;
+  }).join("");
+  listEl.querySelectorAll("[data-adm-approve]").forEach(b => b.onclick = () => setUserAccessStatus(b.dataset.admApprove, "approved"));
+  listEl.querySelectorAll("[data-adm-reject]").forEach(b => b.onclick = () => setUserAccessStatus(b.dataset.admReject, "rejected"));
+  listEl.querySelectorAll("[data-adm-delete]").forEach(b => b.onclick = () => deleteUserAccess(b.dataset.admDelete));
+}
+async function setUserAccessStatus(emailRaw, newStatus) {
+  if (!state.isAdmin || !state.db) return;
+  const email = String(emailRaw || "").trim().toLowerCase();
+  if (!/^[^@/\s]+@[^@/\s]+\.[^@/\s]+$/.test(email) || email.length > 254) return;
+  if (newStatus !== "approved" && email === String(state.user?.email || "").toLowerCase()) return;
+  try {
+    await setDoc(doc(state.db, "allowedUsers", email), {
+      email, status: newStatus,
+      reviewedBy: String(state.user.email || "").toLowerCase(),
+      updatedAt: new Date().toISOString()
+    }, { merge: true });
+    showToast(newStatus === "approved" ? langText(`✅ המשתמש ${email} אושר!`, `✅ ${email} approved!`) : langText(`🚫 המשתמש ${email} נחסם`, `🚫 ${email} blocked`));
+  } catch (err) { showToast(langText(`שגיאה בעדכון הרשאה: ${err.code || err.message}`, `Access update failed: ${err.code || err.message}`)); }
+}
+async function deleteUserAccess(emailRaw) {
+  if (!state.isAdmin || !state.db) return;
+  const email = String(emailRaw || "").trim().toLowerCase();
+  if (!email || email === String(state.user?.email || "").toLowerCase()) return;
+  try { await deleteDoc(doc(state.db, "allowedUsers", email)); showToast(langText(`נמחק מרשימת המשתמשים: ${email}`, `Removed from user list: ${email}`)); }
+  catch (err) { showToast(langText(`שגיאה במחיקה: ${err.code || err.message}`, `Delete failed: ${err.code || err.message}`)); }
+}
 function bindCloudAccessAdmin() {
   const form = document.getElementById("adminCloudAccessForm");
   const input = document.getElementById("adminAccessUid");
@@ -8061,10 +8168,11 @@ function bindCloudAccessAdmin() {
 function personalSyncStatus() {
   if (!navigator.onLine) return langText("אין חיבור לאינטרנט. השינויים הממתינים נשארים במכשיר.", "Offline. Pending changes stay on this device.");
   if (cloudAccessState === "suspended") return langText("גישת החשבון לענן הושעתה. הספר המקומי עדיין זמין.", "This account's cloud access is suspended. The local cookbook is still available.");
-  if (cloudAccessState === "no-approval") return langText("השרת לא מצא אישור לחשבון הזה. בדקו את הפרויקט ואת ה־UID המוצגים כאן.", "The server found no approval for this account. Check the project and UID shown here.");
+  if (cloudAccessState === "pending-approval") return langText("⏳ החשבון ממתין לאישור מנהל האתר. בקשת האישור נשלחה; בינתיים האתר עובד מקומית והנתונים במכשיר נשמרים. אחרי האישור הענן ייפתח אוטומטית.", "⏳ Your account is pending administrator approval. The request was sent; meanwhile the site works locally and device data is kept. After approval the cloud opens automatically.");
+  if (cloudAccessState === "no-approval") return langText("בקשת הגישה לענן לא אושרה לחשבון הזה. הספר המקומי עדיין זמין.", "Cloud access was not approved for this account. The local cookbook is still available.");
   if (cloudAccessState === "unverified") return langText("לא ניתן לאמת את זהות Google של החשבון.", "This Google account could not be verified.");
   if (cloudAccessState === "check-failed") return cloudAccessError === "permission-denied"
-    ? langText("Firebase חסם את הגישה (permission-denied). החוקים שפורסמו דורשים אישור ידני (allowedUsers) או שהחשבון המחובר אינו מאושר. כדי שכניסת Google תאמת אוטומטית בלי אישור: Firebase Console ← Firestore Database ← Rules ← הדביקו את firestore.rules מחבילת r33 ← Publish, ואז בדיקה חוזרת.", "Firebase denied access (permission-denied). The new Firestore rules are probably not published yet: Firebase Console > Firestore Database > Rules > paste firestore.rules from the package > Publish, then recheck. No manual approval is needed.")
+    ? langText("Firebase חסם את הגישה (permission-denied). ודאו שחוקי r74 פורסמו: Firebase Console ← Firestore Database ← Rules ← הדביקו את TasteLab-r74-firestore.rules ← Publish, ואז בדיקה חוזרת. משתמש חדש ממתין לאישור מנהל ב־allowedUsers.", "Firebase denied access (permission-denied). Make sure the r74 rules are published: Firebase Console > Firestore Database > Rules > paste TasteLab-r74-firestore.rules > Publish, then recheck. New users wait for administrator approval in allowedUsers.")
     : langText("לא התקבלה תשובה לבדיקת ההרשאה. אפשר לבדוק שוב; הספר המקומי נשאר נפרד.", "Access could not be confirmed. Check again; the local cookbook stays separate.");
   if (cloudAccessState === "checking") return langText("בודק את הגישה מול השרת…", "Checking access with the server…");
   if (!isAccountWorkspace()) return authEligible
@@ -8109,6 +8217,7 @@ function hasPersonalInputDraft() {
 const syncInfo = (code, tone, he, en, detailHe = he, detailEn = en) => ({code, tone, label:langText(he,en), detail:langText(detailHe,detailEn)});
 function accountDataSyncInfo() {
   if (!navigator.onLine) return syncInfo('offline','pending','ללא חיבור','Offline');
+  if (cloudAccessState === 'pending-approval') return syncInfo('pending-approval','pending','ממתין לאישור מנהל','Pending administrator approval','⏳ החשבון ממתין לאישור מנהל האתר. בינתיים האתר עובד מקומית.','⏳ Your account is pending administrator approval. Meanwhile the site works locally.');
   if (cloudAccessState === 'no-approval' || cloudAccessState === 'suspended') return syncInfo('denied','error','אין גישה לענן','No cloud access');
   if (['unverified','check-failed'].includes(cloudAccessState)) return syncInfo('access-error','error','הגישה לענן לא אומתה','Cloud access not verified', `סיבה מדויקת: ${cloudAccessError || cloudAccessState}. לחצו "בדוק שוב" — הנתונים המקומיים נשמרים.`, `Exact reason: ${cloudAccessError || cloudAccessState}. Tap re-check — local data is kept.`);
   if (!isAccountWorkspace()) {
@@ -8752,7 +8861,7 @@ function bindAccessibleDialogs() {
 
 // Only a worker that finished installing a verified, complete shell can request a refresh.
 let newestSiteRelease = window.tasteLabActiveRelease || '', siteUpdateTimer = null, siteUpdateDismissed = false, siteReloadStarted = false;
-const APP_RELEASE = 'r73';
+const APP_RELEASE = 'r74';
 const lastSiteUpdateJump = 'tastelab:last-update-jump';
 function hasUpdateSensitiveWork() {
   if (hasOpenBookWork() || signInBusy || keyEnrollBusy || keyQueueBusy || cloudSaveBusy || providerTestBusy || swipeStageBusy || state.timerEndAt > Date.now()) return true;
@@ -9677,7 +9786,7 @@ function sharedEditStatus() {
   if (!navigator.onLine) return langText("עריכה משותפת דורשת חיבור לאינטרנט.", "Shared editing needs an internet connection.");
   if (!state.user) return langText("התחברו עם Google כדי לבדוק גישת מנהל.", "Sign in with Google to check administrator access.");
   if (roleReadState === "denied") return langText("Firebase לא אפשר לבדוק את תפקיד המנהל.", "Firebase did not allow the administrator role check.");
-  if (roleReadState === "missing") return langText("לא נמצא תפקיד מנהל פעיל לחשבון הזה.", "This account has no active administrator role.");
+  if (roleReadState === "missing") return langText("החשבון הזה אינו מנהל האתר (מנהל נקבע לפי מייל).", "This account is not the site administrator (admin is by email).");
   if (roleReadState === "checking") return langText("בודק את תפקיד המנהל מול השרת…", "Checking the administrator role with the server…");
   if (!authEligible) return langText("גישת הענן לחשבון המנהל עדיין לא אומתה. בדקו את מצב הספר למעלה.", "The administrator account's cloud access is not verified. Check the cookbook status above.");
   if (cmsReadError === "permission-denied") return langText("תפקיד המנהל אומת, אבל Firebase חסם קריאה של עיצוב האתר.", "The administrator role is verified, but Firebase denied reading the site design.");
@@ -9698,7 +9807,7 @@ function updateCmsAdminVisibility() {
   document.getElementById("btnToggleLiveEdit").hidden = !allow;
   document.getElementById("btnQuickCmsFirebase").hidden = !canPublishCms();
   document.getElementById("btnAccountLocalVisual").hidden = designScopeIsCloud();
-  if (visualDraft?.cloud && (visualDraft.base.uid !== state.auth?.currentUser?.uid || visualDraft.base.project !== cloudProject || ["missing", "denied"].includes(roleReadState) || ["suspended", "no-approval"].includes(cloudAccessState))) {
+  if (visualDraft?.cloud && (visualDraft.base.uid !== state.auth?.currentUser?.uid || visualDraft.base.project !== cloudProject || ["missing", "denied"].includes(roleReadState) || ["suspended", "no-approval", "pending-approval"].includes(cloudAccessState))) {
     setLiveEditMode(false);
   } else if (visualDraft) updateVisualControls();
   document.getElementById("btnHeaderCmsMenu")?.classList.toggle("hidden", !allow);
@@ -11242,7 +11351,7 @@ function initFullCmsEngine() {
   let lastResumeCheck = 0;
   const resumeCloud = () => {
     if (!navigator.onLine || document.visibilityState === "hidden" || signInBusy || Date.now() - lastResumeCheck < 20000) return;
-    if (["suspended","no-approval","unverified","signed-out"].includes(cloudAccessState) || cloudAccessError === "permission-denied" || cloudDataError === "permission-denied") return;
+    if (["suspended","no-approval","pending-approval","unverified","signed-out"].includes(cloudAccessState) || cloudAccessError === "permission-denied" || cloudDataError === "permission-denied") return;
     if (cloudCanWrite()) {
       if (cloudIssue === "retry" && !cloudSaveBusy && !cloudRetryTimer) { lastResumeCheck = Date.now(); void flushPersonalChanges({retry:true}); }
       return;
