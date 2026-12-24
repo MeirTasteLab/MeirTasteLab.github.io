@@ -1492,15 +1492,13 @@ function checkRecipeDietaryCompliance(recipe) {
   return { allowed: reasons.length === 0, reasons };
 }
 function isRecipeAllowedByDietary(recipe) { return checkRecipeDietaryCompliance(recipe).allowed; }
-let dietaryPendingSince=0;
 function dietaryProfilePending() {
-  const pending = navigator.onLine && ((isAccountWorkspace() && !profileReady) || restoreDeferred);
-  if (!pending) { dietaryPendingSince=0; return false; }
-  // r65: never blank Discover forever waiting on cloud. After a short grace
-  // the deck uses last-known local preferences (merged in loadAccountWorkspace)
-  // or strict defaults; cloud merge re-filters when it arrives.
-  if (!dietaryPendingSince) dietaryPendingSince=Date.now();
-  return Date.now()-dietaryPendingSince < 4000;
+  // r81: never gate any screen on cloud settings. The device's saved
+  // settings (account local copy preloaded at boot, strict kosher by
+  // default) filter immediately; newer cloud settings merge in the
+  // background and re-filter quietly (updatePersonalView). A slow,
+  // stuck, denied or offline cloud can no longer blank Discover.
+  return false;
 }
 function isRecipeAllowedForFeed(recipe) {
   if (dietaryProfilePending() || !recipe) return false;
@@ -2147,9 +2145,6 @@ async function fetchGlobalRecipes({query='',category='all',area='',more=false}={
   const signature=JSON.stringify([scope,lang,query,category,area,state.settings.kosherMode,state.settings.noFishDairy,state.settings.allergies,state.settings.customExclusions,state.customExclusionsEn,navigator.onLine]);
   const append=more&&globalCatalogRun?.signature===signature&&!(globalCatalogRun.held&&!moreOpenCandidates(globalCatalogRun.open)&&!moreGlobalMeal(globalCatalogRun)&&!globalCatalogRun.open.errors.size&&!globalCatalogRun.meals.some(m=>m.error));
   if(!append){globalCatalogRun?.spoonCtrl?.abort();globalCatalogRun=null;state.discoverList=[];renderSpoonLive(null);}
-  if(dietaryProfilePending()){
-    state.discoverList=[];grid.innerHTML='';status.textContent=langText('ממתין להגדרות הכשרות והאלרגיות של החשבון…','Waiting for the account’s dietary preferences…');return;
-  }
   const loading=langText('מחפש מתכונים במקורות הזמינים…','Looking for recipes in the available sources…');
   status.textContent=loading;
   if(!state.discoverList.length)grid.innerHTML=renderStageLoaderHtml(loading);
@@ -4327,12 +4322,9 @@ function cancelSwipeContinuation(){clearTimeout(swipeContinueTimer);swipeContinu
 let swipeTerminal = "", swipeWaitTimer = null, swipeWaitExpired = false;
 const SWIPE_WAIT_LIMIT = 900;
 
-let swipeContextPendingSince=0;
 function swipeContextPending() {
-  const pending = dietaryProfilePending() || (navigator.onLine && isAccountWorkspace() && !state.cloudLoaded);
-  if (!pending) { swipeContextPendingSince=0; return false; }
-  if (!swipeContextPendingSince) swipeContextPendingSince=Date.now();
-  return Date.now()-swipeContextPendingSince < 4000;
+  // r81: Discover opens instantly from local data; cloud merges behind it.
+  return false;
 }
 const swipeTranslationWaiters=[];
 let swipeTranslating=0;
@@ -4368,8 +4360,7 @@ function updateSwipeStage() {
   // r62: only genuine profile/blocked states may show; searching/cooldown/
   // filtered are background work behind a card or a brief loader, never a
   // dead "still searching" screen.
-  const status = pending ? (swipeWaitExpired || ["timeout","permission-denied","unavailable"].includes(cloudDataError || cloudAccessError) ? "profile" : "") :
-    (swipeTerminal==="blocked" ? "blocked" : empty ? "seeking" : "");
+  const status = swipeTerminal==="blocked" ? "blocked" : empty ? "seeking" : "";
   // r65 watchdog: an empty deck retries seeding/refill instead of sitting blank.
   if (empty && !pending && !updateSwipeStage._watchdog) {
     updateSwipeStage._watchdog=setTimeout(()=>{updateSwipeStage._watchdog=null;
@@ -4385,7 +4376,6 @@ function updateSwipeStage() {
   if (!result.hidden) {
     const copy={
       slow:["עדיין מחפשים מתכון מתאים","אפשר לפתוח את ספר המתכונים בזמן שגלה בודק את המקור, התמונה והתרגום.","Still looking for a matching recipe","You can open your cookbook while Discover checks the source, image and translation."],
-      profile:["הגדרות החשבון עדיין לא זמינות","כדי לא להציג מתכון בניגוד להגדרות שלך, החיפוש ממתין. אפשר לבדוק את מצב החיבור בחשבון.","Account settings are not ready","Discover is waiting so it can respect your dietary settings. Check the connection in Account."],
       network:["לא כל המקורות הגיבו","חלק מהמקורות או התמונות לא נטענו. אפשר לנסות שוב או לפתוח את ספר המתכונים.","Some sources did not respond","Some sources or photos did not load. Retry or open your cookbook."],
       photos:["חלק מתמונות המקור לא נטענו","אפשר לנסות שוב בלי לשנות את הסינון.","Some recipe photos could not load","Retry without changing your filters."],
       seeking:["ממשיכים לחפש מתכונים","החיפוש ממשיך אוטומטית בלי לשנות את הסינון.","Looking for recipes","Search continues automatically without changing your filters."],
@@ -4403,8 +4393,8 @@ function updateSwipeStage() {
   retry.hidden=!status||status==="blocked";
   retry.textContent=langText("נסה שוב","Retry unavailable sources");
   const book=document.getElementById("btnSwipeOpenCookbook");
-  book.textContent = status==="profile" ? langText("לחשבון","Open Account") : langText("ספר המתכונים", "Cookbook");
-  book.dataset.view=status==="profile" ? "account" : "favorites";
+  book.textContent = langText("ספר המתכונים", "Cookbook");
+  book.dataset.view="favorites";
   document.querySelectorAll("[data-swipe-action]").forEach(btn => { btn.disabled = empty; });
   const srcStatus=document.getElementById("swipeSourceStatus");
   if(srcStatus){srcStatus.hidden=true;srcStatus.textContent="";} // r66 rate-limit/background status never shown in Discover
@@ -8139,6 +8129,7 @@ function keepPending(op) {
     // Merge into the queued change instead of rejecting the edit: keep the
     // original base, take the newest value.
     if (op.id === "profile") {
+      if (op.offlineLocal) overlap.offlineLocal = true;
       for (const f of op.fields) {
         const prior = overlap.fields.find(p => p.key === f.key);
         if (prior) prior.after = f.after; else overlap.fields.push(f);
@@ -8240,8 +8231,9 @@ function saveShoppingAndSync() {
 function saveUserProfileToCloud(keys) {
   if (!isAccountWorkspace()) return true;
   if (!shownProfile) {
-    showToast(langText("הענן טרם נטען. ערכו שוב לאחר טעינת ספר החשבון.", "Cloud data has not loaded. Edit again after the account cookbook loads."));
-    return false;
+    // r81: baseline = the local copy the user is looking at; the edit
+    // queues offline and wins when the cloud profile arrives.
+    shownProfile = { settings: cloudPreferences(state.settings), shoppingList: structuredClone(state.shoppingList), seenIds: [...state.seenIds] };
   }
   const next = { settings: state.settings, shoppingList: state.shoppingList, seenIds: [...state.seenIds].slice(-1200) };
   const fields = keys.filter(k => profileFields.includes(k)).flatMap(key => {
@@ -8249,7 +8241,7 @@ function saveUserProfileToCloud(keys) {
     return equalData(wrappedProfile(shownProfile, key).v, after) ? [] : [{key, before: wrappedProfile(shownProfile, key), after}];
   });
   if (fields.length) {
-    const staged = keepPending({ id: "profile", fields });
+    const staged = keepPending({ id: "profile", fields, offlineLocal: !profileReady });
     updatePersonalView();
     if (staged) void flushPersonalChanges();
     return staged;
@@ -8295,10 +8287,7 @@ async function flushPersonalChanges({ retry = false, retryConflicts = false } = 
               if (!profileFields.includes(key)) throw Error("conflict");
               const actual = wrappedProfile(now, key);
               if (equalData(actual, { v: after })) continue;
-              if (!equalData(actual, before)) {
-                const fallback = key.startsWith("settings.") ? accountDefaults[key.slice(9)] : [];
-                if (!op.offlineLocal || !equalData(actual.v ?? fallback, before.v ?? fallback)) throw Error("conflict");
-              }
+              if (!equalData(actual, before) && !op.offlineLocal) throw Error("conflict");
               if (key.startsWith("settings.")) (patch.settings ??= {})[key.slice(9)] = after;
               else patch[key] = after;
               changed = true;
@@ -8376,18 +8365,23 @@ async function flushPersonalChanges({ retry = false, retryConflicts = false } = 
 
 // The approved account takes priority whenever online. Never change scopes
 // mid-edit or spin through reloads if the next navigation cannot reverify it.
-let loginAttempt = 0, signInBusy = false, autoSwitchTimer = null, autoSwitchSuppressed = false, automaticSwitchPending = false;
+let loginAttempt = 0, signInBusy = false, autoSwitchTimer = null, autoSwitchSuppressed = false, automaticSwitchPending = false, automaticSwitchPendingSince = 0;
 let restoreDeferred = false;
+function hasHardOpenWork() {
+  return state.liveEditMode || state.cmsStudioDirty || ["cmsStudioModal", "recipeEditorForm", "recipeModalOverlay", "cookingModeOverlay"]
+    .some(id => { const node = document.getElementById(id); return node && !node.hidden && !node.classList.contains("hidden"); });
+}
 function hasOpenBookWork() {
-  if (state.liveEditMode || state.cmsStudioDirty || ["cmsStudioModal", "recipeEditorForm", "recipeModalOverlay", "cookingModeOverlay", "legalModalOverlay"]
-    .some(id => { const node = document.getElementById(id); return node && !node.hidden && !node.classList.contains("hidden"); })) return true;
+  if (hasHardOpenWork()) return true;
+  const legal = document.getElementById("legalModalOverlay");
+  if (legal && !legal.hidden && !legal.classList.contains("hidden")) return true;
   if (["manualShopInput", "uploadRecipeTextInput", "aiChefInput"].some(id => document.getElementById(id)?.value?.trim())) return true;
   if (document.getElementById("uploadRecipeImgInput")?.files?.length) return true;
   return Object.keys(keyDrafts()).length > 0;
 }
-function openVerifiedAccount(uid) {
+function openVerifiedAccount(uid, forceSoft = false) {
   if (!navigator.onLine || isAccountWorkspace() || !authEligible || cloudAccessState !== "approved"
-    || !UID_PATTERN.test(uid || "") || state.user?.uid !== uid || state.auth?.currentUser?.uid !== uid || !cloudProject || hasOpenBookWork()) return false;
+    || !UID_PATTERN.test(uid || "") || state.user?.uid !== uid || state.auth?.currentUser?.uid !== uid || !cloudProject || (forceSoft ? hasHardOpenWork() : hasOpenBookWork())) return false;
   const next = JSON.stringify([cloudProject, uid]);
   setCloudTab(next);
   if (getCloudTab() !== next) {
@@ -8415,7 +8409,14 @@ function maybeAutoOpenAccount() {
     automaticSwitchPending = false; return false;
   }
   if (hasOpenBookWork()) {
-    if (!automaticSwitchPending) { automaticSwitchPending = true; renderAccountUI(); }
+    if (!automaticSwitchPending) { automaticSwitchPending = true; automaticSwitchPendingSince = Date.now(); renderAccountUI(); }
+    // r81: soft leftovers (typed text, key draft) defer the switch only
+    // briefly; after 20s the cloud opens in place and nothing is lost.
+    // Hard work (editor/cooking/CMS open) still waits for the user.
+    if (!hasHardOpenWork() && Date.now() - automaticSwitchPendingSince > 20000) {
+      automaticSwitchPending = false;
+      return openVerifiedAccount(uid, true);
+    }
     // Only checks in-memory UI state, never polls Firebase.
     autoSwitchTimer = setTimeout(maybeAutoOpenAccount, 450);
     return false;
@@ -8623,7 +8624,7 @@ function loadAccountWorkspace(uid) {
   const old = readRaw(prefix + KEYS.SETTINGS, {});
   const device = {...old,...loadLocal(KEYS.SETTINGS,{})};
   const localPrefs = Object.fromEntries(preferenceNames.filter(k => typeof device[k] === typeof accountDefaults[k] && Array.isArray(device[k]) === Array.isArray(accountDefaults[k]) && device[k] !== null).map(k => [k, structuredClone(device[k])]));
-  state.settings = { ...structuredClone(accountDefaults), ...localPrefs, ...Object.fromEntries(deviceSettingsFields.map(k => [k, typeof device[k] === "string" ? device[k] : ""])), updatedAt: "" };
+  state.settings = { ...structuredClone(accountDefaults), ...localPrefs, ...Object.fromEntries(deviceSettingsFields.map(k => [k, typeof device[k] === "string" ? device[k] : ""])), updatedAt: typeof device.updatedAt === "string" ? device.updatedAt : "" };
   // Never flash 0: show this account's local copy immediately, merge cloud over it.
   const localSaved = {...readRaw(prefix + KEYS.SAVED, {}), ...readRaw(scopedKey(KEYS.SAVED), {})};
   state.savedRecipes = Object.fromEntries(Object.entries(localSaved).filter(([id,r]) => validRecipeId(id) && r && typeof r === 'object' && !isRecipeDeleted(id)).map(([id,r]) => [id, displayAccountRecipe(id, r) || r])); // r78: tombstoned never even flash back
@@ -8631,6 +8632,7 @@ function loadAccountWorkspace(uid) {
   state.shoppingList = [...new Map(localShop.filter(x => x && typeof x.text === 'string').map(x => [x.text, x])).values()];
   state.seenIds = new Set([...(readRaw(prefix + KEYS.SWIPE_MEM, []) || []), ...(readRaw(scopedKey(KEYS.SWIPE_MEM), []) || [])].filter(x => typeof x === 'string'));
   transCache = loadLocal(KEYS.TRANS, {});
+  shownProfile = { settings: cloudPreferences(state.settings), shoppingList: structuredClone(state.shoppingList), seenIds: [...state.seenIds] };
   loadPending();
   state.isApproved = true;
   startCloudListeners(uid);
@@ -9065,7 +9067,7 @@ function renderAccountUI() {
   document.getElementById("btnUseLocalWorkspace").textContent = langText("חזרו לספר המקומי", "Return to local cookbook");
   document.getElementById("btnRestoreLegacy").textContent = langText("הורדת גיבוי מקומי מגרסה קודמת", "Download previous local backup");
   document.getElementById("btnFavSyncCloud").classList.toggle("hidden", !isAccountWorkspace() || (!personalPending.size && !cloudIssue));
-  const holdEdits = isAccountWorkspace() && !state.cloudLoaded;
+  const holdEdits = false; // r81: edits always work locally, cloud queue flushes later
   for (const id of ["settingLang", "settingAiTranslate", "settingAdFreeVideo", "settingKosherMode", "settingNoFishDairy", "settingCustomExclusions", "settingFilterSaved", "btnResetDietary", "btnSaveSettings", "manualShopInput", "btnClearAllShopping", "btnClearBought"]) {
     document.getElementById(id).disabled = holdEdits;
   }
@@ -9564,7 +9566,7 @@ function bindAccessibleDialogs() {
 
 // Only a worker that finished installing a verified, complete shell can request a refresh.
 let newestSiteRelease = window.tasteLabActiveRelease || '', siteUpdateTimer = null, siteUpdateDismissed = false, siteReloadStarted = false;
-const APP_RELEASE = 'r80';
+const APP_RELEASE = 'r81';
 const lastSiteUpdateJump = 'tastelab:last-update-jump';
 function hasUpdateSensitiveWork() {
   if (hasOpenBookWork() || signInBusy || keyEnrollBusy || keyQueueBusy || cloudSaveBusy || providerTestBusy || swipeStageBusy || state.timerEndAt > Date.now()) return true;
@@ -12040,6 +12042,17 @@ function initFullCmsEngine() {
       const shop = readRaw(`tastelab:v5:${proj}:${uid}:${KEYS.SHOPPING}`, null)
                 || readRaw(`tastelab:v2:${proj}:${uid}:${KEYS.SHOPPING}`, null);
       if (Array.isArray(shop) && shop.length) state.shoppingList = shop.filter(x => x && typeof x.text === "string");
+      const acctSettings = { ...readRaw(`tastelab:v2:${proj}:${uid}:${KEYS.SETTINGS}`, {}),
+                             ...readRaw(`tastelab:v5:${proj}:${uid}:${KEYS.SETTINGS}`, {}) };
+      for (const k of ["lang","aiTranslate","adFreeVideo","noFishDairy","filterSaved"]) if (typeof acctSettings[k] === "boolean" || k === "lang") state.settings[k] = k === "lang" ? (acctSettings[k] === "en" ? "en" : "he") : acctSettings[k];
+      if (KOSHER_MODES.includes(acctSettings.kosherMode)) state.settings.kosherMode = acctSettings.kosherMode;
+      if (Array.isArray(acctSettings.allergies)) state.settings.allergies = acctSettings.allergies.filter(x => typeof x === "string");
+      if (typeof acctSettings.customExclusions === "string") state.settings.customExclusions = acctSettings.customExclusions;
+      for (const k of ["geminiKey","groqKey","openrouterKey","requestyKey","spoonacularKey","youtubeKey"])
+        if (typeof acctSettings[k] === "string" && acctSettings[k].trim()) state.settings[k] = acctSettings[k].trim();
+      if (typeof acctSettings.updatedAt === "string") state.settings.updatedAt = acctSettings.updatedAt;
+      const seen = readRaw(`tastelab:v5:${proj}:${uid}:${KEYS.SWIPE_MEM}`, null) || readRaw(`tastelab:v2:${proj}:${uid}:${KEYS.SWIPE_MEM}`, null);
+      if (Array.isArray(seen)) state.seenIds = new Set(seen.filter(x => typeof x === "string"));
     } catch {}
     restoreDeferred = true;
     const header = document.getElementById("syncBadge");
