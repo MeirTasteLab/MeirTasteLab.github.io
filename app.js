@@ -1413,7 +1413,7 @@ const ALLERGY_DEFS = {
   },
   dairy: {
     icon: "🥛", he: "חלב / לקטוז", en: "Dairy / Lactose", spoonacular: "dairy",
-    strip: /\b(coconut milk|coconut cream|almond milk|oat milk|soy milk|soya milk|rice milk|cashew milk|hemp milk|peanut butter|almond butter|cashew butter|sunflower butter|apple butter|cocoa butter|shea butter|butternut|butter beans?|buttercup|cream of tartar|vegan cheese|vegan butter|vegan cream|dairy[- ]?free|non[- ]?dairy|plant[- ]?based (?:milk|cream|butter|cheese)|margarine)\b|חלב קוקוס|קרם קוקוס|חלב שקדים|חלב שיבולת שועל|חלב סויה|חמאת בוטנים|חמאת שקדים|חמאת קקאו|דלורית|שמנת צמחית|שמנת פרווה|חמאה טבעונית|גבינה טבעונית|מרגרינה|ללא חלב|ללא לקטוז/gi,
+    strip: /\b(coconut milk|coconut cream|almond milk|oat milk|soy milk|soya milk|rice milk|cashew milk|hemp milk|butter lettuce|milk thistle|peanut butter|almond butter|cashew butter|sunflower butter|apple butter|cocoa butter|shea butter|butternut|butter beans?|buttercup|cream of tartar|vegan cheese|vegan butter|vegan cream|dairy[- ]?free|non[- ]?dairy|plant[- ]?based (?:milk|cream|butter|cheese)|margarine)\b|חלב קוקוס|קרם קוקוס|חלב שקדים|חלב שיבולת שועל|חלב סויה|חמאת בוטנים|חמאת שקדים|חמאת קקאו|דלורית|שמנת צמחית|שמנת פרווה|חמאה טבעונית|גבינה טבעונית|מרגרינה|ללא חלב|ללא לקטוז/gi,
     rx: /\b(milk|cream|heavy cream|double cream|single cream|sour cream|whipping cream|cr[eè]me fra[iî]che|butter|ghee|cheese|cheeseburgers?|cheddar|mozzarella|parmesan|parmigiano|feta|ricotta|mascarpone|burrata|brie|camembert|gouda|pecorino|gruy[eè]re|emmental|provolone|manchego|roquefort|gorgonzola|stilton|edam|havarti|halloumi|paneer|yogurt|yoghurt|kefir|buttermilk|whey|casein|ice cream|gelato|custard|b[eé]chamel|mornay|alfredo|tzatziki|raita|condensed milk|evaporated milk|half[- ]and[- ]half|clotted cream|cottage cheese|cream cheese|milk chocolate|white chocolate|dulce de leche)\b|(?:^|[^\u0590-\u05FF])(?:[והבכלמש])?(?:חלב|חלבי|חלבית|שמנת|חמאה|גבינה|גבינות|גבינת|פרמזן|מוצרלה|צ׳דר|פטה|בולגרית|ריקוטה|מסקרפונה|בוראטה|חלומי|יוגורט|קוטג׳|לבנה|גלידה|בשמל|אלפרדו|צזיקי|ריבת חלב|שוקולד חלב|שוקולד לבן|שמנת חמוצה|שמנת מתוקה|שמנת לבישול)(?![\u0590-\u05FF])/i
   },
   eggs: {
@@ -1455,9 +1455,9 @@ const ALLERGY_DEFS = {
 
 // סינון כשרות מלא (מותאם לכשרות בסיסית/מקלה לספרדים: חלב נוכרי מותר, אוסר כל לא-כשר + בשר בחלב + בשר ודגים)
 const KOSHER_RX = {
-  nonKosherStrip: /\b(oyster mushrooms?|king oyster|vegetarian oyster sauce|vegan oyster sauce|mushroom oyster sauce|turkey bacon|beef bacon|vegan bacon|vegetarian bacon|kosher gelatin|fish gelatin|vegan gelatin|agar[- ]?agar|vegetarian suet|vegetable suet|vegan suet|beef chorizo|kosher salami)\b|פטריות אויסטר|פטריית אויסטר|בייקון טלה|בייקון הודו|בייקון בקר|בייקון טבעוני|ג׳לטין כשר|ג׳לטין דגים|ג׳לטין טבעוני|אגר|רוטב צדפות צמחוני/gi,
-  nonKosher: /\b(pork|pork belly|pork chops?|pork loin|pork shoulder|pork tenderloin|pork mince|ground pork|pork sausage|pork rinds?|pulled pork|bacon|ham|gammon|prosciutto|pancetta|guanciale|lardo|lard|salo|porchetta|carnitas|char siu|tonkotsu|tonkatsu|chicharr[oó]n|salami|pepperoni|chorizo|mortadella|jam[oó]n|serrano ham|parma ham|ib[eé]rico|capicola|coppa|soppressata|nduja|speck|spareribs|baby back ribs|kielbasa|bratwurst|andouille|boudin|morcilla|dinuguan|black pudding|blood sausage|haggis|spam|suet|pig|swine|boar|wild boar|hog|trotters?|gelatine?|shrimps?|prawns?|king prawns?|tiger prawns?|scampi|crabs?|soft[- ]?shell crab|crab sticks?|surimi|imitation crab|lobsters?|clams?|clam juice|mussels?|oysters?|oyster sauce|scallops?|squids?|calamari|calamar|octopus|cuttlefish|crawfish|crayfish|langoustines?|shellfish|seafood mix|seafood stock|fruits de mer|mariscos|cockles?|whelks?|winkles?|periwinkles?|conch|abalone|sea urchin|uni|barnacles?|sea cucumber|jellyfish|krill|mollus[ck]s?|crustaceans?|bivalves?|cephalopods?|shrimp paste|prawn paste|belacan|terasi|gambas|crevettes?|moules|hu[iî]tres|vongole|cozze|gamberi|gamberetti|polpo|seppia|aragosta|astice|granchio|escargot|snails?|eel|unagi|anago|catfish|basa|pangasius|swai|shark|dogfish|skate|stingray|monkfish|anglerfish|swordfish|marlin|sturgeon|caviar|beluga|lamprey|turbot|blowfish|fugu|pufferfish|paddlefish|loach|rabbit|hare|horse|camel|donkey|frog|frogs'? legs|alligator|crocodile|turtle|tortoise|snake|kangaroo|ostrich|emu|squirrel|bear|insects?|crickets?|mealworms?|carmine|cochineal)\b|(?:^|[^\u0590-\u05FF])(?:[והבכלמש])?(?:חזיר|חזירי|חזיר בר|בייקון|שינקן|פנצ׳טה|פרושוטו|פפרוני|צ׳וריסו|מורטדלה|גמון|פורצ׳טה|קרניטס|טונקוטסו|שומן חזיר|שרימפ|שרימפס|שרימפסים|חסילון|חסילונים|סרטן|סרטנים|לובסטר|לובסטרים|לנגוסטין|צדפה|צדפות|מולים|אויסטר|אויסטרים|סקאלופ|סקאלופס|קוקי סן ז׳אק|קלמארי|דיונון|תמנון|פירות ים|פרי ים|מאכלי ים|קונכיה|קונכיות|קונכיית ים|קונכיות ים|רכיכה|רכיכות|שבלול|שבלולים|אסקרגו|קיפוד ים|מדוזה|מלפפון ים|סורימי|רוטב צדפות|מחית שרימפס|צלופח|אונאגי|שפמנון|בסה|פנגסיוס|כריש|דג חרב|מרלין|מונקפיש|שד ים|חדקן|קוויאר|חתול ים|טורבוט|פוגו|אבו נפחא|ארנב|ארנבת|ארנבים|צפרדע|רגלי צפרדע|תנין|צב|נחש|סוס|גמל|חמור|קנגורו|יען|דוב|חרקים|תולעים|דם|נקניקיית דם|ג׳לטין|גלטין)(?![\u0590-\u05FF])/i,
-  meatStrip: /\b(chickpea|chickpeas|coconut meat|eggplant|beefsteak tomato|vegan beef|vegan chicken|vegan meat|plant[- ]?based meat|meatless|vegetarian|vegetable stock|vegetable broth|mushroom gravy)\b|גרגירי חומוס|ציר ירקות|עגבניית ביףסטייק|טבעוני|צמחוני/gi,
+  nonKosherStrip: /\b(oyster mushrooms?|king oyster|vegetarian oyster sauce|vegan oyster sauce|mushroom oyster sauce|turkey bacon|beef bacon|vegan bacon|vegetarian bacon|turkey ham|beef ham|vegan ham|vegetarian ham|mock ham|crab ?apples?|kosher gelatin|fish gelatin|vegan gelatin|agar[- ]?agar|vegetarian suet|vegetable suet|vegan suet|beef chorizo|kosher salami)\b|(?:^|[^\u0590-\u05FF])מצב(?:ים)?(?![\u0590-\u05FF])|פטריות אויסטר|פטריית אויסטר|בייקון טלה|בייקון הודו|בייקון בקר|בייקון טבעוני|ג׳לטין כשר|ג׳לטין דגים|ג׳לטין טבעוני|אגר|רוטב צדפות צמחוני/gi,
+  nonKosher: /\b(pork|pork belly|pork chops?|pork loin|pork shoulder|pork tenderloin|pork mince|ground pork|pork sausage|pork rinds?|pulled pork|bacon|ham|gammon|prosciutto|pancetta|guanciale|lardo|lard|salo|porchetta|carnitas|char siu|tonkotsu|tonkatsu|chicharr[oó]n|salami|pepperoni|chorizo|mortadella|jam[oó]n|serrano ham|parma ham|ib[eé]rico|capicola|coppa|soppressata|nduja|speck|spareribs|baby back ribs|kielbasa|bratwurst|andouille|boudin|morcilla|dinuguan|black pudding|blood sausage|haggis|spam|suet|pig|swine|boar|wild boar|hog|trotters?|gelatine?|shrimps?|prawns?|king prawns?|tiger prawns?|scampi|crabs?|soft[- ]?shell crab|crab sticks?|surimi|imitation crab|lobsters?|clams?|clam juice|mussels?|oysters?|oyster sauce|scallops?|squids?|calamari|calamar|octopus|cuttlefish|crawfish|crayfish|langoustines?|shellfish|seafood mix|seafood stock|fruits de mer|mariscos|cockles?|whelks?|winkles?|periwinkles?|conch|abalone|sea urchin|uni|barnacles?|sea cucumber|jellyfish|krill|mollus[ck]s?|crustaceans?|bivalves?|cephalopods?|shrimp paste|prawn paste|belacan|terasi|gambas|crevettes?|moules|hu[iî]tres|vongole|cozze|gamberi|gamberetti|polpo|seppia|aragosta|astice|granchio|escargot|snails?|eel|unagi|anago|catfish|basa|pangasius|swai|shark|dogfish|skate|stingray|monkfish|anglerfish|swordfish|marlin|sturgeon|caviar|beluga|lamprey|turbot|blowfish|fugu|pufferfish|paddlefish|loach|rabbit|hare|horse|camel|donkey|frog|frogs'? legs|alligator|crocodile|turtle|tortoise|snake|kangaroo|ostrich|emu|squirrel|bear|insects?|crickets?|mealworms?|carmine|cochineal)\b|(?:^|[^\u0590-\u05FF])(?:[והבכלמש])?(?:חזיר|חזיר בר|בייקון|שינקן|פנצ׳טה|פרושוטו|פפרוני|צ׳וריסו|מורטדלה|גמון|פורצ׳טה|קרניטס|טונקוטסו|שומן חזיר|שרימפ|שרימפס|שרימפסים|חסילון|חסילונים|סרטן|סרטנים|לובסטר|לובסטרים|לנגוסטין|צדפה|צדפות|מולים|אויסטר|אויסטרים|סקאלופ|סקאלופס|קוקי סן ז׳אק|קלמארי|דיונון|תמנון|פירות ים|פרי ים|מאכלי ים|קונכיה|קונכיות|קונכיית ים|קונכיות ים|רכיכה|רכיכות|שבלול|שבלולים|אסקרגו|קיפוד ים|מדוזה|מלפפון ים|סורימי|רוטב צדפות|מחית שרימפס|צלופח|אונאגי|שפמנון|בסה|פנגסיוס|כריש|דג חרב|מרלין|מונקפיש|שד ים|חדקן|קוויאר|חתול ים|טורבוט|פוגו|אבו נפחא|ארנב|ארנבת|ארנבים|צפרדע|רגלי צפרדע|תנין|צב|נחש|סוס|גמל|חמור|קנגורו|יען|דוב|חרקים|תולעים|דם|נקניקיית דם|ג׳לטין|גלטין)(?![\u0590-\u05FF])/i,
+  meatStrip: /\b(chickpea|chickpeas|coconut meat|eggplant|chicken of the woods|beefsteak tomato|vegan beef|vegan chicken|vegan meat|plant[- ]?based meat|meatless|vegetarian|vegetable stock|vegetable broth|mushroom gravy)\b|גרגירי חומוס|ציר ירקות|עגבניית ביףסטייק|טבעוני|צמחוני/gi,
   meat: /\b(beef|steak|veal|lamb|mutton|chicken|turkey|duck|goose|poultry|goat|venison|quail|minced? beef|ground beef|beef stock|chicken stock|beef broth|chicken broth|bone broth|demi[- ]?glace|beef gravy|chicken gravy|brisket|sirloin|ribeye|flank|oxtail|liver|sausages?|meatballs?|meatloaf|burgers?|cheeseburgers?|beefburgers?|bolognese|rag[uù]|pastrami|corned beef|roast beef|schnitzel|shawarma|kebab|kofta|chicken thighs?|chicken breasts?|chicken wings?|drumsticks?|meat)\b|(?:^|[^\u0590-\u05FF])(?:[והבכלמש])?(?:בשר|בשרי|בקר|עגל|כבש|טלה|עוף|עופות|חזה עוף|פרגית|פרגיות|כרעיים|שוקיים|כנפיים|הודו|ברווז|אווז|סטייק|אנטריקוט|אסאדו|צלי|קציצות בשר|ציר בקר|ציר עוף|מרק עוף|נקניק|נקניקיות|קבב|המבורגר|צ׳יזבורגר|בולונז|ראגו|פסטרמה|כבד|שניצל|שווארמה)(?![\u0590-\u05FF])/i
 };
 
@@ -1487,6 +1487,44 @@ function getRecipeSearchableDietaryText(r) {
   return parts.filter(x => typeof x === "string").join(" , ").normalize("NFKC").replace(/[\u0591-\u05BD\u05BF-\u05C7]/g, "");
 }
 
+// r87: an excluded term must match as a whole word/phrase, never as a
+// substring. "חזיר" (pork) inside "החזירו למחבת" (return to the pan) flagged
+// a chicken recipe as pork; "ham" inside "chamomile" and "egg" inside
+// "eggplant" are the same bug in English.
+function excludedTermRegex(term) {
+  const clean = String(term || "").normalize("NFKC").replace(/[\u0591-\u05BD\u05BF-\u05C7]/g, "")
+    .replace(/[׳’]/g, "'").trim().toLowerCase();
+  const words = clean.split(/\s+/).filter(Boolean);
+  if (!words.length) return null;
+  const phrase = words.map(w => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s+");
+  if (/[\u0590-\u05FF]/.test(clean)) {
+    // Optional Hebrew prefix letters (והחזיר), optional plural suffix
+    // (חזירים), but never a verb ending (החזירו / החזירי = return!).
+    return new RegExp(`(?<![\u0590-\u05FF])[והבכלמש]{0,2}${phrase}(?:ים|ות)?(?![\u0590-\u05FF])`, "i");
+  }
+  return new RegExp(`(?<![a-z0-9])${phrase}(?:e?s)?(?![a-z0-9])`, "i");
+}
+// r87: "pork-free", "without butter", "ללא חזיר" describe absence, not presence.
+function dietaryNegationClean(text) {
+  return String(text || "")
+    .replace(/\b[\w'-]+[- ]free\b/gi, " ")
+    .replace(/\b(?:without|free of|does not contain|doesn't contain|not contain|no added)\s+(?:[\w'-]+\s+){0,3}[\w'-]+/gi, " ")
+    .replace(/(?:ללא|בלי|אין בו|אין בה|לא מכיל|לא מכילה)\s+[\u0590-\u05FF]+(?:\s+(?:ו|או)\s*[\u0590-\u05FF]+)?/g, " ")
+    .replace(/(?:מגישים|להגשה|אפשר להגיש|לא חובה)[^.,;]*/g, " ")
+    .replace(/\b(?:serve|serving|garnish)(?:\s+[\w'-]+){0,6}/gi, " ")
+    .replace(/[\w' -]+\(optional\)/gi, " ");
+}
+// r87: name the exact ingredient that triggered a warning, from the recipe.
+function dietaryHitLabel(recipe, testFn) {
+  for (const item of [recipe, recipe?._orig, recipe?._origCard].filter(Boolean)) {
+    if (Array.isArray(item.ingredients)) for (const ing of item.ingredients) {
+      const name = String(ing?.name || "").trim();
+      if (name && testFn(dietaryNegationClean(name))) return name.slice(0, 60);
+    }
+  }
+  return "";
+}
+
 function testAllergyPattern(text, allergyKey) {
   const def = ALLERGY_DEFS[allergyKey];
   if (!def) return false;
@@ -1499,7 +1537,7 @@ function checkAgainstDietaryPrefs(recipe, prefs, translatedTerms = []) {
   if (!activeDietaryFilters(prefs) || !recipe) return reasons;
 
   const isHe = state.settings.lang !== "en";
-  const text = getRecipeSearchableDietaryText(recipe);
+  const text = dietaryNegationClean(getRecipeSearchableDietaryText(recipe));
   const catLow = String(recipe.category || "").trim().toLowerCase();
 
   // 1) בדיקת כשרות מקיפה (לפי כשרות בסיסית/מקלה לספרדים: חלב נוכרי מותר)
@@ -1507,8 +1545,10 @@ function checkAgainstDietaryPrefs(recipe, prefs, translatedTerms = []) {
   // Non-kosher dishes (pork, shellfish, etc.) are never shown, in any mode.
   {
     const nkClean0 = text.replace(KOSHER_RX.nonKosherStrip, " ");
-    if (catLow === "pork" || KOSHER_RX.nonKosher.test(nkClean0)) {
-      reasons.push(isHe ? "רכיב לא כשר (חזיר / פירות ים / דג או חיה לא כשרים / ג׳לטין)" : "Non-kosher ingredient");
+    const nkHit0 = KOSHER_RX.nonKosher.exec(nkClean0);
+    if (catLow === "pork" || nkHit0) {
+      const label = dietaryHitLabel(recipe, t => KOSHER_RX.nonKosher.test(t.replace(KOSHER_RX.nonKosherStrip, " "))) || nkHit0?.[0]?.trim() || (isHe ? "חזיר" : "pork");
+      reasons.push(isHe ? `רכיב לא כשר: ${label}` : `Non-kosher ingredient: ${label}`);
     }
   }
   if (kMode !== "none") {
@@ -1519,7 +1559,11 @@ function checkAgainstDietaryPrefs(recipe, prefs, translatedTerms = []) {
     const hasDairy = testAllergyPattern(text, "dairy");
     const hasFish = testAllergyPattern(text, "fish");
 
-    if (isNonKosher) reasons.push(isHe ? "רכיב לא כשר (חזיר / פירות ים / דג או חיה לא כשרים / ג׳לטין)" : "Non-kosher ingredient");
+    if (isNonKosher && !reasons.some(r => r.startsWith(isHe ? "רכיב לא כשר" : "Non-kosher"))) {
+      const nkHit = KOSHER_RX.nonKosher.exec(nkClean);
+      const label = dietaryHitLabel(recipe, t => KOSHER_RX.nonKosher.test(t.replace(KOSHER_RX.nonKosherStrip, " "))) || nkHit?.[0]?.trim() || (isHe ? "חזיר" : "pork");
+      reasons.push(isHe ? `רכיב לא כשר: ${label}` : `Non-kosher ingredient: ${label}`);
+    }
     if (hasMeat && hasFish) reasons.push(isHe ? "ערבוב בשר ודגים (אסור בכשרות)" : "Meat & fish mix (not kosher)");
     if (kMode === "kosher" && hasMeat && hasDairy) reasons.push(isHe ? "ערבוב בשר וחלב" : "Meat & dairy mix");
     if (prefs.noFishDairy && hasFish && hasDairy) reasons.push(isHe ? "ערבוב דג וחלב (מנהג ספרדים)" : "Fish & dairy mix");
@@ -1541,10 +1585,12 @@ function checkAgainstDietaryPrefs(recipe, prefs, translatedTerms = []) {
   const rawTerms = String(prefs.customExclusions || "")
     .split(/[,\n;]+/).map(s => s.trim().toLowerCase()).filter(s => s.length >= 2);
   const allTerms = [...new Set([...rawTerms, ...(translatedTerms)])];
-  const textLow = text.toLowerCase();
+  const customText = text.replace(/\b(?:turkey|beef|vegan|vegetarian|mock)\s+(?:ham|bacon)\b/gi, " ");
   for (const term of allTerms) {
-    if (textLow.includes(term)) {
-      reasons.push(isHe ? `מכיל רכיב מוחרג: ${term}` : `Excluded: ${term}`);
+    const rx = excludedTermRegex(term);
+    if (rx && rx.test(customText)) {
+      const label = dietaryHitLabel(recipe, t => rx.test(t)) || term;
+      reasons.push(isHe ? `מכיל רכיב מוחרג: ${label}` : `Excluded: ${label}`);
       break;
     }
   }
@@ -4465,7 +4511,7 @@ function parseSpoonFeed(row,type) {
   const publicPage=String(row.sourceUrl||"");
   return {id:`sp_${row.id}`,source:"spoonacular",category:type,area:row.cuisines?.[0]||"International",title:row.title,originalTitle:row.title,
     description:langText("מתכון מהמאגר · ","Recipe from the catalog · ")+catLabel(type),image:row.image,servings:row.servings||4,
-    prepTime:row.preparationMinutes>0?row.preparationMinutes:0,cookTime:row.readyInMinutes||0,ingredients,steps,sourceUrl:/^https:\/\//i.test(publicPage)?publicPage:""};
+    prepTime:row.preparationMinutes>0?row.preparationMinutes:0,cookTime:row.cookingMinutes>0?row.cookingMinutes:Math.max(0,(row.readyInMinutes||0)-(row.preparationMinutes>0?row.preparationMinutes:0)),ingredients,steps,sourceUrl:/^https:\/\//i.test(publicPage)?publicPage:""};
 }
 async function readSwipeSpoon(job,{run,read,current,add,skipTitle}) {
   // Key supplement only: never gates the no-key sources. Live display; not persisted (terms).
@@ -5666,7 +5712,7 @@ function swipeIngredientIndexes(r, names) {
 }
 function recipeDetailChips(r){
   // Only real source/ingredient-derived data. Nothing invented; missing fields stay hidden.
-  const text=getRecipeSearchableDietaryText(r); const chips=[];
+  const text=dietaryNegationClean([r.title,r.originalTitle,r._orig?.title,...(r.ingredients||[]).map(i=>i.name),...(r._orig?.ingredients||[]).map(i=>i.name)].filter(x=>typeof x==="string").join(" , ")); const chips=[];
   const catLow=String(r.category||"").trim().toLowerCase();
   const hasMeat=["beef","chicken","lamb","goat"].includes(catLow)||KOSHER_RX.meat.test(text.replace(KOSHER_RX.meatStrip," "));
   const hasDairy=testAllergyPattern(text,"dairy");
@@ -6535,7 +6581,7 @@ function renderRecipeModalContent() {
     const heroPhoto=photo||wikiUrl; return heroPhoto ? `<img class="modal-hero-img" src="${esc(cachedSrc(heroPhoto))}" data-src-url="${esc(heroPhoto)}" data-card-photo-for="${esc(r.id)}" alt="${esc(r.title)}" referrerpolicy="no-referrer" />` : `<div class="modal-hero-img ai-image-pending" data-ai-image-for="${esc(r.id)}">${aiGenerateButtonHtml(r)}</div>`;})()}
     <div class="modal-body">
       ${r._catalogIssue === "antiguan-source-gap" ? `<p class="translation-note muted-text" role="note">${langText("הערת מקור: הכותרת מזכירה דג מומלח, אבל המקור אינו מפרט אותו. רשימת הרכיבים מציינת עלי קאללו, ואילו ההוראות מציינות תרד. התרגום שומר על ההבדלים האלה ולא משלים כמויות או שלבים.","Source note: the title mentions saltfish but the source does not list it. The ingredient list names callaloo while the instructions name spinach. Both are shown as written in the source.")}</p>` : ""}
-      ${r._translationIncomplete ? `<p class="translation-note muted-text" role="status">${langText("תרגום אינו זמין לכל חלקי המתכון. הטקסט בעמוד שעדיין לא תורגם נשאר בשפת המקור.","Some parts could not be translated and are shown in the original language.")}</p>` : ""}
+      ${r._translationIncomplete && [r.title,r.description,...(r.ingredients||[]).map(i=>i.name),...(r.steps||[]).map(st=>st.text)].some(x=>needsTranslationTo(x,isHe?"he":"en")) ? `<p class="translation-note muted-text" role="status">${langText("תרגום אינו זמין לכל חלקי המתכון. הטקסט בעמוד שעדיין לא תורגם נשאר בשפת המקור.","Some parts could not be translated and are shown in the original language.")}</p>` : ""}
       ${!dietCheck.allowed ? `
         <div class="dietary-alert-box">
           <span>⚠️ ${isHe ? "שים לב — מתכון זה אינו תואם להגדרות הכשרות/האלרגיות שלך:" : "Warning — Conflicts with your kosher/allergy filters:"}</span>
@@ -7206,11 +7252,39 @@ function renderRecipeCardHtml(r) {
   `;
 }
 
+// r87: on a real phone a card tap often never becomes a click — the hover
+// transform moves the card under the finger, or a background batch replaces
+// the card node between touchstart and touchend, so onclick never fires and
+// the card "does not open at all". A delegated pointer tap keyed by card id
+// survives node replacement and lost bindings; the synthetic click that
+// follows is de-duplicated. Inner buttons/links/selects never open the card.
+let cardTapStart = null, lastCardTapOpen = { id: "", at: 0 };
+function cardTapJustOpened(id) { return lastCardTapOpen.id === id && Date.now() - lastCardTapOpen.at < 900; }
+document.addEventListener("pointerdown", e => {
+  const card = e.target.closest?.("[data-card-open]");
+  cardTapStart = card && e.pointerType !== "mouse"
+    ? { id: card.dataset.cardOpen, x: e.clientX, y: e.clientY, at: Date.now(),
+        interactive: Boolean(e.target.closest('button,select,input,a,textarea,label,[contenteditable="true"]')) }
+    : null;
+}, { passive: true });
+document.addEventListener("pointerup", e => {
+  const s = cardTapStart; cardTapStart = null;
+  if (!s || s.interactive || e.pointerType === "mouse") return;
+  if (Date.now() - s.at > 900 || Math.hypot(e.clientX - s.x, e.clientY - s.y) > 14) return;
+  const card = e.target.closest?.("[data-card-open]");
+  if (!card || card.dataset.cardOpen !== s.id) return;
+  if (e.target.closest('button,select,input,a,textarea,label,[contenteditable="true"]')) return;
+  lastCardTapOpen = { id: s.id, at: Date.now() };
+  if (state.activeFavCat === "cooking" && card.closest("#favoritesGrid")) { void openContinueRecipe(); return; }
+  const r = card.__recipe || state.savedRecipes[s.id] || state.discoverList.find(x => x.id === s.id);
+  if (r) openRecipeModal(r);
+}, { passive: true });
+
 function bindCardButtons(container, list) {
   const map = new Map(list.map(r => [r.id, r]));
   const cards = container.matches?.("[data-card-open]") ? [container] : container.querySelectorAll("[data-card-open]");
   cards.forEach(card => {
-    const open = () => { const r = card.__recipe || map.get(card.dataset.cardOpen); if (r) openRecipeModal(r); };
+    const open = () => { if (cardTapJustOpened(card.dataset.cardOpen)) return; const r = card.__recipe || map.get(card.dataset.cardOpen); if (r) openRecipeModal(r); };
     card.onclick = e => {
       if (e.target.closest('button,select,input,a,textarea,label,[contenteditable="true"]')) return;
       open();
@@ -7505,6 +7579,7 @@ function renderFavoritesGridNow() {
     if (state.activeFavCat === "cooking") {
       (host.matches?.("[data-card-open]") ? [host] : host.querySelectorAll("[data-card-open]")).forEach(card => {
         card.onclick = e => {
+          if (cardTapJustOpened(card.dataset.cardOpen)) return;
           if (e.target.closest('button,select,input,a,textarea,label,[contenteditable="true"]')) return;
           void openContinueRecipe();
         };
@@ -7553,8 +7628,8 @@ function renderFavoritesGridNow() {
     const shown = filtered.slice(0, at);
     const changedCards = reconcileCardGrid(grid, shown, cardHtml);
     grid.__favSig = favSig; grid.__favShown = at;
+    bindActions(grid, shown);
     for (const card of changedCards) {
-      bindActions(card, shown);
       observeAiImageCards(card);
       const img = card.querySelector("img[data-card-photo-for]");
       const rec = shown.find(r => r.id === card.dataset.cardOpen);
@@ -10002,7 +10077,7 @@ function bindAccessibleDialogs() {
 
 // Only a worker that finished installing a verified, complete shell can request a refresh.
 let newestSiteRelease = window.tasteLabActiveRelease || '', siteUpdateTimer = null, siteUpdateDismissed = false, siteReloadStarted = false;
-const APP_RELEASE = 'r86';
+const APP_RELEASE = 'r87';
 const lastSiteUpdateJump = 'tastelab:last-update-jump';
 function hasUpdateSensitiveWork() {
   if (hasOpenBookWork() || signInBusy || keyEnrollBusy || keyQueueBusy || cloudSaveBusy || providerTestBusy || swipeStageBusy || state.timerEndAt > Date.now()) return true;

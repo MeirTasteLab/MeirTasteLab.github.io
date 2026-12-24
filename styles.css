@@ -1792,3 +1792,9 @@ button.recipe-source-chip:hover,button.recipe-source-chip:focus-visible,button.r
 .source-panel-fact{display:flex;gap:10px;justify-content:space-between;border-bottom:1px solid var(--border,#2b3550);padding-bottom:6px}
 .source-panel-fact span{color:var(--text-muted,#94a3b8);font-size:.85rem}
 .source-panel-actions{display:flex;flex-wrap:wrap;gap:10px}
+
+/* r87: a hover transform on touch moves the card under the finger and can
+   cancel the tap; manipulation kills double-tap zoom delay on cards. */
+@media (hover:none){.recipe-card:hover{transform:none}}
+.card-clickable{touch-action:manipulation}
+.recipe-card img{-webkit-user-drag:none;user-select:none;-webkit-user-select:none}
