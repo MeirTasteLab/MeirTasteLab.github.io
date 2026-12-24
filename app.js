@@ -2052,6 +2052,11 @@ function renderStageLoaderHtml(title, sub = "") {
 let globalCatalogRun=null;
 function mealQueryPaths(query,category,area) {
   if(query) {
+    // r85: a known dish is searched by its exact name FIRST. Live r84 sent
+    // "chow mein noodles wheat", then noodles/wheat token searches, and the
+    // round-robin rounds ran out before any "chow mein" request was made.
+    const dish=searchDishInQuery(query);
+    if(dish) return ['search.php?s='+encodeURIComponent(dish)];
     const tokens=[...new Set(normalizeSearchText(query).split(' ').filter(t=>t.length>=3))].sort((a,b)=>b.length-a.length);
     const paths=['search.php?s='+encodeURIComponent(query),'filter.php?i='+encodeURIComponent(query)];
     for(const token of tokens.slice(0,3)) paths.push('search.php?s='+encodeURIComponent(token),'filter.php?i='+encodeURIComponent(token));
@@ -2164,7 +2169,12 @@ async function fetchGlobalRecipes({query='',category='all',area='',more=false}={
   if(!state.discoverList.length)grid.innerHTML=renderStageLoaderHtml(loading);
   try {
     const online=navigator.onLine;
-    const qEn=append?globalCatalogRun.qEn:query?(searchQueryToEnglish(query)||(online?await translateTextSmart(query,'en').catch(()=>query):query)):query;
+    const translated=append?globalCatalogRun.qEn:query?(searchQueryToEnglish(query)||(online?await translateTextSmart(query,'en').catch(()=>query):query)):query;
+    // r85: sources are queried with the exact dish name, not dish+side words
+    // ("chow mein", never "chow mein noodles wheat"). The original query
+    // still ranks side words within the dish in ready().
+    const dishEn=query?(searchDishInQuery(query)||searchDishInQuery(translated||'')):'';
+    const qEn=append?translated:(dishEn||translated);
     if(!current())return;
     const run=append?globalCatalogRun:(globalCatalogRun=newGlobalCatalogRun(signature,query,category,area,qEn||query));
     if(append){retryOpenSources(run.open);run.meals.forEach(x=>{x.error=false;});}
@@ -2263,7 +2273,11 @@ async function fetchGlobalRecipes({query='',category='all',area='',more=false}={
       run.held?langText('מתכונים ללא תרגום עברי מלא לא הוצגו.','Recipes without a complete Hebrew translation were not shown.'):
       moreAvailable?langText('יש עוד תוצאות לבדוק.','More results can be checked.'):done;
     status.textContent=`${t('showingCount',n)} · ${explanation}`;
-    if(!n)grid.innerHTML=`<p class="muted-text">${esc(explanation)}</p>`;
+    if(!n){
+      // r85: clean empty state naming the requested dish — never side-word filler.
+      const dishName=query?searchDishInQuery(query):'';
+      grid.innerHTML=`<p class="muted-text">${esc(dishName?langText(`לא נמצא מתכון כשר ל"${query}" במקורות הזמינים.`,`No kosher recipe for "${query}" was found in the available sources.`):explanation)}</p>`;
+    }
     renderSpoonLive(run);
   } catch {
     if(!current())return;
@@ -2970,7 +2984,8 @@ const SEARCH_SYNONYM_GROUPS = [
   ['burrito','בוריטו'],['steak','סטייק'],['schnitzel','שניצל'],['kebab','קבב','קבאב'],
   ['jachnun','גחנון'],['malawach','מלאווח','מלווח'],['crepe','crepes','קרפ'],
   ['waffle','waffles','וופל'],['churros','צורוס'],['tiramisu','טירמיסו'],
-  ['cheesecake','ציזקייק','עוגת גבינה'],['wheat','חיטה','חיטים'],
+  ['cheesecake','ציזקייק','עוגת גבינה'],['chocolate cake','עוגת שוקולד'],
+  ['pareve','parve','פרווה'],['wheat','חיטה','חיטים'],
   ['vermicelli','ורמיצלי','ורמיצילי'],['dumpling','dumplings','כיסונים','דמפלינג'],
   ['sushi','סושי'],['lasagna','לזניה'],['risotto','ריזוטו'],['gnocchi','ניוקי'],
   ['meatballs','קציצות'],['french fries','ציפס'],['mashed potatoes','פירה'],
@@ -3064,7 +3079,10 @@ function searchTokenMatch(queryToken, fieldTokens, fieldObj) {
   for (const variant of variants) {
     const vTokens = variant.split(' ');
     if (vTokens.length > 1) {
-      if (vTokens.every(t => fieldTokens.includes(t))) best = Math.max(best, 96);
+      // r85: a phrase must appear as a phrase. Scattered words are not the
+      // dish — "Khao Pad Gai (Thai Chicken Fried Rice)" is not Pad Thai.
+      if (fieldObj?.norm && (' ' + fieldObj.norm + ' ').includes(' ' + variant + ' ')) best = Math.max(best, 96);
+      else if (!fieldObj?.norm && vTokens.every(t => fieldTokens.includes(t))) best = Math.max(best, 96);
       continue;
     }
     const vStem = stemSearchToken(variant);
@@ -3109,9 +3127,87 @@ function recipeSearchFields(r) {
   searchFieldCache.set(r, {stamp, fields});
   return fields;
 }
+// r85: a known dish name in the query CONTROLS the search. "צ'או מיין
+// אטריות חיטה" is Chow Mein — side words (אטריות/חיטה/wheat/noodles) only
+// rank WITHIN the dish and never bring results on their own. Live r84
+// failure: units were [chow mein, wheat], the half-match floor let
+// wheat-only recipes (halva, Fankasau, muthiya) fill the grid, and the
+// exact score demanded the side word too, so real Chow Mein never counted
+// as exact and the filler was never removed.
+const SEARCH_DISH_CANONICAL = ['chow mein','lo mein','pad thai','banh mi','tikka masala',
+  'spring rolls','egg rolls','dim sum','chocolate cake','stir fry','ramen','udon','soba',
+  'bibimbap','tteokbokki','pho','taco','burrito','schnitzel','kebab','jachnun','malawach',
+  'crepe','waffle','churros','tiramisu','cheesecake','dumpling','sushi','lasagna','risotto',
+  'gnocchi','meatballs','guacamole','ceviche','empanada','pierogi','borscht','goulash',
+  'ratatouille','quiche','frittata','moussaka','paella','biryani','wonton','kimchi','baklava',
+  'kunafa','samosa','hummus','falafel','shakshuka','couscous','shawarma','sabich','bourekas',
+  'pizza','burger','sandwich','omelette','pancake','steak'];
+const SEARCH_DISH_VARIANTS = new Map(); // normalized variant -> canonical English
+for (const canonical of SEARCH_DISH_CANONICAL) {
+  for (const variant of (SEARCH_SYNONYMS.get(canonical) || [canonical])) {
+    if (!SEARCH_DISH_VARIANTS.has(variant)) SEARCH_DISH_VARIANTS.set(variant, canonical);
+  }
+}
+const SEARCH_DISH_VARIANTS_SORTED = [...SEARCH_DISH_VARIANTS.keys()].sort((a, b) => b.length - a.length);
+const searchDishCache = new Map();
+function searchDishInQuery(query) {
+  const norm = normalizeSearchText(query);
+  if (!norm) return '';
+  if (searchDishCache.has(norm)) return searchDishCache.get(norm);
+  const padded = ' ' + norm + ' ';
+  let found = '';
+  // Longest dish name first, so "chocolate cake" wins over any single word.
+  for (const variant of SEARCH_DISH_VARIANTS_SORTED) {
+    if (padded.includes(' ' + variant + ' ')) { found = SEARCH_DISH_VARIANTS.get(variant); break; }
+  }
+  if (!found) {
+    // Forgiving single-word dish typed with a small typo (ראמנ / schnitzell):
+    // only when no exact dish was found, and never for short words.
+    outer: for (const token of norm.split(' ')) {
+      if (token.length < 4) continue;
+      for (const variant of SEARCH_DISH_VARIANTS_SORTED) {
+        if (variant.includes(' ') || Math.abs(variant.length - token.length) > 1) continue;
+        if (searchEditDistance(token, variant, 1) <= 1) { found = SEARCH_DISH_VARIANTS.get(variant); break outer; }
+      }
+    }
+  }
+  if (searchDishCache.size > 200) searchDishCache.clear();
+  searchDishCache.set(norm, found);
+  return found;
+}
 function searchScoreRecipe(r, query) {
   const qNorm = normalizeSearchText(query);
   if (!qNorm || !r) return 0;
+  const dish = searchDishInQuery(query);
+  if (dish) {
+    const fields = recipeSearchFields(r);
+    // The dish itself must match (title strongest); side words only add a
+    // ranking bonus inside the dish, they are never required and never
+    // sufficient on their own.
+    let dishBest = 0;
+    // The dish must be the recipe's name (title/original title), not merely
+    // an ingredient inside something else (ramen noodles in a salad).
+    for (const field of fields) {
+      if (field.weight < 9) continue;
+      let value = searchTokenMatch(dish, field.tokens, field) * field.weight;
+      // A title that IS the dish ("Pad Thai") outranks one that merely
+      // contains the words ("Khao Pad (Thai Fried Rice)").
+      const variants = SEARCH_SYNONYMS.get(dish) || [dish];
+      if (variants.some(v => field.norm === v)) value += 600;
+      else if (variants.some(v => field.norm.startsWith(v + ' '))) value += 300;
+      dishBest = Math.max(dishBest, value);
+    }
+    if (dishBest < 300) return 0; // no dish -> not a result, whatever the side words say
+    let score = dishBest * 4;
+    const covered = new Set([dish, ...(SEARCH_SYNONYMS.get(dish) || [])].flatMap(t => t.split(' ')));
+    for (const token of searchTokens(query)) {
+      if (covered.has(token) || token === dish) continue;
+      let best = 0;
+      for (const field of fields) best = Math.max(best, searchTokenMatch(token, field.tokens, field) * field.weight);
+      score += Math.min(best, 400); // side-word bonus, capped below the dish itself
+    }
+    return score;
+  }
   const qTokens = searchTokens(query).filter(t => !t.includes(' ') || SEARCH_SYNONYMS.has(t));
   const singleTokens = qTokens.filter(t => !t.includes(' '));
   // A multi-word synonym in the query stands for its words, not in addition.
@@ -3147,6 +3243,9 @@ const SEARCH_GENERIC_TOKENS = new Set(['fried','fry','baked','bake','grilled','g
 function searchScoreRecipePartial(r, query) {
   const exact = searchScoreRecipe(r, query);
   if (exact > 0) return exact;
+  // r85: dish query -> no partial fallback at all. A side word alone
+  // (חיטה/wheat) is never a result for "צ'או מיין אטריות חיטה".
+  if (searchDishInQuery(query)) return 0;
   // Archive fallback: no recipe has every word, so rank strong partial
   // matches below any exact match instead of returning an empty archive.
   // Relevance floor (r80): at least half the query words must match strongly,
@@ -3247,7 +3346,7 @@ function aiExpandSearchQuery(query) {
   aiSearchCache.set(norm, promise);
   return promise;
 }
-window.TasteLabSearch = {normalizeSearchText, searchTokens, searchScoreRecipe, searchScoreRecipePartial, searchRankRecipes, searchQueryToEnglish, searchNeedsAiHelp, aiExpandSearchQuery};
+window.TasteLabSearch = {normalizeSearchText, searchTokens, searchScoreRecipe, searchScoreRecipePartial, searchRankRecipes, searchQueryToEnglish, searchNeedsAiHelp, aiExpandSearchQuery, searchDishInQuery};
 
 function srcServing(v) {
   if (typeof v==='number') return Number.isInteger(v) && v>0 && v<=1000 ? v : null;
@@ -9822,7 +9921,7 @@ function bindAccessibleDialogs() {
 
 // Only a worker that finished installing a verified, complete shell can request a refresh.
 let newestSiteRelease = window.tasteLabActiveRelease || '', siteUpdateTimer = null, siteUpdateDismissed = false, siteReloadStarted = false;
-const APP_RELEASE = 'r84';
+const APP_RELEASE = 'r85';
 const lastSiteUpdateJump = 'tastelab:last-update-jump';
 function hasUpdateSensitiveWork() {
   if (hasOpenBookWork() || signInBusy || keyEnrollBusy || keyQueueBusy || cloudSaveBusy || providerTestBusy || swipeStageBusy || state.timerEndAt > Date.now()) return true;
