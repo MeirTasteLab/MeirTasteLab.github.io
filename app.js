@@ -2161,8 +2161,14 @@ async function fetchGlobalRecipes({query='',category='all',area='',more=false}={
     if(append){retryOpenSources(run.open);run.meals.forEach(x=>{x.error=false;});}
     const ready=async items=>{
       const old=new Set(state.discoverList.map(sourceTitleKey));
-      const candidate=uniqueCatalogRecipes(items).filter(r=>r?.id&&!run.used.has(r.id)&&!old.has(sourceTitleKey(r))&&(category==='all'||matchesSwipeType(r,category))&&isRecipeAllowedForFeed(r)&&(!query||searchScoreRecipePartial(r,query)>0||searchScoreRecipePartial(r,run.qEn)>0));
-      if(query)candidate.sort((a,b)=>Math.max(searchScoreRecipePartial(b,query),searchScoreRecipePartial(b,run.qEn))-Math.max(searchScoreRecipePartial(a,query),searchScoreRecipePartial(a,run.qEn)));
+      let candidate=uniqueCatalogRecipes(items).filter(r=>r?.id&&!run.used.has(r.id)&&!old.has(sourceTitleKey(r))&&(category==='all'||matchesSwipeType(r,category))&&isRecipeAllowedForFeed(r)&&(!query||searchScoreRecipePartial(r,query)>0||searchScoreRecipePartial(r,run.qEn)>0));
+      if(query){
+        const exactOf=r=>Math.max(searchScoreRecipe(r,query),searchScoreRecipe(r,run.qEn));
+        const partOf=r=>Math.max(searchScoreRecipePartial(r,query),searchScoreRecipePartial(r,run.qEn));
+        if(candidate.some(r=>exactOf(r)>0)) run.exactSeen=true;
+        if(run.exactSeen) candidate=candidate.filter(r=>exactOf(r)>0);
+        candidate.sort((a,b)=>(exactOf(b)>0)-(exactOf(a)>0)||partOf(b)-partOf(a));
+      }
       if(!candidate.length)return;
       for(let i=0;i<candidate.length&&current();i+=4){
         const batch=candidate.slice(i,i+4);
@@ -2189,13 +2195,13 @@ async function fetchGlobalRecipes({query='',category='all',area='',more=false}={
       await ready(local);
     }
     const firstCount=state.discoverList.length;
-    for(let round=0;round<3&&current();round++) {
+    for(let round=0;round<(query?6:3)&&current();round++) {
       const openPromise=moreOpenCandidates(run.open)?nextOpenRecipeBatch(run.open,{signal:ctrl.signal,current,hasId:id=>run.used.has(id),need:5,allowRemote:online}):[];
       const mealPromise=online&&moreGlobalMeal(run)?nextGlobalMealBatch(run,ctrl.signal,current,5):[];
       const [other,meal]=await Promise.all([openPromise,mealPromise]);
       if(!current())return;
       await ready([...other,...meal]);
-      if(state.discoverList.length>firstCount || (!moreOpenCandidates(run.open)&&(!online||!moreGlobalMeal(run))))break;
+      if((query?state.discoverList.length>=12:state.discoverList.length>firstCount) || (!moreOpenCandidates(run.open)&&(!online||!moreGlobalMeal(run))))break;
     }
     if(!current())return;
     const moreAvailable=moreOpenCandidates(run.open)||(online&&moreGlobalMeal(run)),errors=run.open.errors.size||run.meals.some(m=>m.error),n=state.discoverList.length;
@@ -2885,7 +2891,7 @@ const SEARCH_SYNONYM_GROUPS = [
   ['spinach','תרד'],['carrot','carrots','גזר','גזרים'],['cucumber','מלפפון','מלפפונים'],
   ['pepper','פלפל','פלפלים'],['milk','חלב'],['butter','חמאה'],['flour','קמח'],
   ['sugar','סוכר'],['salt','מלח'],['olive oil','שמן זית'],['oil','שמן'],
-  ['bread','לחם'],['cake','עוגה','עוגות'],['cookie','cookies','עוגיה','עוגיות','עוגייה'],
+  ['bread','לחם','לחמי'],['cake','עוגה','עוגות','עוגת'],['cookie','cookies','עוגיה','עוגיות','עוגייה'],
   ['pancake','pancakes','פנקייק','חביתיות'],['omelette','omelet','חביתה'],
   ['hummus','חומוס'],['falafel','פלאפל'],['shakshuka','שקשוקה'],['couscous','קוסקוס'],
   ['shawarma','שווארמה','שוארמה'],['sabich','סביח'],['bourekas','בורקס'],
@@ -2903,8 +2909,14 @@ const SEARCH_SYNONYM_GROUPS = [
   ['sesame','שומשום'],['tahini','טחינה'],['soy sauce','רוטב סויה'],['ginger','גינגר','זנגביל'],
   ['curry','קארי','קרי'],['pizza','פיצה'],['burger','המבורגר'],['sandwich','כריך','סנדוויץ'],
   ['smoothie','שייק'],['lemonade','לימונדה'],['juice','מיץ'],['drink','משקה','משקאות'],
-  ['grilled','גריל','צרוב','צלויה','צלוי'],['baked','אפוי','אפויה','בתנור'],
-  ['fried','מטוגן','מטוגנת'],['roasted','קלוי','קלויה','צלייה'],['spicy','חריף','חריפה'],
+  ['grilled','גריל','צרוב','צלויה','צלוי','על האש'],['baked','אפוי','אפויה','בתנור','אפייה'],
+  ['fried','מטוגן','מטוגנת','מטוגנים','טיגון'],['roasted','קלוי','קלויה','צלייה','צלי'],
+  ['stir fry','stir-fried','stir fried','מוקפץ','מוקפצת','מוקפצים','הקפצה','ווק','wok'],
+  ['sauteed','sautéed','saute','sauté','מוקפץ קל','מוקפצת קלות'],
+  ['boiled','מבושל','מבושלת','בישול'],['steamed','מאודה','מאודים','אידוי'],
+  ['noodles','noodle','נודלס','אטריות','איטריות'],['vegetables','vegetable','ירקות','ירק'],
+  ['sauce','רוטב','רטבים'],['dinner','ארוחת ערב'],['lunch','ארוחת צהריים'],
+  ['spicy','חריף','חריפה'],
   ['sweet','מתוק','מתוקה'],['sour','חמוץ','חמוצה'],['israeli','ישראלי','ישראלית'],
   ['mediterranean','ים תיכוני','ים תיכונית'],['italian','איטלקי','איטלקית'],
   ['mexican','מקסיקני'],['indian','הודי','הודית'],['thai','תאילנדי'],['japanese','יפני'],
@@ -2926,6 +2938,10 @@ function stemSearchToken(token) {
   if (hit !== undefined) return hit;
   let t = token;
   if (/^[a-z]+$/.test(t)) {
+    const verbStems = {fried:'fry',frying:'fry',baked:'bake',baking:'bake',grilled:'grill',grilling:'grill',
+      roasted:'roast',roasting:'roast',boiled:'boil',boiling:'boil',steamed:'steam',steaming:'steam',
+      sauteed:'saute',sauteing:'saute',cooked:'cook',cooking:'cook'};
+    if (verbStems[t]) { searchStemCache.set(token, verbStems[t]); return verbStems[t]; }
     if (t.length > 4 && t.endsWith('ies')) t = t.slice(0, -3) + 'y';
     else if (t.length > 3 && t.endsWith('es')) t = t.slice(0, -2);
     else if (t.length > 3 && t.endsWith('s')) t = t.slice(0, -1);
@@ -3045,21 +3061,29 @@ function searchScoreRecipe(r, query) {
   }
   return score;
 }
+const SEARCH_GENERIC_TOKENS = new Set(['fried','fry','baked','bake','grilled','grill','roasted','roast',
+  'boiled','boil','steamed','steam','cooked','cook','fresh','homemade','easy','quick','recipe','style',
+  'מטוגנ','מטוגנת','אפוי','אפויה','צלוי','צלויה','מבושל','מבושלת','מאודה','טרי','טריה']);
 function searchScoreRecipePartial(r, query) {
   const exact = searchScoreRecipe(r, query);
   if (exact > 0) return exact;
   // Archive fallback: no recipe has every word, so rank strong partial
   // matches below any exact match instead of returning an empty archive.
+  // Relevance floor (r80): at least half the query words must match strongly,
+  // and a generic cooking-method word alone (fried/baked/...) never counts —
+  // "stir fry" must not fill results with every fried egg in the archive.
   const tokens = searchTokens(query).filter(t => !t.includes(' '));
   if (tokens.length < 2) return 0;
   const fields = recipeSearchFields(r);
   let sum = 0, matched = 0;
   for (const token of tokens) {
+    if (SEARCH_GENERIC_TOKENS.has(token) || SEARCH_GENERIC_TOKENS.has(stemSearchToken(token))) continue;
     let best = 0;
     for (const field of fields) best = Math.max(best, searchTokenMatch(token, field.tokens, field) * field.weight);
     if (best >= 300) { sum += best; matched++; }
   }
-  return matched ? Math.round(sum / tokens.length * 0.35) : 0;
+  if (!matched || matched * 2 < tokens.length) return 0;
+  return Math.round(sum / tokens.length * 0.35);
 }
 function searchRankRecipes(list, query) {
   if (!normalizeSearchText(query)) return [...list];
@@ -3218,6 +3242,11 @@ function packRowScore(provider,row,query) {
     packRowRecipeCache.set(row,pseudo);
   }
   return searchScoreRecipePartial(pseudo,query);
+}
+function packRowExactScore(provider,row,query) {
+  let pseudo=packRowRecipeCache.get(row);
+  if(!pseudo){ packRowScore(provider,row,query); pseudo=packRowRecipeCache.get(row); }
+  return pseudo?searchScoreRecipe(pseudo,query):0;
 }
 function packRowMatches(provider,row,types,query,area) {
   const category=row[2];
@@ -3453,7 +3482,11 @@ async function nextOpenRecipeBatch(open,{signal,current,hasId=()=>false,skipTitl
       if(!loaded) {open.errors.add(plan.key);continue;}
       if(!cursor.rows){
         cursor.rows=loaded[plan.provider].filter(r=>packRowMatches(plan.provider,r,plan.types,plan.query,plan.area));
-        if(plan.query)cursor.rows.sort((a,b)=>packRowScore(plan.provider,b,plan.query)-packRowScore(plan.provider,a,plan.query));
+        if(plan.query){
+          const exactRows=cursor.rows.filter(r=>packRowExactScore(plan.provider,r,plan.query)>0);
+          if(exactRows.length)cursor.rows=exactRows;
+          cursor.rows.sort((a,b)=>packRowScore(plan.provider,b,plan.query)-packRowScore(plan.provider,a,plan.query));
+        }
         else if(plan.provider==='wikibooks_en'&&state.settings.lang==='he')cursor.rows.sort((a,b)=>Number(Object.hasOwn(CHECKED_WIKIBOOKS_HE,b[0]))-Number(Object.hasOwn(CHECKED_WIKIBOOKS_HE,a[0])));
       }
       const results=[];
@@ -3472,9 +3505,14 @@ async function nextOpenRecipeBatch(open,{signal,current,hasId=()=>false,skipTitl
         if(!Array.isArray(loaded)) {open.errors.add(plan.key);continue;}
         rcpIndex=loaded.filter(r=>/^[-a-z0-9]+$/.test(VALID_TEXT(r?.id))&&VALID_TEXT(r.title));
       }
-      cursor.rows ||= rcpIndex.filter(r=>(!plan.types.length||plan.types.includes(rcpRowCategory(r))))
-        .map(r=>({r,score:plan.query?searchScoreRecipePartial({title:r.title,description:r.tagline},plan.query):1}))
-        .filter(x=>x.score>0).sort((a,b)=>b.score-a.score).map(x=>x.r);
+      if(!cursor.rows){
+        const scored=rcpIndex.filter(r=>(!plan.types.length||plan.types.includes(rcpRowCategory(r))))
+          .map(r=>({r,score:plan.query?searchScoreRecipePartial({title:r.title,description:r.tagline},plan.query):1,
+            exact:plan.query?searchScoreRecipe({title:r.title,description:r.tagline},plan.query):1}))
+          .filter(x=>x.score>0);
+        const exactOnly=scored.filter(x=>x.exact>0);
+        cursor.rows=(exactOnly.length?exactOnly:scored).sort((a,b)=>b.score-a.score).map(x=>x.r);
+      }
     } else if(!cursor.buffer.length && !cursor.pageEnd) {
       const params=new URLSearchParams({...plan.params,limit:'12',offset:String(cursor.offset)});
       const page=await read(MYPLATE_API+'?'+params);
@@ -9526,7 +9564,7 @@ function bindAccessibleDialogs() {
 
 // Only a worker that finished installing a verified, complete shell can request a refresh.
 let newestSiteRelease = window.tasteLabActiveRelease || '', siteUpdateTimer = null, siteUpdateDismissed = false, siteReloadStarted = false;
-const APP_RELEASE = 'r79';
+const APP_RELEASE = 'r80';
 const lastSiteUpdateJump = 'tastelab:last-update-jump';
 function hasUpdateSensitiveWork() {
   if (hasOpenBookWork() || signInBusy || keyEnrollBusy || keyQueueBusy || cloudSaveBusy || providerTestBusy || swipeStageBusy || state.timerEndAt > Date.now()) return true;
@@ -9693,7 +9731,7 @@ function bindEvents() {
       area: document.getElementById("globalAreaSelect").value
     });
   };
-  document.getElementById("globalAreaSelect").onchange = () => fetchGlobalRecipes({ area: document.getElementById("globalAreaSelect").value, category: state.activeDiscoverCat });
+  document.getElementById("globalAreaSelect").onchange = () => fetchGlobalRecipes({ query: document.getElementById("globalSearchInput").value.trim(), area: document.getElementById("globalAreaSelect").value, category: state.activeDiscoverCat });
   document.getElementById("globalSortSelect").onchange = renderDiscoverGrid;
   document.getElementById('btnCatalogMore').onclick=()=>fetchGlobalRecipes({query:document.getElementById('globalSearchInput').value.trim(),category:state.activeDiscoverCat,area:document.getElementById('globalAreaSelect').value,more:true});
   document.getElementById('btnLoadSpoonLive').onclick=()=>loadSpoonLinks(globalCatalogRun);
@@ -9704,7 +9742,7 @@ function bindEvents() {
       btn.classList.add("active");
       state.activeDiscoverCat = btn.dataset.cat;
       saveSessionState({ discoverCat: state.activeDiscoverCat });
-      fetchGlobalRecipes({ category: state.activeDiscoverCat, area: document.getElementById("globalAreaSelect")?.value || "" });
+      fetchGlobalRecipes({ query: document.getElementById("globalSearchInput")?.value.trim() || "", category: state.activeDiscoverCat, area: document.getElementById("globalAreaSelect")?.value || "" });
     };
   });
 
@@ -9928,7 +9966,16 @@ function bindEvents() {
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") checkpoint(); });
   window.addEventListener("pagehide", checkpoint);
 
-  document.getElementById("globalSearchInput")?.addEventListener("input", (e) => saveSessionState({ discoverQuery: e.target.value }));
+  let globalSearchDebounce = null;
+  document.getElementById("globalSearchInput")?.addEventListener("input", (e) => {
+    saveSessionState({ discoverQuery: e.target.value });
+    clearTimeout(globalSearchDebounce);
+    const value = e.target.value.trim();
+    globalSearchDebounce = setTimeout(() => {
+      if (state.activeView !== "discover") return;
+      fetchGlobalRecipes({ query: value, category: state.activeDiscoverCat, area: document.getElementById("globalAreaSelect")?.value || "" });
+    }, 450);
+  });
   document.getElementById("globalAreaSelect")?.addEventListener("change", (e) => saveSessionState({ discoverArea: e.target.value }));
   document.getElementById("globalSortSelect")?.addEventListener("change", (e) => saveSessionState({ discoverSort: e.target.value }));
   document.getElementById("favSearchInput")?.addEventListener("input", (e) => saveSessionState({ favQuery: e.target.value }));
