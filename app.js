@@ -2097,7 +2097,7 @@ function renderSpoonLive(run) {
   button.hidden=false;button.disabled=Boolean(run?.spoonDone)||Boolean(run?.spoonBusy);
   button.textContent=langText('חפש מתכונים נוספים','Find more recipes');
   const result=panel.querySelector('.spoon-live-results');
-  result.innerHTML=(run?.spoonRows||[]).map(r=>`<li class="spoon-card"><a href="${esc(r.url)}" rel="noopener noreferrer" target="_blank">${r.image?`<img src="${esc(r.image)}" alt="" loading="lazy" decoding="async">`:''}<span class="spoon-card-title">${esc(r.title)}</span><span class="spoon-card-meta">${esc(r.name)}${r.ready?` · ⏱ ${r.ready} ${langText('דק׳','min')}`:''}${r.servings?` · 🍽 ${r.servings}`:''}</span></a></li>`).join('');
+  result.innerHTML=(run?.spoonRows||[]).map(r=>`<li class="spoon-card"><a href="${esc(r.url)}" rel="noopener noreferrer" target="_blank">${r.image?`<img src="${esc(r.image)}" alt="" loading="lazy" decoding="async" onerror="this.remove()">`:''}<span class="spoon-card-title">${esc(r.title)}</span><span class="spoon-card-meta">${esc(r.name)}${r.ready?` · ⏱ ${r.ready} ${langText('דק׳','min')}`:''}${r.servings?` · 🍽 ${r.servings}`:''}</span></a></li>`).join('');
   panel.querySelector('.spoon-live-status').textContent=run?.spoonBusy?'Loading…':run?.spoonFailed?'Spoonacular did not return accessible results. Check the key or daily quota in Settings.':run?.spoonDone&&!run.spoonRows.length?'No verified links match this search.':'';
 }
 async function loadSpoonLinks(run) {
@@ -2438,9 +2438,13 @@ async function handleAiChefSubmit(e) {
       videoUrl: "",
       steps: (data.steps || []).map(st => typeof st === "string" ? { text: st, videoUrl: "" } : { text: st.text || "", videoUrl: "", videoSearchHint: st.videoSearchHint || "" })
     };
+    // r82: an AI-chef recipe is Meir's — save it to his book immediately
+    // (המתכונים שלי) so it can never vanish; category moves only re-tag it.
+    rec.isMine = true; rec.favTag = "saved";
+    await saveRecipeToLibrary(rec);
     statusEl.textContent = isHe
-      ? `✅ מתכון הותאם ונבנה בהצלחה (${engine})!`
-      : `✅ Custom recipe created (${engine})!`;
+      ? `✅ מתכון הותאם ונבנה בהצלחה (${engine})! נשמר במתכונים שלי.`
+      : `✅ Custom recipe created (${engine})! Saved to My Recipes.`;
     outEl.innerHTML = renderRecipeCardHtml(rec);
     bindCardButtons(outEl, [rec]);
     observeAiImageCards(outEl);
@@ -4729,7 +4733,7 @@ function syncRecipeImage(id,url){
 function ensureAiImage(r,explicit=false){
   if(!explicit)return; // USER: AI images only on explicit click, never automatic
   if(!r||aiImageWork.has(r.id)||sourceImageOf(r)||videoThumbnailOf(r))return; // source/video image exists: never AI
-  if(wikiPageRef(r)&&!wikiKnownNoImage(r)){void resolveWikiImages([r]);return;} // r67 source first; AI only after true no-image + click
+  if(wikiPageRef(r)&&!wikiKnownNoImage(r)&&wikiFailCount(r)<3){void resolveWikiImages([r]);return;} // r67 source first; AI only after true no-image + click
   const cached=aiImageCacheRead()[r.id]?.url;
   if(cached){syncRecipeImage(r.id,cached);return;}
   if(r._aiImageUrl)return;
@@ -4748,7 +4752,7 @@ document.addEventListener('click',e=>{
   const btn=e.target.closest?.('[data-ai-generate]'); if(!btn)return;
   e.preventDefault(); e.stopPropagation();
   const id=btn.dataset.aiGenerate;
-  const r=aiCardRecipes.get(id)||(state.deck||[]).find(x=>x.id===id)||(state.currentRecipe?.id===id?state.currentRecipe:null)||state.savedRecipes?.[id];
+  const r=findRecipeById(id);
   if(!r)return;
   btn.disabled=true; btn.textContent=langText('⏳ יוצר תמונה ב־AI…','⏳ Creating AI image…');
   aiCardRecipes.set(id,r);
@@ -4760,7 +4764,18 @@ document.addEventListener('click',e=>{
 // (quota), cached, clearly labeled; Gemini pool rotation -> Pollinations ->
 // turbo model inside generateAiRecipeImage, so quota end never dead-ends.
 const aiCardRecipes=new Map(); const aiCardQueue=[]; let aiCardActive=0, aiCardObserver=null;
-function sourceImageOf(r){const c=[r?.image,r?._sourcePhoto];for(const v of c)if(isRealPhotoUrl(v))return v;return '';}
+// r82: one image state everywhere (Discover, archive, cookbook, modal,
+// cooking, AI chef, upload, search, house + old saved recipes). A source
+// image URL that failed repeatedly is marked broken once (persisted), so
+// every screen then offers the explicit-click AI button instead of
+// retrying a dead URL forever. A different URL for the same recipe is
+// unaffected, and no user data is deleted.
+const BROKEN_SRC_IMG_KEY='tastelab:broken-source-image-v1'; let brokenSrcMemo=null;
+function brokenSrcImages(){if(brokenSrcMemo)return brokenSrcMemo;try{brokenSrcMemo=JSON.parse(localStorage.getItem(BROKEN_SRC_IMG_KEY)||'{}')||{};}catch{brokenSrcMemo={};}return brokenSrcMemo;}
+function isBrokenSourceImage(id,url){return Boolean(id&&url&&brokenSrcImages()[id]?.url===url);}
+function markBrokenSourceImage(id,url){if(!id||!url)return;try{const c=brokenSrcImages();c[id]={url,ts:Date.now()};const k=Object.keys(c);if(k.length>600)k.slice(0,k.length-600).forEach(x=>delete c[x]);localStorage.setItem(BROKEN_SRC_IMG_KEY,JSON.stringify(c));}catch{}}
+function findRecipeById(id){return aiCardRecipes.get(id)||(state.deck||[]).find(x=>x.id===id)||(state.discoverList||[]).find(x=>x.id===id)||(state.currentRecipe?.id===id?state.currentRecipe:null)||state.savedRecipes?.[id]||null;}
+function sourceImageOf(r){const c=[r?.image,r?._sourcePhoto];for(const v of c)if(isRealPhotoUrl(v)&&!isBrokenSourceImage(r?.id,v))return v;return '';}
 function aiGenerateButtonHtml(r){return `<button type="button" class="btn btn-xs btn-accent ai-generate-btn" data-ai-generate="${esc(r.id)}">${langText('🎨 צור תמונה ב־AI','🎨 Create AI image')}</button>`;}
 
 // r64: Wikibooks archive recipes arrive from the bundled pack without an
@@ -4789,8 +4804,24 @@ function wikiTitleVariants(ref,r){
   if(slug&&slug!==String(r?.id||'')){out.push(slug);if(ref.host==='en.wikibooks.org')out.push('Cookbook:'+slug);}
   return [...new Set(out)];
 }
-function wikiCachedImage(r){const e=wikiImgCache()[r?.id];return e&&e.url&&isRealPhotoUrl(e.url)?e.url:'';}
-function wikiKnownNoImage(r){const e=wikiImgCache()[r?.id];return Boolean(e&&e.v===2&&!e.url&&Date.now()-(e.ts||0)<7*864e5);}
+function wikiCachedImage(r){const e=wikiImgCache()[r?.id];return e&&e.url&&isRealPhotoUrl(e.url)&&!isBrokenSourceImage(r?.id,e.url)?e.url:'';}
+function wikiKnownNoImage(r){const e=wikiImgCache()[r?.id];if(!e||e.v!==2)return false;if(e.url)return isBrokenSourceImage(r?.id,e.url);return e.url===''&&Date.now()-(e.ts||0)<7*864e5;}
+function wikiFailCount(r){return wikiImgCache()[r?.id]?.fail||0;}
+function wikiRetryButtonHtml(r){return `<button type="button" class="btn btn-xs btn-accent" data-wiki-retry="${esc(r.id)}">${wikiFailCount(r)>=3?langText('לא הצלחנו להגיע לתמונת המקור · נסה שוב','Could not reach the source image · Retry'):langText('↻ נסה שוב לטעון תמונה מהמקור','↻ Retry loading source image')}</button>`;}
+// r82: verified no source image (page exists without a photo, or the exact
+// source page no longer exists) -> AI button everywhere, never a retry loop.
+// This also heals old saved recipes stuck on the retry button.
+function markWikiNoImage(r){
+  const cache=wikiImgCache();cache[r.id]={url:'',ts:Date.now(),v:2};wikiImgCacheSave();
+  delete r._wikiImagePending;r._aiImageCard=true;aiCardRecipes.set(r.id,r);
+  const cachedAi=aiImageCacheRead()[r.id]?.url||'';
+  if(state.deck?.some(x=>x.id===r.id)){markAiImageCard(r,cachedAi);if(state.activeView==='swipe')renderSwipeDeck();}
+  document.querySelectorAll(`[data-wiki-image-for="${CSS.escape(r.id)}"]`).forEach(n=>{
+    n.removeAttribute('data-wiki-image-for');n.setAttribute('data-ai-image-for',r.id);
+    n.innerHTML=cachedAi?'':aiGenerateButtonHtml(r);
+  });
+  if(cachedAi)paintAiCardImage(r.id,cachedAi);
+}
 function applyWikiImage(r,url){
   if(!r||!url)return;
   for(const list of [state.deck,state.discoverList])for(const x of list||[])if(x.id===r.id){x.image=url;x._sourcePhoto=url;}
@@ -4823,15 +4854,14 @@ async function wikiApi(host,params){
   }finally{clearTimeout(timer);}
 }
 function wikiImageFallback(r){
-  // r68 timeout/fallback: pending note becomes a working retry (auto-retry
-  // in 20s too) instead of an endless loading message. No AI button: the
-  // source page may still have the photo, we just could not reach it yet.
+  // r82: transient failure only (network/timeout/API error). Quiet bounded
+  // auto-retries; after 3 failures a clear manual retry, no endless loop.
+  // No AI button here: the source may still have the photo, we just could
+  // not reach it. Verified missing/no-photo goes through markWikiNoImage.
   aiCardRecipes.set(r.id,r);
-  document.querySelectorAll(`[data-wiki-image-for="${CSS.escape(r.id)}"]`).forEach(n=>{
-    n.innerHTML=`<button type="button" class="btn btn-xs btn-accent" data-wiki-retry="${esc(r.id)}">${langText('↻ נסה שוב לטעון תמונה מהמקור','↻ Retry loading source image')}</button>`;
-  });
+  document.querySelectorAll(`[data-wiki-image-for="${CSS.escape(r.id)}"]`).forEach(n=>{n.innerHTML=wikiRetryButtonHtml(r);});
   clearTimeout(r._wikiRetryTimer);
-  r._wikiRetryTimer=setTimeout(()=>{wikiRetryAt.delete(r.id);if(!sourceImageOf(r))void resolveWikiImages([r]);},20000);
+  if(wikiFailCount(r)<3)r._wikiRetryTimer=setTimeout(()=>{wikiRetryAt.delete(r.id);if(!sourceImageOf(r))void resolveWikiImages([r]);},20000);
 }
 document.addEventListener('click',e=>{
   const btn=e.target.closest?.('[data-wiki-retry]'); if(!btn)return;
@@ -4839,7 +4869,7 @@ document.addEventListener('click',e=>{
   const r=aiCardRecipes.get(btn.dataset.wikiRetry)||(state.deck||[]).find(x=>x.id===btn.dataset.wikiRetry);
   if(!r)return;
   btn.disabled=true; btn.textContent=langText('⏳ טוען תמונה מהמקור…','⏳ Loading source image…');
-  wikiRetryAt.delete(r.id); void resolveWikiImages([r]);
+  wikiRetryAt.delete(r.id); const c=wikiImgCache(); if(c[r.id]?.fail){delete c[r.id];wikiImgCacheSave();} void resolveWikiImages([r]);
 });
 function wikiThumbUrl(pg){
   let url=publicHttps(pg?.thumbnail?.source,['upload.wikimedia.org'])||publicHttps(pg?.original?.source,['upload.wikimedia.org']);
@@ -4858,7 +4888,7 @@ async function resolveWikiImages(recipes){
     if(wikiResolveQueue.length){const q=wikiResolveQueue.splice(0).sort((a,b)=>Number(state.deck?.some(x=>x.id===b.id))-Number(state.deck?.some(x=>x.id===a.id)));q.slice(0,6).forEach(x=>{if(state.deck?.some(d=>d.id===x.id))wikiRetryAt.delete(x.id);});void resolveWikiImages(q);}}
 }
 async function resolveWikiImagesInner(recipes){
-  let todo=(recipes||[]).filter(r=>r&&!sourceImageOf(r)&&!videoThumbnailOf(r)&&wikiPageRef(r)&&!wikiImgWork.has(r.id)&&(wikiRetryAt.get(r.id)||0)<=Date.now());
+  let todo=(recipes||[]).filter(r=>r&&!sourceImageOf(r)&&!videoThumbnailOf(r)&&wikiPageRef(r)&&!wikiImgWork.has(r.id)&&wikiFailCount(r)<3&&(wikiRetryAt.get(r.id)||0)<=Date.now());
   // r67 deck/modal first, archive in chunks — never hundreds of API calls at once
   todo.sort((a,b)=>Number(state.deck?.some(x=>x.id===b.id))-Number(state.deck?.some(x=>x.id===a.id)));
   if(todo.length>24){const rest=todo.slice(24);todo=todo.slice(0,24);setTimeout(()=>void resolveWikiImages(rest),3000);} // r68 don't flood mobile network
@@ -4922,16 +4952,10 @@ async function resolveWikiImagesInner(recipes){
         for(const {r} of batch){
           const url=found.get(r.id)||'';
           if(url){cache[r.id]={url,ts:Date.now(),v:2};applyWikiImage(r,url);}
-          else if(pageExists.has(r.id)){
-            // True negative only: the exact page exists and has no photo.
-            cache[r.id]={url:'',ts:Date.now(),v:2};delete r._wikiImagePending;
-            if(state.deck?.some(x=>x.id===r.id)){r._aiImageCard=true;markAiImageCard(r,aiImageCacheRead()[r.id]?.url||'');if(state.activeView==='swipe')renderSwipeDeck();}
-            document.querySelectorAll(`[data-wiki-image-for="${CSS.escape(r.id)}"]`).forEach(n=>{n.removeAttribute('data-wiki-image-for');n.setAttribute('data-ai-image-for',r.id);n.innerHTML=aiGenerateButtonHtml(r);});
-          }
-          else {wikiRetryAt.set(r.id,Date.now()+60000);wikiImageFallback(r);} // not found: no negative cache, retry button
+          else markWikiNoImage(r); // r82: API answered, no photo (page w/o photo or exact page gone) = verified no source image -> AI button
         }
         wikiImgCacheSave();
-      }catch{ batch.forEach(({r})=>{wikiRetryAt.set(r.id,Date.now()+30000);wikiImageFallback(r);}); /* r68 timeout/network: retry button + auto-retry, never stuck */ }
+      }catch{ const cache=wikiImgCache(); batch.forEach(({r})=>{cache[r.id]={url:null,fail:(cache[r.id]?.fail||0)+1,ts:Date.now(),v:2};wikiRetryAt.set(r.id,Date.now()+30000);wikiImageFallback(r);}); wikiImgCacheSave(); /* r82 transient only: bounded quiet retry */ }
       finally{batch.forEach(({r})=>wikiImgWork.delete(r.id));}
     }
   }
@@ -4939,13 +4963,14 @@ async function resolveWikiImagesInner(recipes){
 function aiCardHeroHtml(r,photo,title){
   // r67 source image ALWAYS first — a cached AI image never wins over a
   // source page that may have a photo; AI only when source truly has none.
+  if(photo&&isBrokenSourceImage(r.id,photo))photo=''; // r82 dead URL -> fall through to video/AI button
   if(photo&&wikiPageRef(r)&&!wikiKnownNoImage(r)&&photo!==sourceImageOf(r)&&photo!==videoThumbnailOf(r))photo='';
   if(!photo)photo=sourceImageOf(r)||videoThumbnailOf(r); // source first, then exact video thumbnail, AI only if neither
   if(photo)return `<img src="${esc(cachedSrc(photo))}" data-src-url="${esc(photo)}" alt="${esc(title||r.title)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" data-card-photo-for="${esc(r.id)}" />`;
   aiCardRecipes.set(r.id,r);
   const wikiUrl=wikiCachedImage(r);
   if(wikiUrl){r.image=wikiUrl;r._sourcePhoto=wikiUrl;return `<img src="${esc(cachedSrc(wikiUrl))}" data-src-url="${esc(wikiUrl)}" alt="${esc(title||r.title)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" data-card-photo-for="${esc(r.id)}" />`;}
-  if(wikiPageRef(r)&&!wikiKnownNoImage(r)){aiCardRecipes.set(r.id,r);return `<span class="saved-photo-note ai-image-pending" data-wiki-image-for="${esc(r.id)}">${langText('⏳ טוען תמונה מהמקור…','⏳ Loading source image…')}</span>`;}
+  if(wikiPageRef(r)&&!wikiKnownNoImage(r)){aiCardRecipes.set(r.id,r);return `<span class="saved-photo-note ai-image-pending" data-wiki-image-for="${esc(r.id)}">${wikiFailCount(r)>=3?wikiRetryButtonHtml(r):langText('⏳ טוען תמונה מהמקור…','⏳ Loading source image…')}</span>`;}
   const cached=aiImageCacheRead()[r.id]?.url;
   if(cached)return `<img src="${esc(cached)}" alt="${esc(title||r.title)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" data-ai-image-img="${esc(r.id)}" />`;
   return `<span class="saved-photo-note ai-image-pending" data-ai-image-for="${esc(r.id)}">${aiGenerateButtonHtml(r)}</span>`;
@@ -4977,34 +5002,54 @@ function pumpAiCardQueue(){
 }
 function observeAiImageCards(root){
   if(!root?.querySelectorAll)return;
-  // r46: a real source photo that fails (quota/network) is retried as a
-  // SOURCE photo with backoff — AI generation is only for recipes with no
-  // source image at all. Status shown while retrying.
+  // r82: a real source photo that fails gets quiet bounded retries
+  // (transient network), then the URL is marked broken once and the card
+  // shows the explicit-click AI button — in archive, search, cookbook,
+  // AI-chef results and the recipe modal alike.
   root.querySelectorAll('img[data-card-photo-for]').forEach(img=>{
     if(img.dataset.sourceRetryBound)return; img.dataset.sourceRetryBound='1';
     img.addEventListener('load',()=>{const u=img.dataset.srcUrl||img.dataset.sourceSrc;if(u&&!img.src.startsWith('data:'))void cacheSourceImage(u);});
-    img.addEventListener('error',()=>{
+    const onError=()=>{
+      const id=img.dataset.cardPhotoFor;
       const cached=SRC_IMG_MEM.get(img.dataset.srcUrl||img.dataset.sourceSrc||'');
-      if(cached&&img.src!==cached){img.src=cached;return;} // quota ended: cached source image stays
-      const wrap=img.closest('.recipe-img-wrap'); if(!wrap||img.dataset.retrying)return;
+      if(cached&&img.src!==cached){img.style.display='';img.src=cached;return;} // quota ended: cached source image stays
+      if(img.dataset.retrying)return;
       img.dataset.retrying='1';
       const original=img.dataset.srcUrl||img.dataset.sourceSrc||img.src; img.dataset.sourceSrc=original;
-      let note=wrap.querySelector('.source-photo-retry-note');
-      if(!note){note=document.createElement('span');note.className='saved-photo-note source-photo-retry-note';wrap.prepend(note);}
-      const delays=[5000,15000,45000,60000];
+      const wrap=img.closest('.recipe-img-wrap');
+      let note=wrap?.querySelector('.source-photo-retry-note');
+      if(wrap&&!note){note=document.createElement('span');note.className='saved-photo-note source-photo-retry-note';wrap.prepend(note);}
+      const delays=[4000,12000];
+      const finishBroken=()=>{
+        markBrokenSourceImage(id,original);
+        note?.remove();
+        const r=findRecipeById(id); if(r)aiCardRecipes.set(id,r);
+        const vt=r&&original!==videoThumbnailOf(r)?videoThumbnailOf(r):'';
+        if(vt){img.style.display='';img.src=vt;img.dataset.srcUrl=vt;delete img.dataset.retrying;return;}
+        const cachedAi=aiImageCacheRead()[id]?.url;
+        const span=document.createElement('span');
+        span.className=img.classList.contains('modal-hero-img')?'modal-hero-img ai-image-pending':'saved-photo-note ai-image-pending';
+        span.dataset.aiImageFor=id;
+        span.innerHTML=cachedAi?'':aiGenerateButtonHtml(r||{id});
+        wrap?.classList.add('saved-no-photo');
+        img.replaceWith(span);
+        if(cachedAi)paintAiCardImage(id,cachedAi);
+      };
       const attempt=n=>{
-        if(!img.isConnected)return;
-        note.textContent=langText(`⏳ טוען תמונה מהמקור… ניסיון נוסף בעוד ${Math.round(delays[Math.min(n,delays.length-1)]/1000)} שנ׳`,'⏳ Loading source photo… retrying soon');
+        if(n>=delays.length){if(img.isConnected)finishBroken();return;}
+        if(note)note.textContent=langText('⏳ טוען תמונה מהמקור…','⏳ Loading source photo…');
         setTimeout(()=>{
           if(!img.isConnected)return;
           const sep=original.includes('?')?'&':'?';
-          img.onload=()=>{note.remove();delete img.dataset.retrying;};
+          img.onload=()=>{note?.remove();img.style.display='';delete img.dataset.retrying;};
           img.onerror=()=>attempt(n+1);
           img.src=original+sep+'retry='+(n+1)+'-'+Date.now();
-        },delays[Math.min(n,delays.length-1)]);
+        },delays[n]);
       };
       attempt(0);
-    });
+    };
+    img.addEventListener('error',onError);
+    if(img.complete&&img.src&&!img.naturalWidth)queueMicrotask(onError); // already failed before binding
   });
   // AI images are explicit-click only: pending cards show a button, no observer generation.
   const wikiPending=[...root.querySelectorAll('[data-wiki-image-for]')].map(n=>aiCardRecipes.get(n.dataset.wikiImageFor)).filter(Boolean);
@@ -5382,7 +5427,8 @@ function swipeMetadataHtml(r, meta) {
 function buildSwipeCardHtml(r) {
   const proof = swipePhotoProof.get(r);
   const meta = proof?.meta || {category:"",cuisine:"",times:{},ingredientNames:[]};
-  const photo = recommendationPhoto(r)||sharedRecipeImage(r);
+  let photo = recommendationPhoto(r)||sharedRecipeImage(r);
+  if(photo&&isBrokenSourceImage(r.id,photo)){photo=videoThumbnailOf(r)||aiImageCacheRead()[r.id]?.url||'';if(!photo){r._aiImageCard=true;delete r._wikiImagePending;}}
   if(photo&&r._aiImageCard&&!meta.aiImage)meta.aiImage=true;
   const sourceType = recipeTextKey(meta.category);
   // Provider dietary categories are not reliable enough for an on-card dietary claim.
@@ -5392,7 +5438,7 @@ function buildSwipeCardHtml(r) {
   const type = category ? langText(...category) : meta.category ? (dietaryType ? langText("מתכון","Recipe") : langText("סוג לפי המקור:","Source type:")+" "+meta.category) : langText("סוג לא צוין במקור","Type not listed by source");
   return `
     <div class="swipe-card-visual">
-      ${photo ? `<img class="card-poster-bg" alt="" decoding="async" referrerpolicy="no-referrer" draggable="false" />` : r._wikiImagePending ? `<div class="card-ai-image-status" data-wiki-image-for="${esc(r.id)}">${langText('⏳ טוען תמונה מהמקור…','⏳ Loading source image…')}</div>` : r._aiImageCard ? `<div class="card-ai-image-status" data-ai-image-for="${esc(r.id)}">${aiGenerateButtonHtml(r)}</div>` : ""}
+      ${photo ? `<img class="card-poster-bg" alt="" decoding="async" referrerpolicy="no-referrer" draggable="false" />` : r._wikiImagePending ? `<div class="card-ai-image-status" data-wiki-image-for="${esc(r.id)}">${wikiFailCount(r)>=3?wikiRetryButtonHtml(r):langText('⏳ טוען תמונה מהמקור…','⏳ Loading source image…')}</div>` : r._aiImageCard ? `<div class="card-ai-image-status" data-ai-image-for="${esc(r.id)}">${aiGenerateButtonHtml(r)}</div>` : ""}
       <div class="card-gradient-overlay"></div>
       <div class="card-top-bar">
         <span class="badge badge-gold" dir="auto">${esc(type)}</span>
@@ -6140,8 +6186,9 @@ function renderRecipeModalContent() {
 
   content.innerHTML = `
     ${(() => {const photo=recommendationPhoto(r)||myPlateRecipePhoto(r)||sharedRecipeImage(r);const wikiUrl=!photo?wikiCachedImage(r):''; if(wikiUrl){r.image=wikiUrl;r._sourcePhoto=wikiUrl;}
-    if(!photo&&!wikiUrl&&wikiPageRef(r)&&!wikiKnownNoImage(r)){aiCardRecipes.set(r.id,r);queueMicrotask(()=>void resolveWikiImages([r]));return `<div class="modal-hero-img ai-image-pending" data-wiki-image-for="${esc(r.id)}">${langText('⏳ טוען תמונה מהמקור…','⏳ Loading source image…')}</div>`;}
-    const heroPhoto=photo||wikiUrl; return heroPhoto ? `<img class="modal-hero-img" src="${esc(cachedSrc(heroPhoto))}" data-src-url="${esc(heroPhoto)}" alt="${esc(r.title)}" referrerpolicy="no-referrer" />` : `<div class="modal-hero-img ai-image-pending" data-ai-image-for="${esc(r.id)}">${aiGenerateButtonHtml(r)}</div>`;})()}
+    if(photo&&isBrokenSourceImage(r.id,photo))photo=videoThumbnailOf(r)||aiImageCacheRead()[r.id]?.url||'';
+    if(!photo&&!wikiUrl&&wikiPageRef(r)&&!wikiKnownNoImage(r)){aiCardRecipes.set(r.id,r);queueMicrotask(()=>void resolveWikiImages([r]));return `<div class="modal-hero-img ai-image-pending" data-wiki-image-for="${esc(r.id)}">${wikiFailCount(r)>=3?wikiRetryButtonHtml(r):langText('⏳ טוען תמונה מהמקור…','⏳ Loading source image…')}</div>`;}
+    const heroPhoto=photo||wikiUrl; return heroPhoto ? `<img class="modal-hero-img" src="${esc(cachedSrc(heroPhoto))}" data-src-url="${esc(heroPhoto)}" data-card-photo-for="${esc(r.id)}" alt="${esc(r.title)}" referrerpolicy="no-referrer" />` : `<div class="modal-hero-img ai-image-pending" data-ai-image-for="${esc(r.id)}">${aiGenerateButtonHtml(r)}</div>`;})()}
     <div class="modal-body">
       ${r._catalogIssue === "antiguan-source-gap" ? `<p class="translation-note muted-text" role="note">${langText("הערת מקור: הכותרת מזכירה דג מומלח, אבל המקור אינו מפרט אותו. רשימת הרכיבים מציינת עלי קאללו, ואילו ההוראות מציינות תרד. התרגום שומר על ההבדלים האלה ולא משלים כמויות או שלבים.","Source note: the title mentions saltfish but the source does not list it. The ingredient list names callaloo while the instructions name spinach. Both are shown as written in the source.")}</p>` : ""}
       ${r._translationIncomplete ? `<p class="translation-note muted-text" role="status">${langText("תרגום אינו זמין לכל חלקי המתכון. הטקסט בעמוד שעדיין לא תורגם נשאר בשפת המקור.","Some parts could not be translated and are shown in the original language.")}</p>` : ""}
@@ -6302,10 +6349,7 @@ function renderRecipeModalContent() {
     </div>
   `;
 
-  const hero=content.querySelector(".modal-hero-img");
-  const heroRetry=()=>{const orig=hero?.dataset?.srcUrl;if(!hero||hero.dataset.retried)return;hero.dataset.retried='1';setTimeout(()=>{if(hero.isConnected&&orig)hero.src=orig+(orig.includes('?')?'&':'?')+'retry=1';},1500);};
-  if(hero?.complete&&!hero.naturalWidth) heroRetry();
-  else hero?.addEventListener("error",heroRetry);
+  observeAiImageCards(content); // r82 modal hero: bounded quiet retry, then AI button
   document.getElementById("modalEnSub")?.addEventListener("click", () => {
     const en = getEnglishSubtitle(r);
     if (en) navigator.clipboard.writeText(en).then(() => showToast(`📋 הועתק: ${en}`));
@@ -6902,8 +6946,8 @@ function savedCardPresentation(r) {
 }
 function savedCardPhoto(r) {
   const photo=VALID_TEXT(r.image);
-  if (isRealPhotoUrl(photo)) return photo;
-  if (isRealPhotoUrl(r._sourcePhoto)) return r._sourcePhoto; // source image first, any provider
+  if (isRealPhotoUrl(photo)&&!isBrokenSourceImage(r.id,photo)) return photo;
+  if (isRealPhotoUrl(r._sourcePhoto)&&!isBrokenSourceImage(r.id,r._sourcePhoto)) return r._sourcePhoto; // source image first, any provider
   const vt = videoThumbnailOf(r); if (vt) return vt; // exact video thumbnail before AI
   // A saved public MyPlate record may carry its matching original source photo separately.
   if (r.isMine || r.source!=="myplate" || !String(r.id).startsWith("usp_")) return "";
@@ -6945,7 +6989,9 @@ function renderFavoritesGridNow() {
   const allRaw = Object.values(state.savedRecipes);
   const byDish = new Map();
   for (const r of allRaw) {
-    const k = sourceTitleKey(r) || r.id;
+    // r82: his own / AI-chef recipes are never deduped away by a
+    // same-title source recipe (or another AI recipe with the same name).
+    const k = (r.isMine || r.source === "mine" || r.source === "ai") ? r.id : (sourceTitleKey(r) || r.id);
     const prev = byDish.get(k);
     const richness = x => (x.ingredients?.length||0) + (x.steps?.length||0) + (x.image?5:0) + (x.isFavorite?2:0);
     if (!prev || richness(r) > richness(prev)) byDish.set(k, prev ? {...r, isFavorite: r.isFavorite||prev.isFavorite, favTag: r.favTag||prev.favTag} : r);
@@ -6968,18 +7014,8 @@ function renderFavoritesGridNow() {
   const cookingTab=placeCookingGroupTab();
   if(cookingTab)cookingTab.hidden=!counts.cooking;
 
-  const statsHost = document.getElementById("choicesStatsPills");
-  if (statsHost) {
-    statsHost.innerHTML = `
-      <span class="badge">📋 ${isHe ? "הכל" : "Total"}: ${counts.allChoices}</span>
-      <span class="badge badge-gold">⭐ ${counts.starred}</span>
-      <span class="badge badge-fav">💚 ${counts.like}</span>
-      <span class="badge badge-cooked">👨‍🍳 ${counts.cooked}</span>
-      <span class="badge">📝 ${counts.mine}</span>
-      <span class="badge badge-nope">❌ ${counts.nope}</span>
-      <span class="badge badge-hide">🚫 ${counts.hide}</span>
-    `;
-  }
+  // r82: no duplicate stats row — the gold frame holds the category tabs
+  // themselves (icon + name + live count), exactly one menu.
 
   const q = (document.getElementById("favSearchInput")?.value || "").trim();
   const sortBy = document.getElementById("favSortSelect")?.value || "updated";
@@ -7006,6 +7042,7 @@ function renderFavoritesGridNow() {
   let hiddenByDiet = 0;
   let filtered = baseFiltered.filter(r => {
     if (!enforceSavedDiet) return true;
+    if (isMineRec(r)) return true; // r82: his own/AI recipe always stays in its category
     const ok = isRecipeAllowedByDietary(r);
     if (!ok) hiddenByDiet++;
     return ok;
@@ -7034,7 +7071,7 @@ function renderFavoritesGridNow() {
     return `
     <article class="recipe-card card-clickable" data-fav-id="${esc(r.id)}" data-card-open="${esc(r.id)}" tabindex="0" role="button" aria-label="${esc(t("openRecipe"))}: ${esc(presentation.title)}">
       <div class="recipe-img-wrap${photo ? "" : " saved-no-photo"}" data-open-rec="${esc(r.id)}">
-        ${photo ? `<img src="${esc(cachedSrc(photo))}" data-src-url="${esc(photo)}" alt="${esc(presentation.title)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" data-card-photo-for="${esc(r.id)}" />` : aiCardHeroHtml(r,'',presentation.title)}
+        ${photo&&!isBrokenSourceImage(r.id,photo) ? `<img src="${esc(cachedSrc(photo))}" data-src-url="${esc(photo)}" alt="${esc(presentation.title)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" data-card-photo-for="${esc(r.id)}" />` : aiCardHeroHtml(r,'',presentation.title)}
         ${photo ? `<span class="saved-photo-note" hidden></span>` : ""}
         <div class="recipe-badges-top">
           <div style="display:flex;gap:4px;flex-wrap:wrap;">
@@ -7116,8 +7153,9 @@ function renderFavoritesGridNow() {
         // Delete every saved copy of the same dish, so a duplicate copy
         // cannot reappear in its place after the delete.
         const dishKey = sourceTitleKey(backup);
-        const ids = new Set([id, ...Object.values(state.savedRecipes)
-          .filter(r => dishKey && sourceTitleKey(r) === dishKey).map(r => r.id)]);
+        const backupMine = Boolean(backup.isMine || backup.source === "mine" || backup.source === "ai");
+        const ids = new Set([id, ...(backupMine ? [] : Object.values(state.savedRecipes)
+          .filter(r => dishKey && sourceTitleKey(r) === dishKey && !(r.isMine || r.source === "mine" || r.source === "ai")).map(r => r.id))]);
         let ok = true;
         for (const delId of ids) ok = removeRecipeFromLibrary(delId) && ok;
         if (!ok) { showToast(langText("המחיקה לא הצליחה. נסו שוב.", "Delete failed. Try again.")); renderFavoritesGrid(); return; }
@@ -7980,11 +8018,11 @@ function updatePersonalView({firstProfile=false}={}) {
     const view = {};
     for (const [id, r] of Object.entries(state.savedRecipes)) {
       if (remoteRecipes.has(id) || pendingIds.has(id)) continue;
-      if (lastCloudIds.has(id) || isRecipeDeleted(id)) { markRecipeDeleted(id); continue; } // deleted remotely / here; tombstone so the stale local copy can never bring it back
+      if (lastCloudIds.has(id) || isRecipeDeleted(id, r.updatedAt)) { markRecipeDeleted(id); continue; } // deleted remotely / here; tombstone so the stale local copy can never bring it back
       view[id] = r; // never uploaded yet: keep, do not lose his data
     }
     for (const [id, r] of remoteRecipes) {
-      if (isRecipeDeleted(id) && !pendingIds.has(id)) {
+      if (isRecipeDeleted(id, r.updatedAt) && !pendingIds.has(id)) {
         // Deleted here but the cloud delete never landed: re-queue it.
         const before = r;
         queueMicrotask(() => { if (isAccountWorkspace() && remoteRecipes.has(id)) {
@@ -8104,7 +8142,15 @@ function loadDeletedIds() {
     } } catch {}
   return out;
 }
-function isRecipeDeleted(id) { return Boolean(loadDeletedIds()[id]); }
+function isRecipeDeleted(id, updatedAt) {
+  const ts = loadDeletedIds()[id];
+  if (!ts) return false;
+  // r82: a recipe saved again after an old tombstone (same id) is alive —
+  // the stale tombstone must never delete Meir's re-saved/AI recipe.
+  const savedAt = Date.parse(updatedAt || "");
+  if (Number.isFinite(savedAt) && savedAt > ts) { clearRecipeDeleted(id); return false; }
+  return true;
+}
 function markRecipeDeleted(id) {
   try { const m = loadDeletedIds(); m[id] = Date.now();
     const keys = Object.keys(m).sort((a, b) => m[a] - m[b]);
@@ -8112,8 +8158,14 @@ function markRecipeDeleted(id) {
     localStorage.setItem(deletedIdsKey(), JSON.stringify(m)); } catch {}
 }
 function clearRecipeDeleted(id) {
-  try { const m = loadDeletedIds(); if (id in m) { delete m[id];
-    localStorage.setItem(deletedIdsKey(), JSON.stringify(m)); } } catch {}
+  // r82: clear from EVERY workspace tombstone map, or the merged view
+  // resurrects the tombstone and deletes a re-saved recipe again.
+  try { for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (!k?.startsWith("tastelab:deleted:")) continue;
+      const m = JSON.parse(localStorage.getItem(k) || "{}");
+      if (m && id in m) { delete m[id]; localStorage.setItem(k, JSON.stringify(m)); }
+    } } catch {}
 }
 function displayAccountRecipe(id, r) {
   const rec = safeRecipeForDisplay(id, r);
@@ -8627,7 +8679,7 @@ function loadAccountWorkspace(uid) {
   state.settings = { ...structuredClone(accountDefaults), ...localPrefs, ...Object.fromEntries(deviceSettingsFields.map(k => [k, typeof device[k] === "string" ? device[k] : ""])), updatedAt: typeof device.updatedAt === "string" ? device.updatedAt : "" };
   // Never flash 0: show this account's local copy immediately, merge cloud over it.
   const localSaved = {...readRaw(prefix + KEYS.SAVED, {}), ...readRaw(scopedKey(KEYS.SAVED), {})};
-  state.savedRecipes = Object.fromEntries(Object.entries(localSaved).filter(([id,r]) => validRecipeId(id) && r && typeof r === 'object' && !isRecipeDeleted(id)).map(([id,r]) => [id, displayAccountRecipe(id, r) || r])); // r78: tombstoned never even flash back
+  state.savedRecipes = Object.fromEntries(Object.entries(localSaved).filter(([id,r]) => validRecipeId(id) && r && typeof r === 'object' && !isRecipeDeleted(id, r.updatedAt)).map(([id,r]) => [id, displayAccountRecipe(id, r) || r])); // r78: tombstoned never even flash back
   const localShop = [...(readRaw(prefix + KEYS.SHOPPING, []) || []), ...(readRaw(scopedKey(KEYS.SHOPPING), []) || [])];
   state.shoppingList = [...new Map(localShop.filter(x => x && typeof x.text === 'string').map(x => [x.text, x])).values()];
   state.seenIds = new Set([...(readRaw(prefix + KEYS.SWIPE_MEM, []) || []), ...(readRaw(scopedKey(KEYS.SWIPE_MEM), []) || [])].filter(x => typeof x === 'string'));
@@ -9566,7 +9618,7 @@ function bindAccessibleDialogs() {
 
 // Only a worker that finished installing a verified, complete shell can request a refresh.
 let newestSiteRelease = window.tasteLabActiveRelease || '', siteUpdateTimer = null, siteUpdateDismissed = false, siteReloadStarted = false;
-const APP_RELEASE = 'r81';
+const APP_RELEASE = 'r82';
 const lastSiteUpdateJump = 'tastelab:last-update-jump';
 function hasUpdateSensitiveWork() {
   if (hasOpenBookWork() || signInBusy || keyEnrollBusy || keyQueueBusy || cloudSaveBusy || providerTestBusy || swipeStageBusy || state.timerEndAt > Date.now()) return true;

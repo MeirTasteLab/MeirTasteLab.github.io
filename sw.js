@@ -1,12 +1,12 @@
 // TasteLab release installer. Versions are cache keys, never repository filenames.
-const RELEASE = "r81";
+const RELEASE = "r82";
 const SCOPE = new URL(self.registration.scope);
 const PREFIX = `tastelab-stable:${SCOPE.href}:`;
 const LEGACY = `tastelab-shell:${SCOPE.href}:`;
 const ENTRIES = {
   "app.js": {
-    "url": "app.js?v=1ff2245053d869973168",
-    "integrity": "sha256-H/IkUFPYaZcxaKd87UIWUBf2kNCyfGlw5y40a2Y3FsQ="
+    "url": "app.js?v=7431f8fff188f0390ab3",
+    "integrity": "sha256-dDH4//GI8DkKszFie3ehh7tEQqOtvecxuvQMBlvUPV8="
   },
   "icon-192.png": {
     "url": "icon-192.png",
@@ -18,7 +18,7 @@ const ENTRIES = {
   },
   "index.html": {
     "url": "index.html",
-    "integrity": "sha256-msLmSS106YeMveJb6TTSF6ik7UinwpE9O09/Ym4L7dQ="
+    "integrity": "sha256-A+mvvjjapHhxSLS1EtFytYExLH+hKbwEViIdsR+idbQ="
   },
   "manifest.json": {
     "url": "manifest.json",
@@ -37,8 +37,8 @@ const ENTRIES = {
     "integrity": "sha256-Q5nbZWuPUzoWjhiDuO+18fns/nmTAcyQqDMadvOOqN8="
   },
   "styles.css": {
-    "url": "styles.css?v=bee135d1392b520d9843",
-    "integrity": "sha256-vuE10TkrUg2YQx0ci+Ar8nvrYeu95fy7Ux6Gt9S+KcA="
+    "url": "styles.css?v=3dd366222f03d6f32b5c",
+    "integrity": "sha256-PdNmIi8D1vMrXP6yx+77Y9rRzbeF28F3Sue9HHPxs84="
   },
   "discover-source-frenchtoast.webp": {
     "url": "discover-source-frenchtoast.webp",
@@ -61,7 +61,7 @@ const ENTRIES = {
     "integrity": "sha256-e8CJAuc0oGR0VdI80LsrjtTmoMIe4q7k1MCAy4ohrvo="
   }
 };
-const CACHE = PREFIX + RELEASE + ':' + "c22be17c7a9b6ba5a7f86ccc6b111e73b47a27fd5830f4bac39a2e7f80e1f697";
+const CACHE = PREFIX + RELEASE + ':' + "358dd5010f0860bc1234836e8d810ef71f7d11ed69e1b1087fd29aab6b7aaba8";
 const absolute = file => new URL(file, SCOPE).href;
 const SHELL = absolute('index.html');
 const COMPLETE = absolute('__tastelab_ready__');
