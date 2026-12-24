@@ -2168,22 +2168,35 @@ async function fetchGlobalRecipes({query='',category='all',area='',more=false}={
     if(!current())return;
     const run=append?globalCatalogRun:(globalCatalogRun=newGlobalCatalogRun(signature,query,category,area,qEn||query));
     if(append){retryOpenSources(run.open);run.meals.forEach(x=>{x.error=false;});}
-    const ready=async items=>{
+    run.queries=[...new Set([query,run.qEn,...(run.aiTerms||[])].filter(Boolean))];
+    // r84: AI interpretation runs in parallel, never blocking local results.
+    const aiPromise=(!append&&query&&searchNeedsAiHelp(query))?aiExpandSearchQuery(query):Promise.resolve([]);
+    const ready=async (items,srcRun=run)=>{
+      const queries=srcRun.queries||[query,srcRun.qEn].filter(Boolean);
       const old=new Set(state.discoverList.map(sourceTitleKey));
-      let candidate=uniqueCatalogRecipes(items).filter(r=>r?.id&&!run.used.has(r.id)&&!old.has(sourceTitleKey(r))&&(category==='all'||matchesSwipeType(r,category))&&isRecipeAllowedForFeed(r)&&(!query||searchScoreRecipePartial(r,query)>0||searchScoreRecipePartial(r,run.qEn)>0));
+      let candidate=uniqueCatalogRecipes(items).filter(r=>r?.id&&!srcRun.used.has(r.id)&&!old.has(sourceTitleKey(r))&&(category==='all'||matchesSwipeType(r,category))&&isRecipeAllowedForFeed(r)&&(!query||queries.some(q=>searchScoreRecipePartial(r,q)>0)));
       if(query){
-        const exactOf=r=>Math.max(searchScoreRecipe(r,query),searchScoreRecipe(r,run.qEn));
-        const partOf=r=>Math.max(searchScoreRecipePartial(r,query),searchScoreRecipePartial(r,run.qEn));
+        const exactOf=r=>Math.max(...queries.map(q=>searchScoreRecipe(r,q)));
+        const partOf=r=>Math.max(...queries.map(q=>searchScoreRecipePartial(r,q)));
         if(candidate.some(r=>exactOf(r)>0)) run.exactSeen=true;
-        if(run.exactSeen) candidate=candidate.filter(r=>exactOf(r)>0);
-        candidate.sort((a,b)=>(exactOf(b)>0)-(exactOf(a)>0)||partOf(b)-partOf(a));
+        if(run.exactSeen){
+          candidate=candidate.filter(r=>exactOf(r)>0);
+          // r84: partial filler shown before the exact dish was found is
+          // removed quietly — "צ'או מיין" must not keep milk-soup cards.
+          const before=state.discoverList.length;
+          state.discoverList=state.discoverList.filter(r=>exactOf(r)>0);
+          if(state.discoverList.length!==before)renderDiscoverGrid();
+        }
+        // Recommended first: exact dish, then score, then real rating/photo.
+        const quality=r=>(Number(r.rating||r.userRating)||0)*2+(r.image||r._sourcePhoto?1:0);
+        candidate.sort((a,b)=>(exactOf(b)>0)-(exactOf(a)>0)||partOf(b)-partOf(a)||quality(b)-quality(a));
       }
       if(!candidate.length)return;
       for(let i=0;i<candidate.length&&current();i+=4){
         const batch=candidate.slice(i,i+4);
         const prepared=lang==='he'?batch:batch.map(r=>bundledDrinkLanguage(r,lang));
         if(!current())return;
-        batch.forEach(r=>run.used.add(r.id));
+        batch.forEach(r=>srcRun.used.add(r.id));
         state.discoverList=uniqueCatalogRecipes([...state.discoverList,...prepared.filter(r=>r&&isRecipeAllowedForFeed(r))]);
         if(state.discoverList.length)renderDiscoverGrid();
         if(lang==='he')for(const r of batch){
@@ -2211,6 +2224,34 @@ async function fetchGlobalRecipes({query='',category='all',area='',more=false}={
       if(!current())return;
       await ready([...other,...meal]);
       if((query?state.discoverList.length>=12:state.discoverList.length>firstCount) || (!moreOpenCandidates(run.open)&&(!online||!moreGlobalMeal(run))))break;
+    }
+    // r84: weak local results + AI interpretation ready -> search again with
+    // the exact English dish terms, quietly merging into the same grid.
+    if(query&&current()&&(!run.exactSeen||state.discoverList.length<6)){
+      // Also when the dictionary knew the words but no exact (kosher) dish
+      // was found locally — AI then helps find the requested dish outside.
+      const aiTerms=await aiPromise.catch(()=>[]).then(terms=>terms.length?terms:aiExpandSearchQuery(query).catch(()=>[]));
+      if(aiTerms.length&&current()){
+        run.aiTerms=aiTerms;
+        run.queries=[...new Set([query,run.qEn,...aiTerms].filter(Boolean))];
+        const aiRun=newGlobalCatalogRun(signature+'|ai',query,category,area,aiTerms[0]);
+        aiRun.used=run.used; aiRun.queries=run.queries;
+        for(let round=0;round<6&&current();round++){
+          const openPromise=moreOpenCandidates(aiRun.open)?nextOpenRecipeBatch(aiRun.open,{signal:ctrl.signal,current,hasId:id=>aiRun.used.has(id),need:5,allowRemote:online}):[];
+          const mealPromise=online&&moreGlobalMeal(aiRun)?nextGlobalMealBatch(aiRun,ctrl.signal,current,5):[];
+          const [other,meal]=await Promise.all([openPromise,mealPromise]);
+          if(!current())return;
+          await ready([...other,...meal],aiRun);
+          if(state.discoverList.length>=12||(!moreOpenCandidates(aiRun.open)&&(!online||!moreGlobalMeal(aiRun))))break;
+        }
+        // Re-sort the whole grid: exact dish first.
+        if(current()&&state.discoverList.length>1){
+          const exactOf=r=>Math.max(...run.queries.map(q=>searchScoreRecipe(r,q)));
+          const partOf=r=>Math.max(...run.queries.map(q=>searchScoreRecipePartial(r,q)));
+          state.discoverList=[...state.discoverList].sort((a,b)=>(exactOf(b)>0)-(exactOf(a)>0)||partOf(b)-partOf(a));
+          renderDiscoverGrid();
+        }
+      }
     }
     if(!current())return;
     const moreAvailable=moreOpenCandidates(run.open)||(online&&moreGlobalMeal(run)),errors=run.open.errors.size||run.meals.some(m=>m.error),n=state.discoverList.length;
@@ -2920,7 +2961,26 @@ const SEARCH_SYNONYM_GROUPS = [
   ['eggplant','חציל','חצילים'],['pumpkin','דלעת'],['corn','תירס'],['peas','אפונה'],
   ['almond','almonds','שקד','שקדים'],['walnut','walnuts','אגוזי מלך'],['peanut','peanuts','בוטנים'],
   ['sesame','שומשום'],['tahini','טחינה'],['soy sauce','רוטב סויה'],['ginger','גינגר','זנגביל'],
-  ['curry','קארי','קרי'],['pizza','פיצה'],['burger','המבורגר'],['sandwich','כריך','סנדוויץ'],
+  ['curry','קארי','קרי'],['pizza','פיצה'],['burger','hamburger','המבורגר'],['sandwich','כריך','סנדוויץ'],
+  // r84: dish names Meir actually types (transliteration) — "צ'או מיין" must
+  // find Chow Mein in the archive, not generic noodle filler.
+  ['chow mein','צאו מיין','צאו מין'],['lo mein','לואו מיין','לו מיין'],['ramen','ראמן'],
+  ['udon','אודון'],['soba','סובה'],['pad thai','פאד תאי','פד תאי'],['bibimbap','ביבימבאפ'],
+  ['tteokbokki','טוקבוקי'],['pho','פו'],['banh mi','באן מי'],['taco','tacos','טאקו'],
+  ['burrito','בוריטו'],['steak','סטייק'],['schnitzel','שניצל'],['kebab','קבב','קבאב'],
+  ['jachnun','גחנון'],['malawach','מלאווח','מלווח'],['crepe','crepes','קרפ'],
+  ['waffle','waffles','וופל'],['churros','צורוס'],['tiramisu','טירמיסו'],
+  ['cheesecake','ציזקייק','עוגת גבינה'],['wheat','חיטה','חיטים'],
+  ['vermicelli','ורמיצלי','ורמיצילי'],['dumpling','dumplings','כיסונים','דמפלינג'],
+  ['sushi','סושי'],['lasagna','לזניה'],['risotto','ריזוטו'],['gnocchi','ניוקי'],
+  ['meatballs','קציצות'],['french fries','ציפס'],['mashed potatoes','פירה'],
+  ['guacamole','גואקמולי'],['ceviche','סביצה'],['empanada','אמפנדה'],['pierogi','פירוגי'],
+  ['borscht','בורשט'],['goulash','גולאש'],['ratatouille','רטטוי'],['quiche','קיש'],
+  ['frittata','פריטטה'],['moussaka','מוסקה'],['paella','פאייה'],['biryani','ביריאני'],
+  ['tikka masala','טיקה מסאלה'],['spring rolls','ספרינג רול'],['egg rolls','אגרול'],
+  ['wonton','וונטון'],['dim sum','דים סאם'],['kimchi','קימצי'],['miso','מיסו'],
+  ['tofu','טופו'],['tempeh','טמפה'],['baklava','בקלאווה','באקלאווה'],['kunafa','כנאפה'],
+  ['samosa','סמוסה'],['falafel wrap','מנת פלאפל'],['pita','פיתה','פיתות'],['laffa','לאפה'],
   ['smoothie','שייק'],['lemonade','לימונדה'],['juice','מיץ'],['drink','משקה','משקאות'],
   ['grilled','גריל','צרוב','צלויה','צלוי','על האש'],['baked','אפוי','אפויה','בתנור','אפייה'],
   ['fried','מטוגן','מטוגנת','מטוגנים','טיגון'],['roasted','קלוי','קלויה','צלייה','צלי'],
@@ -2968,13 +3028,17 @@ function stemSearchToken(token) {
   searchStemCache.set(token, t);
   return t;
 }
+const SEARCH_PHRASE_KEYS = [...SEARCH_SYNONYMS.keys()].filter(k => k.includes(' '));
 function searchTokens(value) {
   const norm = normalizeSearchText(value);
   if (!norm) return [];
   const tokens = norm.split(' ');
   // Multi-word synonyms (תפוח אדמה / olive oil) also count as one token.
-  for (const phrase of SEARCH_SYNONYMS.keys()) {
-    if (phrase.includes(' ') && (' ' + norm + ' ').includes(' ' + phrase + ' ')) tokens.push(phrase);
+  if (tokens.length > 1) {
+    const padded = ' ' + norm + ' ';
+    for (const phrase of SEARCH_PHRASE_KEYS) {
+      if (padded.includes(' ' + phrase + ' ')) tokens.push(phrase);
+    }
   }
   return [...new Set(tokens)];
 }
@@ -3076,7 +3140,10 @@ function searchScoreRecipe(r, query) {
 }
 const SEARCH_GENERIC_TOKENS = new Set(['fried','fry','baked','bake','grilled','grill','roasted','roast',
   'boiled','boil','steamed','steam','cooked','cook','fresh','homemade','easy','quick','recipe','style',
-  'מטוגנ','מטוגנת','אפוי','אפויה','צלוי','צלויה','מבושל','מבושלת','מאודה','טרי','טריה']);
+  // r84: a staple alone ("אטריות"/noodles) is not the dish Meir asked for.
+  'noodles','noodle','pasta',
+  'מטוגנ','מטוגנת','אפוי','אפויה','צלוי','צלויה','מבושל','מבושלת','מאודה','טרי','טריה',
+  'אטריות','איטריות','נודלס','פסטה']);
 function searchScoreRecipePartial(r, query) {
   const exact = searchScoreRecipe(r, query);
   if (exact > 0) return exact;
@@ -3085,18 +3152,26 @@ function searchScoreRecipePartial(r, query) {
   // Relevance floor (r80): at least half the query words must match strongly,
   // and a generic cooking-method word alone (fried/baked/...) never counts —
   // "stir fry" must not fill results with every fried egg in the archive.
-  const tokens = searchTokens(query).filter(t => !t.includes(' '));
-  if (tokens.length < 2) return 0;
+  // r84: a multi-word dish name ("צאו מיין" / "chow mein") is one unit;
+  // its words alone are not dictionary terms. Generic staples neither
+  // count as a match nor dilute the dish-name match.
+  const allTokens = searchTokens(query);
+  const phrases = allTokens.filter(t => t.includes(' '));
+  const covered = new Set(phrases.flatMap(t => t.split(' ')));
+  const units = [...phrases, ...allTokens.filter(t => !t.includes(' ') && !covered.has(t))]
+    .filter(t => t.includes(' ') || !(SEARCH_GENERIC_TOKENS.has(t) || SEARCH_GENERIC_TOKENS.has(stemSearchToken(t))));
+  if (!units.length || (units.length < 2 && !phrases.length)) return 0;
   const fields = recipeSearchFields(r);
   let sum = 0, matched = 0;
-  for (const token of tokens) {
-    if (SEARCH_GENERIC_TOKENS.has(token) || SEARCH_GENERIC_TOKENS.has(stemSearchToken(token))) continue;
+  for (const token of units) {
     let best = 0;
     for (const field of fields) best = Math.max(best, searchTokenMatch(token, field.tokens, field) * field.weight);
-    if (best >= 300) { sum += best; matched++; }
+    // The dish name itself outweighs a side word (חיטה alone must not
+    // outrank Chow Mein for "צ'או מיין אטריות חיטה").
+    if (best >= 300) { sum += token.includes(' ') ? best * 1.6 : best; matched++; }
   }
-  if (!matched || matched * 2 < tokens.length) return 0;
-  return Math.round(sum / tokens.length * 0.35);
+  if (!matched || matched * 2 < units.length) return 0;
+  return Math.round(sum / units.length * 0.35);
 }
 function searchRankRecipes(list, query) {
   if (!normalizeSearchText(query)) return [...list];
@@ -3138,7 +3213,41 @@ function searchQueryToEnglish(query) {
   }
   return out.join(' ');
 }
-window.TasteLabSearch = {normalizeSearchText, searchTokens, searchScoreRecipe, searchScoreRecipePartial, searchRankRecipes, searchQueryToEnglish};
+// r84: AI-assisted search expansion, only when needed. The local dictionary
+// answers instantly; when it cannot interpret the query (unknown Hebrew /
+// transliterated dish name) the AI interprets the intent into exact English
+// dish search terms, and the search re-runs with them. Uses Meir's existing
+// keys/providers with the same rotation as translation (runAI). No key or
+// AI failure = local search keeps working, silently.
+const aiSearchCache = new Map();
+function searchNeedsAiHelp(query) {
+  const norm = normalizeSearchText(query);
+  if (!norm) return false;
+  if (!searchQueryToEnglish(query)) return true; // unknown Hebrew word(s)
+  // English/transliteration with a word the kitchen dictionary does not know.
+  return norm.split(' ').some(t => t.length >= 3 && !SEARCH_SYNONYMS.has(t) &&
+    ![...SEARCH_SYNONYMS.keys()].some(k => k.includes(' ') && k.split(' ').includes(t)));
+}
+function aiExpandSearchQuery(query) {
+  const norm = normalizeSearchText(query);
+  if (!norm || !navigator.onLine || state.settings.aiTranslate === false || !hasAnyAiKey()) return Promise.resolve([]);
+  if (aiSearchCache.has(norm)) { const hit = aiSearchCache.get(norm); return Array.isArray(hit) ? Promise.resolve(hit) : hit; }
+  const promise = (async () => {
+    try {
+      const { text } = await runAI(
+        'You interpret a home cook\'s recipe search query, written in Hebrew, English or transliteration. Identify the exact dish or food they want. Return ONLY JSON: {"dish":"exact English dish name","terms":["exact English search term","alternative dish name or key ingredient term"]}. Max 4 terms, each 1-4 English words, most specific first. No explanations.',
+        `Search query: "${query}"`);
+      const data = extractJson(text);
+      const terms = [data?.dish, ...(Array.isArray(data?.terms) ? data.terms : [])]
+        .map(t => String(t || '').trim().toLowerCase())
+        .filter(t => t && t.length <= 60 && /^[a-z0-9 '&-]+$/.test(t));
+      return [...new Set(terms)].slice(0, 4);
+    } catch { return []; }
+  })();
+  aiSearchCache.set(norm, promise);
+  return promise;
+}
+window.TasteLabSearch = {normalizeSearchText, searchTokens, searchScoreRecipe, searchScoreRecipePartial, searchRankRecipes, searchQueryToEnglish, searchNeedsAiHelp, aiExpandSearchQuery};
 
 function srcServing(v) {
   if (typeof v==='number') return Number.isInteger(v) && v>0 && v<=1000 ? v : null;
@@ -6978,8 +7087,14 @@ function renderDiscoverGrid() {
   const gridQuery = document.getElementById("globalSearchInput")?.value || "";
   if (sort === "default" && normalizeSearchText(gridQuery)) {
     const qEn = searchQueryToEnglish(gridQuery);
-    list = list.map((r,i)=>({r,i,score:Math.max(searchScoreRecipe(r,gridQuery),qEn?searchScoreRecipe(r,qEn):0)}))
-      .sort((a,b)=>b.score-a.score||a.i-b.i).map(x=>x.r);
+    const aiTerms = aiSearchCache.get(normalizeSearchText(gridQuery));
+    const queries = [gridQuery, qEn, ...(Array.isArray(aiTerms) ? aiTerms : [])].filter(Boolean);
+    // r84: exact dish first, then strong partial — Chow Mein must outrank
+    // wheat-only filler even when batches arrive in a different order.
+    list = list.map((r,i)=>({r,i,
+        exact:Math.max(...queries.map(q=>searchScoreRecipe(r,q))),
+        score:Math.max(...queries.map(q=>searchScoreRecipePartial(r,q)))}))
+      .sort((a,b)=>(b.exact>0)-(a.exact>0)||b.score-a.score||a.i-b.i).map(x=>x.r);
   }
   if (sort === "fast") list.sort((a, b) => ((a.prepTime || 15) + (a.cookTime || 30)) - ((b.prepTime || 15) + (b.cookTime || 30)));
   if (sort === "title") list.sort((a, b) => (a.title || "").localeCompare(b.title || "", state.settings.lang === "en" ? "en" : "he"));
@@ -7110,11 +7225,21 @@ function renderFavoritesGridNow() {
   });
   const searchScores = new Map();
   if (normalizeSearchText(q)) {
+    // r84: cookbook search also uses the English/AI-expanded terms.
+    const aiTerms = aiSearchCache.get(normalizeSearchText(q));
+    const queries = [q, searchQueryToEnglish(q), ...(Array.isArray(aiTerms) ? aiTerms : [])].filter(Boolean);
     baseFiltered = baseFiltered.filter(r => {
-      const score = searchScoreRecipe(r, q);
+      const score = Math.max(...queries.map(query => searchScoreRecipe(r, query)));
       if (score > 0) searchScores.set(r.id, score);
       return score > 0;
     });
+    if (!baseFiltered.length && searchNeedsAiHelp(q) && !aiTerms) {
+      void aiExpandSearchQuery(q).then(terms => {
+        if (!terms.length) return;
+        aiSearchCache.set(normalizeSearchText(q), terms);
+        if ((document.getElementById("favSearchInput")?.value || "").trim() === q) renderFavoritesGrid();
+      }).catch(() => {});
+    }
   }
 
   const enforceSavedDiet = state.activeFavCat !== "cooking" && hasActiveDietaryFilters() && state.settings.filterSaved !== false && !state.bypassSavedDietary;
@@ -9697,7 +9822,7 @@ function bindAccessibleDialogs() {
 
 // Only a worker that finished installing a verified, complete shell can request a refresh.
 let newestSiteRelease = window.tasteLabActiveRelease || '', siteUpdateTimer = null, siteUpdateDismissed = false, siteReloadStarted = false;
-const APP_RELEASE = 'r83';
+const APP_RELEASE = 'r84';
 const lastSiteUpdateJump = 'tastelab:last-update-jump';
 function hasUpdateSensitiveWork() {
   if (hasOpenBookWork() || signInBusy || keyEnrollBusy || keyQueueBusy || cloudSaveBusy || providerTestBusy || swipeStageBusy || state.timerEndAt > Date.now()) return true;
