@@ -619,12 +619,53 @@ body.is-swipe-view .main-container {
   padding: 12px 14px; border-radius: 16px; margin-bottom: 14px;
   border-color: var(--border-gold);
 }
-/* r82: the gold frame IS the category menu (icon + name + count). */
+/* r83: the gold frame is exactly as before r82 — small icon+count badge
+   pills on the same row as the backup buttons; the only addition is a
+   small name tooltip on hover/long-press. */
 .choices-category-tabs {
-  flex: 1 1 100%; margin-bottom: 0; padding-bottom: 2px;
-  overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: thin;
+  flex: 0 1 auto; flex-wrap: wrap; gap: 6px;
+  margin-bottom: 0; padding-bottom: 0; overflow: visible;
 }
-.choices-category-tabs .cat-tab { flex: 0 0 auto; }
+.choices-category-tabs .cat-tab {
+  flex: 0 0 auto; gap: 4px; padding: 3px 9px;
+  font-size: 0.72rem; font-weight: 800;
+  background: rgba(9, 13, 22, 0.86);
+  border: 1px solid rgba(255,255,255,0.16); color: #f8fafc;
+}
+.choices-category-tabs .cat-tab[data-fav-cat="starred"],
+.choices-category-tabs .cat-tab[data-fav-cat="cooking"] {
+  background: rgba(245,158,11,0.22); border-color: var(--border-gold); color: #fde68a;
+}
+.choices-category-tabs .cat-tab[data-fav-cat="like"] {
+  background: rgba(16,185,129,0.24); border-color: #10b981; color: #6ee7b7;
+}
+.choices-category-tabs .cat-tab[data-fav-cat="cooked"] {
+  background: rgba(6,182,212,0.24); border-color: #06b6d4; color: #a5f3fc;
+}
+.choices-category-tabs .cat-tab[data-fav-cat="nope"] {
+  background: rgba(244,63,94,0.24); border-color: #f43f5e; color: #fda4af;
+}
+.choices-category-tabs .cat-tab[data-fav-cat="hide"] {
+  background: rgba(168,85,247,0.24); border-color: #a855f7; color: #e9d5ff;
+}
+.choices-category-tabs .cat-tab.active {
+  background: var(--accent); color: #090d16; border-color: transparent;
+}
+.cat-tab-icon { font-size: 0.85rem; line-height: 1; }
+.cat-tab-count { font-variant-numeric: tabular-nums; }
+.cat-tab-name-sr {
+  position: absolute; width: 1px; height: 1px; overflow: hidden;
+  clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap;
+}
+.fav-cat-tooltip {
+  position: fixed; z-index: 9999; pointer-events: none;
+  padding: 6px 12px; border-radius: 999px; white-space: nowrap;
+  background: rgba(10, 14, 24, 0.96); color: #f5d67b;
+  border: 1px solid var(--border-gold); font-weight: 800; font-size: 0.85rem;
+  box-shadow: 0 8px 24px rgba(0,0,0,0.45);
+  opacity: 0; transform: translateY(3px); transition: opacity 0.12s, transform 0.12s;
+}
+.fav-cat-tooltip.show { opacity: 1; transform: translateY(0); }
 .badge-nope { background: rgba(244,63,94,0.24); border-color: #f43f5e; color: #fda4af; }
 .badge-hide { background: rgba(168,85,247,0.24); border-color: #a855f7; color: #e9d5ff; }
 .badge-cooked { background: rgba(6,182,212,0.24); border-color: #06b6d4; color: #a5f3fc; }

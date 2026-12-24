@@ -1049,7 +1049,21 @@ function applyLanguage() {
   document.querySelectorAll("#favFilterTabs .cat-tab").forEach(b => {
     const k = b.dataset.favCat;
     const cnt = document.getElementById(`cnt-fav-${k}`)?.textContent || "0";
-    if (favTabs[k]) b.innerHTML = `<span data-choice-text>${favTabs[k]}</span> (<span id="cnt-fav-${k}">${esc(cnt)}</span>)`;
+    if (!favTabs[k]) return;
+    // r83 (Meir): gold frame back to icon + count only, like before r82.
+    // The category name lives in a small tooltip (hover / long-press),
+    // in aria-label, and in a visually-hidden span so CMS text editing
+    // of the name keeps working.
+    const sp = favTabs[k].indexOf(" ");
+    const icon = sp > 0 ? favTabs[k].slice(0, sp) : favTabs[k];
+    const name = sp > 0 ? favTabs[k].slice(sp + 1) : favTabs[k];
+    b.dataset.catName = name;
+    b.setAttribute("aria-label", `${name} (${cnt})`);
+    // Like the original gold frame: הכל shows its name, the rest are
+    // icon + count only (name in the tooltip).
+    b.innerHTML = k === "allChoices"
+      ? `<span class="cat-tab-icon" aria-hidden="true">${esc(icon)}</span><span data-choice-text>${esc(name)}</span>:<span class="cat-tab-count" id="cnt-fav-${k}">${esc(cnt)}</span>`
+      : `<span class="cat-tab-icon" aria-hidden="true">${esc(icon)}</span><span class="cat-tab-count" id="cnt-fav-${k}">${esc(cnt)}</span><span data-choice-text class="cat-tab-name-sr">${esc(name)}</span>`;
   });
 
   // Shopping
@@ -5623,6 +5637,68 @@ function continueCookingInfo(){
 // r76 (Meir): no continue message/popup anywhere. The in-progress recipe
 // lives ONLY in the "ממשיך לבשל" group in הבחירות שלי, pinned immediately
 // after "הכל" (left of it in RTL), shown only when a continue exists.
+// r83: small category-name tooltip for the gold-frame icon tabs.
+// Desktop: shows fast on hover/focus, hides on leave, never blocks the
+// click and never moves the page (position:fixed, pointer-events:none).
+// Mobile: long-press shows the name without filtering; a normal tap
+// filters and flashes the name briefly (see the click handler).
+let favCatTipEl=null, favCatTipTimer=null, favCatPressTimer=null;
+function favCatName(tab){
+  return tab?.querySelector("[data-choice-text]")?.textContent?.trim() || tab?.dataset.catName || "";
+}
+function hideFavCatTooltip(){
+  clearTimeout(favCatTipTimer);
+  if(favCatTipEl)favCatTipEl.classList.remove("show");
+}
+function showFavCatTooltip(tab,ms){
+  const name=favCatName(tab); if(!tab||!name)return;
+  if(!favCatTipEl){
+    favCatTipEl=document.createElement("div");
+    favCatTipEl.id="favCatTooltip"; favCatTipEl.className="fav-cat-tooltip";
+    favCatTipEl.setAttribute("role","tooltip");
+    document.body.appendChild(favCatTipEl);
+  }
+  favCatTipEl.textContent=name;
+  favCatTipEl.classList.add("show");
+  const r=tab.getBoundingClientRect(), tw=favCatTipEl.offsetWidth, th=favCatTipEl.offsetHeight;
+  let x=r.left+r.width/2-tw/2;
+  x=Math.max(8,Math.min(x,innerWidth-tw-8));
+  let y=r.top-th-8;
+  if(y<8)y=r.bottom+8;
+  favCatTipEl.style.left=x+"px"; favCatTipEl.style.top=y+"px";
+  clearTimeout(favCatTipTimer);
+  if(ms)favCatTipTimer=setTimeout(hideFavCatTooltip,ms);
+}
+function initFavCatTooltips(){
+  const host=document.getElementById("favFilterTabs");
+  if(!host||host.dataset.tipBound==="1")return;
+  host.dataset.tipBound="1";
+  host.querySelectorAll(".cat-tab").forEach(tab=>{
+    tab.addEventListener("pointerenter",e=>{
+      if(e.pointerType==="mouse"||e.pointerType==="pen")showFavCatTooltip(tab,0);
+    });
+    tab.addEventListener("pointerleave",hideFavCatTooltip);
+    tab.addEventListener("focus",()=>showFavCatTooltip(tab,0));
+    tab.addEventListener("blur",hideFavCatTooltip);
+    tab.addEventListener("pointerdown",e=>{
+      tab.dataset.lastPointer=e.pointerType||"";
+      if(e.pointerType!=="touch")return;
+      clearTimeout(favCatPressTimer);
+      favCatPressTimer=setTimeout(()=>{
+        tab.dataset.suppressClick="1";
+        showFavCatTooltip(tab,1800);
+      },450);
+    });
+    const cancelPress=()=>clearTimeout(favCatPressTimer);
+    tab.addEventListener("pointerup",cancelPress);
+    tab.addEventListener("pointercancel",cancelPress);
+    tab.addEventListener("contextmenu",e=>{
+      if(tab.dataset.suppressClick==="1")e.preventDefault();
+    });
+  });
+  addEventListener("scroll",hideFavCatTooltip,{passive:true,capture:true});
+  addEventListener("resize",hideFavCatTooltip);
+}
 function placeCookingGroupTab(){
   const host=document.getElementById("favFilterTabs");
   const allTab=host?.querySelector('[data-fav-cat="allChoices"]');
@@ -5637,6 +5713,7 @@ function renderContinueBar(){
   if(tab){
     const cnt=document.getElementById('cnt-fav-cooking');
     if(cnt)cnt.textContent=info?1:0;
+    if(tab.dataset.catName)tab.setAttribute("aria-label",`${tab.dataset.catName} (${info?1:0})`);
     tab.hidden=!info;
     if(!info&&state.activeFavCat==="cooking"){
       state.activeFavCat="allChoices";
@@ -7010,7 +7087,9 @@ function renderFavoritesGridNow() {
     if (tag === "hide") counts.hide++;
     if (isMineRec(r)) counts.mine++;
   });
-  Object.entries(counts).forEach(([k, v]) => { const el = document.getElementById(`cnt-fav-${k}`); if (el) el.textContent = v; });
+  Object.entries(counts).forEach(([k, v]) => { const el = document.getElementById(`cnt-fav-${k}`); if (el) el.textContent = v;
+    const tab = document.querySelector(`#favFilterTabs [data-fav-cat="${k}"]`);
+    if (tab?.dataset.catName) tab.setAttribute("aria-label", `${tab.dataset.catName} (${v})`); });
   const cookingTab=placeCookingGroupTab();
   if(cookingTab)cookingTab.hidden=!counts.cooking;
 
@@ -9618,7 +9697,7 @@ function bindAccessibleDialogs() {
 
 // Only a worker that finished installing a verified, complete shell can request a refresh.
 let newestSiteRelease = window.tasteLabActiveRelease || '', siteUpdateTimer = null, siteUpdateDismissed = false, siteReloadStarted = false;
-const APP_RELEASE = 'r82';
+const APP_RELEASE = 'r83';
 const lastSiteUpdateJump = 'tastelab:last-update-jump';
 function hasUpdateSensitiveWork() {
   if (hasOpenBookWork() || signInBusy || keyEnrollBusy || keyQueueBusy || cloudSaveBusy || providerTestBusy || swipeStageBusy || state.timerEndAt > Date.now()) return true;
@@ -9957,12 +10036,17 @@ function bindEvents() {
   };
 
   // Favorites Filter
+  initFavCatTooltips();
   document.querySelectorAll("#favFilterTabs .cat-tab").forEach(b => b.onclick = () => {
+    if (b.dataset.suppressClick === "1") { delete b.dataset.suppressClick; return; }
     document.querySelectorAll("#favFilterTabs .cat-tab").forEach(x => x.classList.remove("active"));
     b.classList.add("active");
     state.activeFavCat = b.dataset.favCat;
     saveSessionState({ favCat: state.activeFavCat });
     renderFavoritesGrid();
+    // Touch has no hover: briefly flash the category name after a tap so
+    // it is always clear which icon was chosen.
+    if (b.dataset.lastPointer === "touch") showFavCatTooltip(b, 1400);
   });
   document.getElementById("favSearchInput").oninput = renderFavoritesGrid;
   document.getElementById("favSortSelect")?.addEventListener("change", renderFavoritesGrid);
