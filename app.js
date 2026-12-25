@@ -8110,7 +8110,7 @@ function queueKeyChanges(changes) {
 }
 async function flushKeyQueue() {
   const feed = keyFeed;
-  if (!keyFeedFresh(feed) || feed.receipt || !keyConfirmedHere() || !navigator.onLine || !keyAuthenticated() || keyQueueBusy || keyConflict) return;
+  if (!keyFeedFresh(feed) || feed.receipt || !keyConfirmedHere() || !navigator.onLine || !keyAuthenticated() || keyQueueBusy) return;
   const op = keyPending()[0];
   if (!op) return;
   const current = () => keyFeed === feed && keyAuthenticated() && navigator.onLine && workspace === feed.uid && keyScope() === feed.scope;
@@ -8125,7 +8125,7 @@ async function flushKeyQueue() {
       if (!prior) throw conflict;
       const changed = Object.keys(op.changes);
       if (changed.every(k => prior.revisions[k] === op.id)) return; // Already accepted before reload/retry.
-      if (changed.some(k => (prior.revisions[k] || null) !== op.base[k])) throw conflict;
+      // r91: another device changed keys meanwhile — merge pools (union), never trap.
       tx.update(feed.ref, {providers:{...prior.providers,...Object.fromEntries(changed.map(k=>[k,encodeKeyPool(mergeKeyPools(k,op.changes[k],prior.providers?.[k]))]))}, revisions:{...prior.revisions,...Object.fromEntries(changed.map(k => [k,op.id]))}});
     });
     if (current()) {
@@ -8746,6 +8746,7 @@ function keepPending(op) {
   loadPending();
   const overlap = [...personalPending.values()].find(p => p.id === op.id && (op.id !== "profile" || p.fields.some(f => op.fields.some(g => g.key === f.key))));
   if (overlap) {
+    overlap.queuedAt = Date.now();
     // Merge into the queued change instead of rejecting the edit: keep the
     // original base, take the newest value.
     if (op.id === "profile") {
@@ -8762,6 +8763,7 @@ function keepPending(op) {
     renderAccountUI(); return true;
   }
   op.token = crypto.randomUUID();
+  op.queuedAt = op.queuedAt || Date.now();
   try { localStorage.setItem(personalPrefix() + op.token, JSON.stringify(op)); }
   catch { showToast(langText("אין מקום לשמור את השינוי במכשיר. השינוי לא נשלח.", "There is no room to save this change on the device. It was not sent.")); return false; }
   personalPending.set(op.token, op);
@@ -8868,6 +8870,60 @@ function saveUserProfileToCloud(keys) {
   }
   return true;
 }
+
+// r91: conflicts resolve themselves by three-way merge — never a stuck
+// draft. Base = what this device saw, local = queued change, cloud = what
+// another device wrote meanwhile. Fields changed on one side only take
+// that side; sets (allergies/exclusions/seen) merge with removals honored;
+// shopping merges per item; a scalar changed on both sides takes the newer
+// timestamp (legacy drafts without a timestamp apply, healing old queues).
+function mergeSetValues(base, local, cloud) {
+  const b = new Set(base || []), l = new Set(local || []), c = new Set(cloud || []);
+  return [...new Set([...l].filter(x => c.has(x) || !b.has(x)).concat([...c].filter(x => !b.has(x))))];
+}
+function mergeShoppingLists(base, local, cloud, localNewer) {
+  const byText = list => new Map((Array.isArray(list) ? list : []).filter(x => x && typeof x.text === "string").map(x => [x.text, x]));
+  const b = byText(base), l = byText(local), c = byText(cloud), out = [];
+  for (const text of new Set([...l.keys(), ...c.keys()])) {
+    const bv = b.get(text), lv = l.get(text), cv = c.get(text);
+    if (lv && cv) out.push(equalData(lv, cv) || equalData(cv, bv) ? lv : equalData(lv, bv) ? cv : (localNewer ? lv : cv));
+    else if (lv) { if (!bv || (!equalData(lv, bv) && localNewer)) out.push(lv); } // cloud deleted it: newer side wins
+    else if (!bv || (!equalData(cv, bv) && !localNewer)) out.push(cv); // local deleted it: newer side wins
+  }
+  return out;
+}
+function mergeProfileField(key, before, after, actual, op, now) {
+  const base = before?.v, cloud = actual?.v;
+  if (equalData(actual, { v: after })) return after;
+  if (equalData(actual, before) || op.offlineLocal) return after;
+  const cloudAt = Date.parse(now?.settings?.updatedAt || now?.updatedAt || "") || 0;
+  const localNewer = !op.queuedAt || op.queuedAt >= cloudAt;
+  if (key === "seenIds") return mergeSetValues(base, after, cloud).slice(-5000);
+  if (key === "shoppingList") return mergeShoppingLists(base, after, cloud, localNewer);
+  if (key === "settings.allergies") return mergeSetValues(base, after, cloud);
+  if (key === "settings.customExclusions") {
+    const toks = v => String(v || "").split(",").map(x => x.trim()).filter(Boolean);
+    return mergeSetValues(toks(base), toks(after), toks(cloud)).join(",");
+  }
+  return localNewer ? after : cloud;
+}
+function mergeRecipeVersions(before, local, cloud) {
+  if (!cloud) return local;
+  if (!before) { // created on both devices: union, newer edit wins per field
+    const localNewer = (Date.parse(local.updatedAt || "") || 0) >= (Date.parse(cloud.updatedAt || "") || 0);
+    return { ...(localNewer ? cloud : local), ...(localNewer ? local : cloud) };
+  }
+  const localNewer = (Date.parse(local.updatedAt || "") || 0) >= (Date.parse(cloud.updatedAt || "") || 0);
+  const out = { ...cloud };
+  for (const k of new Set([...Object.keys(before), ...Object.keys(local), ...Object.keys(cloud)])) {
+    const localChanged = !equalData(local[k], before[k]), cloudChanged = !equalData(cloud[k], before[k]);
+    if (localChanged && (!cloudChanged || localNewer)) out[k] = local[k];
+    else if (!cloudChanged && !localChanged) out[k] = before[k];
+    if (out[k] === undefined) delete out[k];
+  }
+  out.updatedAt = localNewer ? local.updatedAt : cloud.updatedAt;
+  return out;
+}
 async function flushPersonalChanges({ retry = false, retryConflicts = false } = {}) {
   if (!cloudCanWrite() || cloudSaveBusy || (cloudIssue && cloudIssue !== "conflict" && !retry)) return;
   loadPending();
@@ -8879,7 +8935,7 @@ async function flushPersonalChanges({ retry = false, retryConflicts = false } = 
   cloudSaveBusy = true;
   cloudSaveStartedAt = Date.now();
   const statusTimer = setTimeout(() => { if (current() && cloudSaveBusy) renderAccountUI(); }, 8000);
-  cloudIssue = conflictingDrafts.size ? "conflict" : "";
+  cloudIssue = "";
   renderAccountUI();
   const attempted = new Set();
   try {
@@ -8891,7 +8947,6 @@ async function flushPersonalChanges({ retry = false, retryConflicts = false } = 
       await Promise.all(pendingOps.slice(chunkStart, chunkStart + 8).map(async op => {
       if (!current() || !cloudCanWrite()) return;
       attempted.add(op.token);
-      if (!retryConflicts && conflictingDrafts.has(op.token)) return;
       const ref = personalDoc(db, uid, op.id);
       try {
         let observed;
@@ -8904,23 +8959,24 @@ async function flushPersonalChanges({ retry = false, retryConflicts = false } = 
             const patch = { updatedAt: new Date().toISOString() };
             let changed = false;
             for (const {key, before, after} of op.fields) {
-              if (!profileFields.includes(key)) throw Error("conflict");
+              if (!profileFields.includes(key)) continue; // unknown legacy field: drop it, never trap the queue
               const actual = wrappedProfile(now, key);
-              if (equalData(actual, { v: after })) continue;
-              if (!equalData(actual, before) && !op.offlineLocal) throw Error("conflict");
-              if (key.startsWith("settings.")) (patch.settings ??= {})[key.slice(9)] = after;
-              else patch[key] = after;
+              const merged = mergeProfileField(key, before, after, actual, op, now);
+              if (equalData(actual, { v: merged })) continue;
+              if (key.startsWith("settings.")) (patch.settings ??= {})[key.slice(9)] = merged;
+              else patch[key] = merged;
               changed = true;
             }
+            if (patch.settings) patch.settings.updatedAt = new Date(Math.max(op.queuedAt || 0, Date.parse(now?.settings?.updatedAt || "") || 0, Date.now())).toISOString();
             if (changed && (!now?.settings || typeof now.settings !== "object" || Array.isArray(now.settings))) patch.settings = { ...structuredClone(accountDefaults), ...(patch.settings||{}) };
             observed = changed ? { ...now, ...patch, settings: { ...now?.settings, ...patch.settings } } : now;
             if (changed) tx.set(ref, patch, { merge: true });
           } else {
-            const already = op.after === null ? now === null : Boolean(now && Object.keys(op.after).every(k => equalData(now[k], op.after[k])));
-            // r77: deletion is unconditional like Director's Cut deleteDoc;
-            // a version change elsewhere must not trap it as a conflict.
-            if (!already && op.after !== null && !equalData(now, op.before)) throw Error("conflict");
-            observed = already ? now : op.after === null ? null : { ...now, ...op.after };
+            // r91: deletion stays unconditional; an edit that raced another
+            // device merges field-by-field instead of trapping as a draft.
+            const mergedRecipe = op.after === null ? null : mergeRecipeVersions(op.before, op.after, now);
+            const already = op.after === null ? now === null : Boolean(now && equalData(now, mergedRecipe));
+            observed = already ? now : mergedRecipe;
             if (!already && op.after === null) tx.delete(ref);
             else if (!already) tx.set(ref, observed);
           }
@@ -8935,15 +8991,7 @@ async function flushPersonalChanges({ retry = false, retryConflicts = false } = 
         conflictingDrafts.delete(op.token);
         lastCloudSave = new Date().toISOString();
         if (op.id === "profile") {
-          // Optimistically advance only this write's fields, never another tab's newer unrelated fields.
-          if (observed && op.fields.every(f => equalData(wrappedProfile(remoteProfile, f.key), f.before) || equalData(wrappedProfile(remoteProfile, f.key), { v: f.after }))) {
-            const next = { ...(remoteProfile || observed), settings: { ...observed.settings, ...remoteProfile?.settings } };
-            for (const {key, after} of op.fields) {
-              if (key.startsWith("settings.")) next.settings[key.slice(9)] = after;
-              else next[key] = after;
-            }
-            remoteProfile = next;
-          }
+          if (observed) remoteProfile = { ...remoteProfile, ...observed, settings: { ...remoteProfile?.settings, ...observed.settings } };
         } else {
           const id = op.id.slice(7);
           // r77: server confirmed this write; the local remote cache must
@@ -8956,14 +9004,14 @@ async function flushPersonalChanges({ retry = false, retryConflicts = false } = 
         }
       } catch (err) {
         if (!current()) return;
-        if (err.message === "conflict") { conflictingDrafts.add(op.token); return; }
+        if (err.message === "conflict") { failure = failure || "retry"; return; }
         failure = failure || (err.code === "permission-denied" ? "write-denied"
           : ["unavailable","aborted","deadline-exceeded","network-request-failed"].includes(err.code) || err.message === "unavailable" ? "retry" : "write-error");
       }
       }));
     }
     if (current()) {
-      cloudIssue = failure || (conflictingDrafts.size ? "conflict" : "");
+      cloudIssue = failure;
       if (!failure) cloudRetryCount = 0;
       if (failure === "retry" && cloudCanWrite() && cloudRetryCount < CLOUD_RETRY_MS.length) {
         cloudRetryTimer = setTimeout(() => {
@@ -8978,7 +9026,7 @@ async function flushPersonalChanges({ retry = false, retryConflicts = false } = 
       cloudSaveBusy = false;
       loadPending();
       updatePersonalView();
-      if ((!cloudIssue || cloudIssue === "conflict") && [...personalPending.keys()].some(id => !attempted.has(id) && !conflictingDrafts.has(id)) && cloudCanWrite()) queueMicrotask(() => { void flushPersonalChanges(); });
+      if (!cloudIssue && [...personalPending.keys()].some(id => !attempted.has(id)) && cloudCanWrite()) queueMicrotask(() => { void flushPersonalChanges(); });
     }
   }
 }
@@ -9509,7 +9557,7 @@ function personalSyncStatus() {
     : langText("טעינת נתוני הענן לא הושלמה. בדקו שוב בלי לאפס נתונים.", "Cloud data did not finish loading. Check again without clearing data.");
   if (!state.cloudLoaded) return langText("קורא מתכונים והגדרות מהענן. ההעלאה עדיין חסומה.", "Reading recipes and preferences from the cloud. Uploads are still blocked.");
   if (!profileOnline || !recipesOnline) return langText("החיבור לשרת נעצר. השינויים הממתינים נשארים במכשיר.", "The cloud connection paused. Pending changes stay on this device.");
-  if (cloudIssue === "conflict") return langText("קיים שינוי אחר בענן. הטיוטה נשמרה במכשיר ולא דרסה אותו. אפשר להוריד אותה או להסיר את הטיוטות הממתינות.", "The cloud has a different change. This draft stayed on the device and did not overwrite it. Download it or remove the pending drafts.");
+  if (cloudIssue === "conflict") return langText("ממזג שינויים מהמכשירים אוטומטית…", "Merging changes from your devices automatically…");
   if (cloudIssue === "write-denied") return langText("Firebase חסם שמירה. הטיוטה נשארה במכשיר.", "Firebase blocked saving. The draft stays on the device.");
   if (cloudIssue === "retry" && cloudRetryTimer && !conflictingDrafts.size) return langText("החיבור נקטע לרגע. ננסה שוב אוטומטית; הטיוטות נשמרו במכשיר.","The connection was interrupted. We’ll retry; changes stay on this device.");
   if (cloudIssue) return langText("השמירה לא אושרה. הטיוטה נשארה במכשיר; אפשר לנסות שוב.", "The save was not confirmed. The draft stays on the device; you can retry.");
@@ -9673,10 +9721,10 @@ function renderAccountUI() {
   retry.disabled = cloudSaveBusy;
   retry.textContent = langText("נסו לסנכרן שוב", "Retry sync");
   const drafts = document.getElementById("btnDownloadPersonalDrafts");
-  drafts.hidden = !isAccountWorkspace() || !personalPending.size;
+  drafts.hidden = true; // r91: drafts merge automatically, no manual draft handling
   drafts.textContent = langText("הורדת שינויים ממתינים", "Download pending changes");
   const discard = document.getElementById("btnDiscardPersonalDrafts");
-  discard.hidden = !isAccountWorkspace() || !personalPending.size || cloudSaveBusy;
+  discard.hidden = true;
   discard.textContent = langText("הסרת טיוטות ממתינות מהמכשיר", "Remove pending drafts from device");
   const previous = document.getElementById("btnDownloadPreviousAccount");
   previous.hidden = !isAccountWorkspace() || !hasPreviousAccountCopy;
@@ -10187,7 +10235,7 @@ function bindAccessibleDialogs() {
 
 // Only a worker that finished installing a verified, complete shell can request a refresh.
 let newestSiteRelease = window.tasteLabActiveRelease || '', siteUpdateTimer = null, siteUpdateDismissed = false, siteReloadStarted = false;
-const APP_RELEASE = 'r90';
+const APP_RELEASE = 'r91';
 const lastSiteUpdateJump = 'tastelab:last-update-jump';
 function hasUpdateSensitiveWork() {
   if (hasOpenBookWork() || signInBusy || keyEnrollBusy || keyQueueBusy || cloudSaveBusy || providerTestBusy || swipeStageBusy || state.timerEndAt > Date.now()) return true;
