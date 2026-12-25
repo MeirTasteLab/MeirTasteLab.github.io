@@ -1455,8 +1455,8 @@ const ALLERGY_DEFS = {
 
 // סינון כשרות מלא (מותאם לכשרות בסיסית/מקלה לספרדים: חלב נוכרי מותר, אוסר כל לא-כשר + בשר בחלב + בשר ודגים)
 const KOSHER_RX = {
-  nonKosherStrip: /\b(oyster mushrooms?|king oyster|vegetarian oyster sauce|vegan oyster sauce|mushroom oyster sauce|turkey bacon|beef bacon|vegan bacon|vegetarian bacon|turkey ham|beef ham|vegan ham|vegetarian ham|mock ham|crab ?apples?|kosher gelatin|fish gelatin|vegan gelatin|agar[- ]?agar|vegetarian suet|vegetable suet|vegan suet|beef chorizo|kosher salami)\b|(?:^|[^\u0590-\u05FF])מצב(?:ים)?(?![\u0590-\u05FF])|פטריות אויסטר|פטריית אויסטר|בייקון טלה|בייקון הודו|בייקון בקר|בייקון טבעוני|ג׳לטין כשר|ג׳לטין דגים|ג׳לטין טבעוני|אגר|רוטב צדפות צמחוני/gi,
-  nonKosher: /\b(pork|pork belly|pork chops?|pork loin|pork shoulder|pork tenderloin|pork mince|ground pork|pork sausage|pork rinds?|pulled pork|bacon|ham|gammon|prosciutto|pancetta|guanciale|lardo|lard|salo|porchetta|carnitas|char siu|tonkotsu|tonkatsu|chicharr[oó]n|salami|pepperoni|chorizo|mortadella|jam[oó]n|serrano ham|parma ham|ib[eé]rico|capicola|coppa|soppressata|nduja|speck|spareribs|baby back ribs|kielbasa|bratwurst|andouille|boudin|morcilla|dinuguan|black pudding|blood sausage|haggis|spam|suet|pig|swine|boar|wild boar|hog|trotters?|gelatine?|shrimps?|prawns?|king prawns?|tiger prawns?|scampi|crabs?|soft[- ]?shell crab|crab sticks?|surimi|imitation crab|lobsters?|clams?|clam juice|mussels?|oysters?|oyster sauce|scallops?|squids?|calamari|calamar|octopus|cuttlefish|crawfish|crayfish|langoustines?|shellfish|seafood mix|seafood stock|fruits de mer|mariscos|cockles?|whelks?|winkles?|periwinkles?|conch|abalone|sea urchin|uni|barnacles?|sea cucumber|jellyfish|krill|mollus[ck]s?|crustaceans?|bivalves?|cephalopods?|shrimp paste|prawn paste|belacan|terasi|gambas|crevettes?|moules|hu[iî]tres|vongole|cozze|gamberi|gamberetti|polpo|seppia|aragosta|astice|granchio|escargot|snails?|eel|unagi|anago|catfish|basa|pangasius|swai|shark|dogfish|skate|stingray|monkfish|anglerfish|swordfish|marlin|sturgeon|caviar|beluga|lamprey|turbot|blowfish|fugu|pufferfish|paddlefish|loach|rabbit|hare|horse|camel|donkey|frog|frogs'? legs|alligator|crocodile|turtle|tortoise|snake|kangaroo|ostrich|emu|squirrel|bear|insects?|crickets?|mealworms?|carmine|cochineal)\b|(?:^|[^\u0590-\u05FF])(?:[והבכלמש])?(?:חזיר|חזיר בר|בייקון|שינקן|פנצ׳טה|פרושוטו|פפרוני|צ׳וריסו|מורטדלה|גמון|פורצ׳טה|קרניטס|טונקוטסו|שומן חזיר|שרימפ|שרימפס|שרימפסים|חסילון|חסילונים|סרטן|סרטנים|לובסטר|לובסטרים|לנגוסטין|צדפה|צדפות|מולים|אויסטר|אויסטרים|סקאלופ|סקאלופס|קוקי סן ז׳אק|קלמארי|דיונון|תמנון|פירות ים|פרי ים|מאכלי ים|קונכיה|קונכיות|קונכיית ים|קונכיות ים|רכיכה|רכיכות|שבלול|שבלולים|אסקרגו|קיפוד ים|מדוזה|מלפפון ים|סורימי|רוטב צדפות|מחית שרימפס|צלופח|אונאגי|שפמנון|בסה|פנגסיוס|כריש|דג חרב|מרלין|מונקפיש|שד ים|חדקן|קוויאר|חתול ים|טורבוט|פוגו|אבו נפחא|ארנב|ארנבת|ארנבים|צפרדע|רגלי צפרדע|תנין|צב|נחש|סוס|גמל|חמור|קנגורו|יען|דוב|חרקים|תולעים|דם|נקניקיית דם|ג׳לטין|גלטין)(?![\u0590-\u05FF])/i,
+  nonKosherStrip: /\b(oyster mushrooms?|king oyster|vegetarian oyster sauce|vegan oyster sauce|mushroom oyster sauce|turkey bacon|beef bacon|vegan bacon|vegetarian bacon|turkey ham|beef ham|vegan ham|vegetarian ham|mock ham|crab ?apples?|kosher gelatin|fish gelatin|vegan gelatin|agar[- ]?agar|vegetarian suet|vegetable suet|vegan suet|beef chorizo|kosher salami)\b|(?:^|[^\u0590-\u05FF])מצב(?:ים)?(?![\u0590-\u05FF])|פטריות אויסטר|פטריית אויסטר|בייקון טלה|בייקון הודו|בייקון בקר|בייקון טבעוני|ג׳לטין כשר|ג׳לטין דגים|ג׳לטין טבעוני|אגר|רוטב צדפות צמחוני|\b(?:snail[- ]shell(?:[- ]like)?|shrimp eyes|lobster pot|scallop shells?|baking shells?|dough snakes?|long ['"]?snake['"]?|inch-long snake|into a ['"]snake['"]?|(?:cannot|can't|couldn't|could not) bear|keep out insects)\b/gi,
+  nonKosher: /\b(pork|pork belly|pork chops?|pork loin|pork shoulder|pork tenderloin|pork mince|ground pork|pork sausage|pork rinds?|pulled pork|bacon|ham|gammon|prosciutto|pancetta|guanciale|lardo|lard|salo|porchetta|carnitas|char siu|tonkotsu|tonkatsu|chicharr[oó]n|salami|pepperoni|chorizo|mortadella|jam[oó]n|serrano ham|parma ham|ib[eé]rico|capicola|coppa|soppressata|nduja|speck|spareribs|baby back ribs|kielbasa|kiełbasa|bratwurst|andouille|boudin|morcilla|dinuguan|black pudding|blood sausage|haggis|spam|suet|pig|swine|boar|wild boar|hog|trotters?|gelatine?|shrimps?|prawns?|king prawns?|tiger prawns?|scampi|crabs?|soft[- ]?shell crab|crab sticks?|surimi|imitation crab|lobsters?|clams?|clam juice|mussels?|oysters?|oyster sauce|scallops?|squids?|calamari|calamar|octopus|cuttlefish|crawfish|crayfish|langoustines?|shellfish|seafood mix|seafood stock|fruits de mer|mariscos|cockles?|whelks?|winkles?|periwinkles?|conch|abalone|sea urchin|uni|barnacles?|sea cucumber|jellyfish|krill|mollus[ck]s?|crustaceans?|bivalves?|cephalopods?|shrimp paste|prawn paste|belacan|terasi|gambas|crevettes?|moules|hu[iî]tres|vongole|cozze|gamberi|gamberetti|polpo|seppia|aragosta|astice|granchio|escargot|snails?|eel|unagi|anago|catfish|basa|pangasius|swai|shark|dogfish|skate|stingray|monkfish|anglerfish|swordfish|marlin|sturgeon|caviar|beluga|lamprey|turbot|blowfish|fugu|pufferfish|paddlefish|loach|rabbit|hare|horse|camel|donkey|frog|frogs'? legs|alligator|crocodile|turtle|tortoise|snake|kangaroo|ostrich|emu|squirrel|bear|insects?|crickets?|mealworms?|carmine|cochineal)\b|(?:^|[^\u0590-\u05FF])(?:[והבכלמש])?(?:חזיר|חזירים|חזיר בר|בייקון|שינקן|פנצ׳טה|פרושוטו|פפרוני|צ׳וריסו|מורטדלה|גמון|פורצ׳טה|קרניטס|טונקוטסו|שומן חזיר|שרימפ|שרימפס|שרימפסים|חסילון|חסילונים|סרטן|סרטנים|לובסטר|לובסטרים|לנגוסטין|צדפה|צדפות|מולים|אויסטר|אויסטרים|סקאלופ|סקאלופס|קוקי סן ז׳אק|קלמארי|דיונון|תמנון|פירות ים|פרי ים|מאכלי ים|קונכיה|קונכיות|קונכיית ים|קונכיות ים|רכיכה|רכיכות|שבלול|שבלולים|אסקרגו|קיפוד ים|מדוזה|מלפפון ים|סורימי|רוטב צדפות|מחית שרימפס|צלופח|אונאגי|שפמנון|בסה|פנגסיוס|כריש|דג חרב|מרלין|מונקפיש|שד ים|חדקן|קוויאר|חתול ים|טורבוט|פוגו|אבו נפחא|ארנב|ארנבת|ארנבים|צפרדע|רגלי צפרדע|תנין|צב|נחש|סוס|גמל|חמור|קנגורו|יען|דוב|חרקים|תולעים|דם|נקניקיית דם|ג׳לטין|גלטין)(?![\u0590-\u05FF])/i,
   meatStrip: /\b(chickpea|chickpeas|coconut meat|eggplant|chicken of the woods|beefsteak tomato|vegan beef|vegan chicken|vegan meat|plant[- ]?based meat|meatless|vegetarian|vegetable stock|vegetable broth|mushroom gravy)\b|גרגירי חומוס|ציר ירקות|עגבניית ביףסטייק|טבעוני|צמחוני/gi,
   meat: /\b(beef|steak|veal|lamb|mutton|chicken|turkey|duck|goose|poultry|goat|venison|quail|minced? beef|ground beef|beef stock|chicken stock|beef broth|chicken broth|bone broth|demi[- ]?glace|beef gravy|chicken gravy|brisket|sirloin|ribeye|flank|oxtail|liver|sausages?|meatballs?|meatloaf|burgers?|cheeseburgers?|beefburgers?|bolognese|rag[uù]|pastrami|corned beef|roast beef|schnitzel|shawarma|kebab|kofta|chicken thighs?|chicken breasts?|chicken wings?|drumsticks?|meat)\b|(?:^|[^\u0590-\u05FF])(?:[והבכלמש])?(?:בשר|בשרי|בקר|עגל|כבש|טלה|עוף|עופות|חזה עוף|פרגית|פרגיות|כרעיים|שוקיים|כנפיים|הודו|ברווז|אווז|סטייק|אנטריקוט|אסאדו|צלי|קציצות בשר|ציר בקר|ציר עוף|מרק עוף|נקניק|נקניקיות|קבב|המבורגר|צ׳יזבורגר|בולונז|ראגו|פסטרמה|כבד|שניצל|שווארמה)(?![\u0590-\u05FF])/i
 };
@@ -1511,7 +1511,14 @@ function dietaryNegationClean(text) {
     .replace(/\b(?:without|free of|does not contain|doesn't contain|not contain|no added)\s+(?:[\w'-]+\s+){0,3}[\w'-]+/gi, " ")
     .replace(/(?:ללא|בלי|אין בו|אין בה|לא מכיל|לא מכילה)\s+[\u0590-\u05FF]+(?:\s+(?:ו|או)\s*[\u0590-\u05FF]+)?/g, " ")
     .replace(/(?:מגישים|להגשה|אפשר להגיש|לא חובה)[^.,;]*/g, " ")
-    .replace(/\b(?:serve|serving|garnish)(?:\s+[\w'-]+){0,6}/gi, " ")
+    .replace(/\b(?:serve|serving|garnish)\b[^.]*/gi, " ")
+    // r90: return-verbs are not pork. "להחזיר לתנור" (Kilishi step) and
+    // "מחזירים למחבת" matched excluded term חזיר via prefix letters, and
+    // "החזיר לתנור" matched the kosher list. Unambiguous verb forms are
+    // stripped; bare החזיר (the pig) is stripped only before את/ל<place>,
+    // so "צלו את החזיר" still flags.
+    .replace(/(?<![\u0590-\u05FF])[ושבכלמה]{0,2}(?:להחזיר|מחזיר|תחזיר|יחזיר|נחזיר|החזירו|החזירי|החזרה)(?:ה|ים|ות|י|ו)?(?![\u0590-\u05FF])/g, " ")
+    .replace(/(?<![\u0590-\u05FF])[וש]?החזיר\s+(?:את|אותו|אותה|אותם|אותן|ל[\u0590-\u05FF]+)(?![\u0590-\u05FF])/g, " ")
     .replace(/[\w' -]+\(optional\)/gi, " ");
 }
 // r87: name the exact ingredient that triggered a warning, from the recipe.
@@ -1537,7 +1544,23 @@ function checkAgainstDietaryPrefs(recipe, prefs, translatedTerms = []) {
   if (!activeDietaryFilters(prefs) || !recipe) return reasons;
 
   const isHe = state.settings.lang !== "en";
-  const text = dietaryNegationClean(getRecipeSearchableDietaryText(recipe));
+  let text = dietaryNegationClean(getRecipeSearchableDietaryText(recipe));
+  // r90: steps refer back bare ("add the bacon", "stir in the suet") to a
+  // substitute ingredient (vegetarian bacon, vegetable suet). Only when no
+  // real bacon/ham/suet is in the ingredients does the bare word not flag.
+  {
+    const ingText = [recipe, recipe._orig, recipe._origCard].filter(Boolean)
+      .flatMap(r => [String(r.title || ""), ...(Array.isArray(r.ingredients) ? r.ingredients.map(i => String(i?.name || "")) : [])]).join(" , ");
+    for (const [sub, bare] of [[/\b(?:vegetarian|vegan|turkey|beef|mock)\s+(bacon|ham)\b/i, null],
+                               [/\b(?:vegetable|vegetarian|vegan)\s+suet\b/i, "suet"],
+                               [/\b(?:almond|oat|soy|soya|coconut|rice|cashew|hemp)\s+milk\b/i, "milk"]]) {
+      const m = sub.exec(ingText);
+      if (!m) continue;
+      const word = bare || m[1].toLowerCase();
+      const realRx = new RegExp(`(?<!vegetarian |vegan |turkey |beef |mock |vegetable |almond |oat |soy |soya |coconut |rice |cashew |hemp )\\b${word}\\b`, "i");
+      if (!realRx.test(ingText)) text = text.replace(new RegExp(`\\b${word}\\b`, "gi"), " ");
+    }
+  }
   const catLow = String(recipe.category || "").trim().toLowerCase();
 
   // 1) בדיקת כשרות מקיפה (לפי כשרות בסיסית/מקלה לספרדים: חלב נוכרי מותר)
@@ -10164,7 +10187,7 @@ function bindAccessibleDialogs() {
 
 // Only a worker that finished installing a verified, complete shell can request a refresh.
 let newestSiteRelease = window.tasteLabActiveRelease || '', siteUpdateTimer = null, siteUpdateDismissed = false, siteReloadStarted = false;
-const APP_RELEASE = 'r89';
+const APP_RELEASE = 'r90';
 const lastSiteUpdateJump = 'tastelab:last-update-jump';
 function hasUpdateSensitiveWork() {
   if (hasOpenBookWork() || signInBusy || keyEnrollBusy || keyQueueBusy || cloudSaveBusy || providerTestBusy || swipeStageBusy || state.timerEndAt > Date.now()) return true;
