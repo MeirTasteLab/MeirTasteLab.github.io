@@ -1816,16 +1816,20 @@ function localRecipeText(text, lang) {
 function usableTranslation(text, src, lang, keepNumbers = false) {
   if (typeof text !== "string" || !text.trim() || needsTranslationTo(text,lang)) return false;
   if (needsTranslationTo(src,lang) && !(lang === "he" ? /[א-ת]/ : /[a-z]/i).test(text)) return false;
-  const digits = s => (String(s).normalize("NFKC").replace(/[⁄∕]/g,"/").replace(/\s*([/–—−-])\s*/g,"$1").replace(/[–—−]/g,"-").match(/\d+(?:[.,]\d+)?(?:[/-]\d+(?:[.,]\d+)?)?/g) || []);
+  const digits = s => (String(s).normalize("NFKC").replace(/¼/g," 1/4").replace(/½/g," 1/2").replace(/¾/g," 3/4").replace(/⅓/g," 1/3").replace(/⅔/g," 2/3").replace(/[⁄∕]/g,"/").replace(/\s*([/–—−-])\s*/g,"$1").replace(/[–—−]/g,"-").match(/\d+(?:[.,]\d+)?(?:[/-]\d+(?:[.,]\d+)?)?/g) || []).flatMap(d=>d.includes("-")&&!d.includes("/")?d.split("-"):d);
   if (!keepNumbers) return true;
   const want=digits(src), got=digits(text);
   if (want.join("|")===got.join("|")) return true;
   // Hebrew often spells small numbers: "Chill for 1 hour" -> "מקררים שעה אחת" (no digit).
-  const words={"1":/(?:^|\s)(?:אחד|אחת|שעה|דקה|יום)(?:\s|$|[.,])/,"2":/(?:^|\s)(?:שניים|שתיים|שתי|שני)(?:\s|$|[.,])/,"0.5":/חצי/,"1/2":/חצי/};
+  // r89: Hebrew spells quantities a digit check must not reject, e.g.
+  // "about 1-1 1/4 hours" -> "כשעה ורבע", "1/2 cup" -> "חצי כוס".
+  const words={"1":/(?:אחד|אחת|שעה|דקה|יום)/,"2":/(?:שניים|שתיים|שתי|שני)/,"3":/(?:שלושה|שלוש)/,"4":/(?:ארבעה|ארבע)/,"5":/(?:חמישה|חמש)/,"0.5":/חצי/,"1/2":/חצי/,"1/4":/רבע/,"3/4":/שלושת רבעי/,"1/3":/שליש/,"2/3":/שני שליש/,"1.5":/שעה וחצי|אחד וחצי/};
   const rest=[...got];
-  return want.every(d=>{ const i=rest.indexOf(d); if(i>=0){rest.splice(i,1);return true;} return words[d]?.test(text); }) && !rest.length;
+  // Extra numbers are unit conversions (F->C); missing source numbers are the failure.
+  return want.every(d=>{ const i=rest.indexOf(d); if(i>=0){rest.splice(i,1);return true;} return words[d]?.test(text); });
 }
 const translationInFlight = new Map();
+const translationHealTimers = new Map();
 let trRetryAfter = 0;
 function cachedLanguageText(src, lang, keepNumbers = false) {
   const local = localRecipeText(src,lang);
@@ -1834,14 +1838,15 @@ function cachedLanguageText(src, lang, keepNumbers = false) {
   return usableTranslation(hit,src,lang,keepNumbers) ? hit : local;
 }
 let mmRetryAfter = 0;
+let lastTranslationError = "";
 async function requestTranslation(text, lang) {
-  if (!navigator.onLine) return "";
+  if (!navigator.onLine) { lastTranslationError = langText("אין חיבור לאינטרנט","offline"); return ""; }
   // Provider 1: Google Translate (no key). Its cooldown must not block other providers.
   if (Date.now() >= trRetryAfter) {
     try {
       const out = await fetchWithTimeout(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${encodeURIComponent(lang)}&dt=t&q=${encodeURIComponent(text)}`, {}, 5500, async r => {
         if ([429,503].includes(r.status)) trRetryAfter = Date.now() + 12000;
-        if (!r.ok) return "";
+        if (!r.ok) { lastTranslationError = `Google Translate: HTTP ${r.status}`; return ""; }
         const data = await r.json();
         return Array.isArray(data?.[0]) ? data[0].map(x => x?.[0] || "").join("") : "";
       });
@@ -1849,14 +1854,14 @@ async function requestTranslation(text, lang) {
     } catch {}
   }
   // Provider 2: MyMemory (no key, CORS). 500-char query limit: split by sentences.
-  if (Date.now() < mmRetryAfter) return "";
+  if (Date.now() < mmRetryAfter) { if(!lastTranslationError) lastTranslationError = langText("מכסת שירותי התרגום החינמיים מוגבלת כרגע","free translation quota is limited right now"); return ""; }
   try {
     const pieces = text.length <= 480 ? [text] : (text.match(/[^.!?]+[.!?]*\s*/g) || [text]).reduce((a,p)=>{ if(a.length && (a[a.length-1]+p).length<=480) a[a.length-1]+=p; else a.push(p); return a; },[]);
     const outs = [];
     for (const piece of pieces) {
       const out = await fetchWithTimeout(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(piece)}&langpair=${encodeURIComponent("autodetect|"+lang)}`, {}, 7000, async r => {
         if ([429,503].includes(r.status)) mmRetryAfter = Date.now() + 60000;
-        if (!r.ok) return "";
+        if (!r.ok) { lastTranslationError = `MyMemory: HTTP ${r.status}`; return ""; }
         const data = await r.json();
         const t = data?.responseData?.translatedText || "";
         return /QUERY LENGTH LIMIT|INVALID|MYMEMORY WARNING/i.test(t) ? "" : t;
@@ -1886,7 +1891,18 @@ async function translateTextSmart(text, lang = state.settings.lang, keepNumbers 
       return usableTranslation(out,src,lang,keepNumbers) ? out : local;
     }
     const out = localRecipeText(await requestTranslation(src,lang),lang);
-    if (!usableTranslation(out,src,lang,keepNumbers)) return local;
+    if (!usableTranslation(out,src,lang,keepNumbers)) {
+      // r89: a long step that failed whole is cut into sentences and each
+      // piece is translated on its own; one bad piece must not lose the step.
+      if (src.length > 180) {
+        const pieces = (src.match(/[^.!?]+[.!?]*\s*/g) || []).map(x=>x.trim()).filter(Boolean);
+        if (pieces.length > 1 && pieces.every(x=>x.length < src.length)) {
+          trRetryAfter=0; mmRetryAfter=0; const joined = (await Promise.all(pieces.map(x=>translateTextSmart(x,lang,keepNumbers)))).join(" ");
+          if (usableTranslation(joined,src,lang,keepNumbers)) { if (workspace===scope) storeLanguageText(src,joined,lang); return joined; }
+        }
+      }
+      return local;
+    }
     if (workspace===scope) storeLanguageText(src,out,lang); return out;
   })();
   translationInFlight.set(id,promise);
@@ -1924,13 +1940,31 @@ async function translateRecipeSlots(slots, lang, {strict=false,maxIndividual=Inf
     }));
   }));
   // Still untranslated: rotate every AI provider and every key in each pool until success.
-  const left=slots.filter(s=>needs(cachedLanguageText(s.source,lang,s.numeric))&&needs(s.current??s.source));
+  // r89: every still-untranslated field rotates through all AI providers
+  // and keys (runAI), in small chunks, then one-by-one. A single failed
+  // batch must never leave one English step behind.
+  let left=slots.filter(s=>needs(cachedLanguageText(s.source,lang,s.numeric))&&needs(s.current??s.source));
   if(left.length&&scope===workspace&&hasAnyAiKey()){
-    try{
-      const {text}=await runAI(`Translate each string in the JSON array to ${lang==="he"?"natural Israeli culinary Hebrew":"English"}. Keep numbers, order and count exact. Return ONLY a JSON array of strings, same length.` ,JSON.stringify(left.map(s=>s.source)));
-      const arr=JSON.parse(String(text).replace(/```json|```/gi,"").trim().match(/\[[\s\S]*\]/)?.[0]||"[]");
-      left.forEach((s,i)=>{const v=localRecipeText(arr[i]||"",lang); if(accept(v,s)){storeLanguageText(s.source,v,lang);s.set(v);}});
-    }catch{}
+    const aiOne=async s=>{
+      try{
+        const {text}=await runAI(`Translate the following recipe text to ${lang==="he"?"natural Israeli culinary Hebrew":"English"}. Keep every number and unit exact. Return ONLY the translation.` ,s.source);
+        const v=localRecipeText(String(text||"").trim(),lang);
+        if(accept(v,s)){storeLanguageText(s.source,v,lang);s.set(v);return true;}
+      }catch(e){ lastTranslationError=e?.message||String(e); }
+      return false;
+    };
+    const groups=[]; let g=[],len=0;
+    for(const s of left){ if(g.length&&(g.length>=6||len+s.source.length>1200)){groups.push(g);g=[];len=0;} g.push(s);len+=s.source.length; }
+    if(g.length)groups.push(g);
+    for(const group of groups){
+      if(scope!==workspace)break;
+      try{
+        const {text}=await runAI(`Translate each string in the JSON array to ${lang==="he"?"natural Israeli culinary Hebrew":"English"}. Keep numbers, order and count exact. Return ONLY a JSON array of strings, same length.` ,JSON.stringify(group.map(s=>s.source)));
+        const arr=JSON.parse(String(text).replace(/```json|```/gi,"").trim().match(/\[[\s\S]*\]/)?.[0]||"[]");
+        group.forEach((s,i)=>{const v=localRecipeText(arr[i]||"",lang); if(accept(v,s)){storeLanguageText(s.source,v,lang);s.set(v);}});
+      }catch(e){ lastTranslationError=e?.message||String(e); }
+      for(const s of group) if(needs(s.current??s.source)&&scope===workspace) await aiOne(s);
+    }
   }
 }
 function originalCard(c) {
@@ -2444,24 +2478,52 @@ async function ensureFullRecipeLoaded(recipe, { forceAi = false, onProgress = nu
   let unresolved = incomplete();
   const publicSource = isPublicSourceRecipe(r), translationScope=workspace; // saved public-source recipes still retranslate missing fields
   // Private, edited and saved recipe text is not sent to translation providers.
+  let aiError = "";
   if (navigator.onLine && publicSource && (unresolved.length || forceAi)) {
     setBusy(true);
     try {
-      if (publicSource && !forceAi) await translateRecipeSlots(incomplete(),targetLang);
-      if (forceAi || (incomplete().length && state.settings.aiTranslate !== false && hasAnyAiKey() && workspace===translationScope)) try {
-        const tr = await translateRecipeWithAI({...r,...src},targetLang);
-        if (tr.prepAhead?.length===src.prepAhead.length && tr.ingredients?.length===src.ingredients.length && tr.steps?.length===src.steps.length) slots.forEach(x=>{
-          const value=x.aiValue?.(tr);
-          if (usableTranslation(value,x.source,targetLang,x.numeric)) { if (publicSource && workspace===translationScope) storeLanguageText(x.source,value,targetLang); x.set(value); }
-        });
-      } catch {}
-      onProgress?.(isHe ? "מתרגם רכיבים ושלבי הכנה לעברית…" : "Translating ingredients and cooking instructions…");
-      if (publicSource && forceAi && workspace===translationScope) await translateRecipeSlots(incomplete(),targetLang);
+      // r89: repeat until complete. Each round rotates free services, then
+      // the whole-recipe AI, then per-field AI inside translateRecipeSlots.
+      // Existing Hebrew is never overwritten except on explicit forceAi.
+      for (let round=0; round<3 && workspace===translationScope; round++) {
+        if (!forceAi && !incomplete().length) break;
+        if (round>0) { trRetryAfter=0; mmRetryAfter=0; }
+        const before = incomplete().length;
+        if (!(forceAi && round===0)) await translateRecipeSlots(incomplete(),targetLang);
+        if ((forceAi && round===0) || (incomplete().length && state.settings.aiTranslate !== false && hasAnyAiKey())) try {
+          const tr = await translateRecipeWithAI({...r,...src},targetLang);
+          if (tr.prepAhead?.length===src.prepAhead.length && tr.ingredients?.length===src.ingredients.length && tr.steps?.length===src.steps.length) slots.forEach(x=>{
+            if (!forceAi && !needsTranslationTo(x.current,targetLang)) return;
+            const value=x.aiValue?.(tr);
+            if (usableTranslation(value,x.source,targetLang,x.numeric)) { if (workspace===translationScope) storeLanguageText(x.source,value,targetLang); x.set(value); }
+          });
+        } catch(e) { aiError = e?.message || String(e); }
+        onProgress?.(isHe ? "מתרגם רכיבים ושלבי הכנה לעברית…" : "Translating ingredients and cooking instructions…");
+        if (incomplete().length && workspace===translationScope && hasAnyAiKey()) await translateRecipeSlots(incomplete(),targetLang);
+        if (!incomplete().length) break;
+        if (incomplete().length>=before && !/429|503|quota|מכס/.test(aiError+lastTranslationError)) break; // no-progress round: background heal retries later, modal must not hang
+      }
     } finally { setBusy(false); }
   }
   unresolved = incomplete();
   out._translationIncomplete = Boolean(unresolved.length);
+  out._translationError = unresolved.length ? (aiError || lastTranslationError || (!navigator.onLine ? langText("אין חיבור לאינטרנט","offline") : langText("כל שירותי התרגום נכשלו","all translation services failed"))) : "";
+  if (targetLang==="he") out._hebrewReady = unresolved.length ? 0 : 18;
   out._translatedLang = unresolved.length ? undefined : targetLang;
+  // r89: if every provider failed now, keep trying in the background while
+  // this recipe stays open; a renewed quota/key heals it without a press.
+  if (unresolved.length && publicSource && navigator.onLine && !translationHealTimers.has(out.id)) {
+    const healId=out.id;
+    translationHealTimers.set(healId,setTimeout(async()=>{
+      translationHealTimers.delete(healId);
+      if (state.currentRecipe?.id!==healId || !state.currentRecipe._translationIncomplete) return;
+      trRetryAfter=0; mmRetryAfter=0;
+      state.currentRecipe=await ensureFullRecipeLoaded(state.currentRecipe,{forceAi:false});
+      if (state.currentRecipe?.id!==healId) return;
+      if (state.savedRecipes[healId]) await saveRecipeToLibrary(state.currentRecipe);
+      renderRecipeModalContent();
+    },45000));
+  }
   return out;
 }
 // =========================================================================
@@ -6600,7 +6662,7 @@ function renderRecipeModalContent() {
     const heroPhoto=photo||wikiUrl; return heroPhoto ? `<img class="modal-hero-img" src="${esc(cachedSrc(heroPhoto))}" data-src-url="${esc(heroPhoto)}" data-card-photo-for="${esc(r.id)}" alt="${esc(r.title)}" referrerpolicy="no-referrer" />` : `<div class="modal-hero-img ai-image-pending" data-ai-image-for="${esc(r.id)}">${aiGenerateButtonHtml(r)}</div>`;})()}
     <div class="modal-body">
       ${r._catalogIssue === "antiguan-source-gap" ? `<p class="translation-note muted-text" role="note">${langText("הערת מקור: הכותרת מזכירה דג מומלח, אבל המקור אינו מפרט אותו. רשימת הרכיבים מציינת עלי קאללו, ואילו ההוראות מציינות תרד. התרגום שומר על ההבדלים האלה ולא משלים כמויות או שלבים.","Source note: the title mentions saltfish but the source does not list it. The ingredient list names callaloo while the instructions name spinach. Both are shown as written in the source.")}</p>` : ""}
-      ${r._translationIncomplete && [r.title,r.description,...(r.ingredients||[]).map(i=>i.name),...(r.steps||[]).map(st=>st.text)].some(x=>needsTranslationTo(x,isHe?"he":"en")) ? `<p class="translation-note muted-text" role="status">${langText("תרגום אינו זמין לכל חלקי המתכון. הטקסט בעמוד שעדיין לא תורגם נשאר בשפת המקור.","Some parts could not be translated and are shown in the original language.")}</p>` : ""}
+      ${r._translationIncomplete && [r.title,r.description,...(r.ingredients||[]).map(i=>i.name),...(r.steps||[]).map(st=>st.text)].some(x=>needsTranslationTo(x,isHe?"he":"en")) ? `<p class="translation-note muted-text" role="status">${langText("חלק מהתרגום עדיין לא הושלם","Part of the translation is not complete yet")}${r._translationError?` · ${esc(r._translationError)}`:""} <button type="button" id="btnRetryTranslation" class="btn btn-sm btn-glass">${langText("נסה שוב לתרגם את החסר","Retry the missing translation")}</button></p>` : ""}
       ${!dietCheck.allowed ? `
         <div class="dietary-alert-box">
           <span>⚠️ ${isHe ? "שים לב — מתכון זה אינו תואם להגדרות הכשרות/האלרגיות שלך:" : "Warning — Conflicts with your kosher/allergy filters:"}</span>
@@ -6780,6 +6842,12 @@ function renderRecipeModalContent() {
     renderRecipeModalContent();
   });
 
+  const retryTr=document.getElementById("btnRetryTranslation");
+  if(retryTr) retryTr.onclick=async()=>{ retryTr.disabled=true; trRetryAfter=0; mmRetryAfter=0;
+    state.currentRecipe=await ensureFullRecipeLoaded(state.currentRecipe,{forceAi:false});
+    if(state.savedRecipes[state.currentRecipe.id]) await saveRecipeToLibrary(state.currentRecipe);
+    renderRecipeModalContent();
+    showToast(state.currentRecipe._translationIncomplete?langText("התרגום עדיין לא הושלם: ","Translation still incomplete: ")+(state.currentRecipe._translationError||""):langText("✅ התרגום הושלם","✅ Translation complete")); };
   const retranslate=document.getElementById("btnRetranslateAi");
   if(retranslate&&!isPublicSourceRecipe(r)) retranslate.hidden=true;
   retranslate.onclick = async () => {
@@ -10096,7 +10164,7 @@ function bindAccessibleDialogs() {
 
 // Only a worker that finished installing a verified, complete shell can request a refresh.
 let newestSiteRelease = window.tasteLabActiveRelease || '', siteUpdateTimer = null, siteUpdateDismissed = false, siteReloadStarted = false;
-const APP_RELEASE = 'r88';
+const APP_RELEASE = 'r89';
 const lastSiteUpdateJump = 'tastelab:last-update-jump';
 function hasUpdateSensitiveWork() {
   if (hasOpenBookWork() || signInBusy || keyEnrollBusy || keyQueueBusy || cloudSaveBusy || providerTestBusy || swipeStageBusy || state.timerEndAt > Date.now()) return true;
