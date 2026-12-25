@@ -6469,12 +6469,31 @@ function detectMinutesInStep(text = "") {
   return 0;
 }
 
+// r88: a card tap opens this modal on pointerup, and the browser then
+// synthesizes a click at the same point. While the full recipe/translation
+// is still loading the modal bubble is only a small loader sheet, so that
+// ghost click lands on the overlay backdrop (closing the modal instantly,
+// leaving only the colored top loading bar) or on a modal button/chip.
+// The second tap then "worked" because the translation was already cached
+// and the full bubble rendered before the ghost click arrived. Swallow
+// trusted clicks inside the modal for a short window after it opens.
+let recipeModalOpenedAt = 0;
+document.addEventListener("click", e => {
+  if (!e.isTrusted || !recipeModalOpenedAt || Date.now() - recipeModalOpenedAt > 600) return;
+  const overlay = document.getElementById("recipeModalOverlay");
+  if (overlay && !overlay.classList.contains("hidden") && overlay.contains(e.target)) {
+    e.preventDefault();
+    e.stopPropagation();
+  }
+}, true);
+
 async function openRecipeModal(rawRecipe, restoreOpts = null) {
   const isHe = state.settings.lang !== "en";
   const reqSeq = ++state.modalReqSeq;
   const overlay = document.getElementById("recipeModalOverlay");
   const content = document.getElementById("recipeModalContent");
   const wasHidden = overlay.classList.contains("hidden");
+  if (wasHidden) recipeModalOpenedAt = Date.now();
   overlay.classList.remove("hidden");
   if (wasHidden && !restoreOpts) pushNavHistoryEntry("modal", "recipeModalOverlay");
 
@@ -10077,7 +10096,7 @@ function bindAccessibleDialogs() {
 
 // Only a worker that finished installing a verified, complete shell can request a refresh.
 let newestSiteRelease = window.tasteLabActiveRelease || '', siteUpdateTimer = null, siteUpdateDismissed = false, siteReloadStarted = false;
-const APP_RELEASE = 'r87';
+const APP_RELEASE = 'r88';
 const lastSiteUpdateJump = 'tastelab:last-update-jump';
 function hasUpdateSensitiveWork() {
   if (hasOpenBookWork() || signInBusy || keyEnrollBusy || keyQueueBusy || cloudSaveBusy || providerTestBusy || swipeStageBusy || state.timerEndAt > Date.now()) return true;
@@ -10278,6 +10297,7 @@ function bindEvents() {
     const overlay = document.getElementById("recipeModalOverlay");
     const content = document.getElementById("recipeModalContent");
     if (overlay.classList.contains("hidden")) {
+      recipeModalOpenedAt = Date.now();
       overlay.classList.remove("hidden");
       pushNavHistoryEntry("modal", "recipeModalOverlay");
     }
