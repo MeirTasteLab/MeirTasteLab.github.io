@@ -1908,3 +1908,46 @@ button.recipe-source-chip:hover,button.recipe-source-chip:focus-visible,button.r
   .tutorial-playing .swipe-tutorial-ghost { animation: none; }
   .swipe-tutorial-label { opacity: 1; animation: none !important; }
 }
+
+/* === r98: "קטן · 3 בשורה" באמת 3 בשורה במובייל ===
+   כלל ישן (r68) קבע 2 בשורה עם !important ודרס את מצב הקטן. */
+@media (max-width: 680px) {
+  #favoritesGrid.recipe-grid[data-layout="mini"] { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; gap: 7px; }
+  #favoritesGrid.recipe-grid[data-layout="compact"] { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+  #favoritesGrid.recipe-grid[data-layout="large"] { grid-template-columns: minmax(0, 1fr) !important; }
+  #favoritesGrid[data-layout="mini"] .recipe-card { border-radius: 12px; }
+  #favoritesGrid[data-layout="mini"] .recipe-body { padding: 6px; gap: 3px; }
+  #favoritesGrid[data-layout="mini"] .recipe-title { font-size: .74rem; line-height: 1.2; }
+  #favoritesGrid[data-layout="mini"] .recipe-en-sub { font-size: .64rem; }
+  #favoritesGrid[data-layout="mini"] .recipe-desc { font-size: .66rem; -webkit-line-clamp: 2; }
+  #favoritesGrid[data-layout="mini"] .recipe-meta-row { font-size: .62rem; }
+  #favoritesGrid[data-layout="mini"] .recipe-badges-top .badge { font-size: .58rem; padding: 1px 5px; }
+  #favoritesGrid[data-layout="mini"] .recipe-card-actions { gap: 3px; }
+  #favoritesGrid[data-layout="mini"] .recipe-card-actions .btn { font-size: .64rem; padding-inline: 2px; min-block-size: 32px; }
+}
+
+/* === r98: כרטיס החלקה כמו Director's Cut ===
+   התמונה ממלאת את כל הכרטיס, והמלל יושב עליה בתחתית על מעבר
+   כהה חצי-שקוף — רואים את התמונה מאחורי הכתב, ונכנס יותר מלל.
+   בלי backdrop-filter, כדי שההחלקה תישאר חלקה. */
+#cardStack .tinder-card { display: block; }
+#cardStack .swipe-card-visual { position: absolute; inset: 0; }
+#cardStack .card-gradient-overlay {
+  background: linear-gradient(180deg, rgba(6,10,20,.55) 0%, transparent 26%, transparent 46%, rgba(6,10,20,.55) 68%, rgba(6,10,20,.9) 100%);
+}
+#cardStack .card-bottom-info {
+  position: absolute; inset-inline: 0; bottom: 0; z-index: 10;
+  padding: 46px 13px 10px; gap: 4px; border-top: none;
+  background: linear-gradient(180deg, transparent 0%, rgba(7,11,20,.62) 34%, rgba(7,11,20,.88) 100%);
+  text-shadow: 0 1px 6px rgba(0,0,0,.85);
+}
+#cardStack .card-big-title { text-shadow: 0 2px 10px rgba(0,0,0,.9); }
+#cardStack .card-overview { -webkit-line-clamp: 4; }
+#cardStack .ing-mini-pill {
+  background: rgba(10,16,28,.55); border: 1px solid rgba(255,255,255,.28); color: #f1f5f9;
+}
+#cardStack .swipe-shopping-note { text-shadow: 0 1px 6px rgba(0,0,0,.9); }
+@media (max-height: 630px) {
+  #cardStack .card-overview { -webkit-line-clamp: 3; }
+  #cardStack .card-bottom-info { padding-top: 34px; }
+}
