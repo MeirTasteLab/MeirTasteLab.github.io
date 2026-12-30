@@ -10461,7 +10461,7 @@ function bindAccessibleDialogs() {
 
 // Only a worker that finished installing a verified, complete shell can request a refresh.
 let newestSiteRelease = window.tasteLabActiveRelease || '', siteUpdateTimer = null, siteUpdateDismissed = false, siteReloadStarted = false;
-const APP_RELEASE = 'r99';
+const APP_RELEASE = 'r100';
 // באנר עדכון מוצג רק כשהגרסה המוכנה באמת חדשה מהגרסה שרצה עכשיו.
 // אם ה-Service Worker מדווח על אותה גרסה (או ישנה יותר) — אין עדכון,
 // הבאנר מוסתר ולא חוזר, גם אחרי רענון או לחיצה על "עדכן עכשיו".
