@@ -9807,7 +9807,7 @@ function accountDataSyncInfo() {
       return automaticSwitchPending ? syncInfo('opening','pending','פתיחת הענן אחרי העריכה','Cloud opens after editing') : syncInfo('opening','pending','פותח את ספר החשבון','Opening account cookbook');
     }
     if (cloudAccessState === 'checking') return syncInfo('checking','pending','בודק חיבור לענן','Checking cloud connection');
-    return syncInfo('local','','שמירה מקומית','Local only');
+    return syncInfo('local','','לא מחובר · שמירה מקומית','Signed out · Local only','לא מחובר לחשבון Google, לכן אין סנכרון לענן. לחצו "התחבר עם Google" כדי לחזור לספר החשבון ולסנכרון.','Signed out of Google, so cloud sync is off. Tap "Sign in with Google" to return to your account cookbook and sync.');
   }
   if (!canSync() || cloudAccessState !== 'approved') return syncInfo('checking','pending','בודק את חשבון Google','Verifying Google account');
   if (cloudDataError) return syncInfo('unavailable','error','נתוני החשבון לא אומתו','Account data not verified', `סיבה מדויקת: ${cloudDataError}. הנתונים המקומיים מוצגים ולא נמחקו; ניסיון חוזר אוטומטי פעיל, או לחצו "בדוק שוב".`, `Exact reason: ${cloudDataError}. Local data is shown and not deleted; automatic retry is active, or tap re-check.`);
@@ -9968,6 +9968,7 @@ function renderAccountUI() {
       ? `מחובר כ-<strong>${esc(state.user.displayName || state.user.email)}</strong> (${esc(state.user.email)})${state.isAdmin ? " • 👑 אדמין" : ""}`
       : `Signed in as <strong>${esc(state.user.displayName || state.user.email)}</strong> (${esc(state.user.email)})${state.isAdmin ? " • 👑 Admin" : ""}`;
     document.getElementById("btnGoogleSignIn").classList.add("hidden");
+    document.getElementById("btnAccountSignIn")?.classList.add("hidden");
     document.getElementById("btnGoogleSignOut").classList.remove("hidden");
     document.getElementById("accountUserBox").append(document.createTextNode(isAccountWorkspace()
       ? langText(" • ספר החשבון", " • Account cookbook")
@@ -9980,6 +9981,7 @@ function renderAccountUI() {
       ? "הספר המקומי עובד בלי חשבון. כדי לפתוח ספר נפרד ולסנכרן מתכונים והגדרות, התחבר עם Google."
       : "The local cookbook works without an account. Sign in with Google to open a separate cookbook and sync recipes and preferences.";
     document.getElementById("btnGoogleSignIn").classList.remove("hidden");
+    document.getElementById("btnAccountSignIn")?.classList.remove("hidden");
     document.getElementById("btnGoogleSignOut").classList.add("hidden");
     document.getElementById("btnForceSync").classList.add("hidden");
   }
@@ -10446,7 +10448,7 @@ function bindAccessibleDialogs() {
 
 // Only a worker that finished installing a verified, complete shell can request a refresh.
 let newestSiteRelease = window.tasteLabActiveRelease || '', siteUpdateTimer = null, siteUpdateDismissed = false, siteReloadStarted = false;
-const APP_RELEASE = 'r94';
+const APP_RELEASE = 'r95';
 // באנר עדכון מוצג רק כשהגרסה המוכנה באמת חדשה מהגרסה שרצה עכשיו.
 // אם ה-Service Worker מדווח על אותה גרסה (או ישנה יותר) — אין עדכון,
 // הבאנר מוסתר ולא חוזר, גם אחרי רענון או לחיצה על "עדכן עכשיו".
@@ -10930,6 +10932,7 @@ function bindEvents() {
     } finally { signInBusy = false; maybeAutoOpenAccount(); }
   };
   document.getElementById("btnGoogleSignIn").onclick = doLogin;
+  const accountSignInBtn = document.getElementById("btnAccountSignIn"); if (accountSignInBtn) accountSignInBtn.onclick = doLogin;
   document.getElementById("btnGoogleLoginGate").onclick = doLogin;
   document.getElementById("btnContinueLocal").onclick = () => { loginAttempt++; localStorage.setItem(KEYS.LOCAL_BYPASS, "1"); document.getElementById("authGate").classList.add("hidden"); };
   const doLogout = async () => {
