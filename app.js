@@ -9327,7 +9327,11 @@ function initFirebase() {
     ])).catch(() => {}); } catch {}
     state.fbApp = initializeApp(cfg);
     state.auth = getAuth(state.fbApp);
-    try { void setPersistence(state.auth, browserLocalPersistence).catch(() => {}); } catch {}
+    // ההתחברות נשמרת קבוע במכשיר (לא רק לטאב הנוכחי), ומחכים לאישור
+    // לפני שמתחילים להאזין למצב החשבון — כדי שלא ייראה מנותק בטעות.
+    try { await setPersistence(state.auth, browserLocalPersistence); } catch {}
+    // בקשה מהדפדפן לא למחוק את נתוני האתר בניקוי אחסון אוטומטי.
+    try { void navigator.storage?.persist?.().catch(() => {}); } catch {}
     try { state.db = initializeFirestore(state.fbApp, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }), experimentalForceLongPolling: true }); }
     catch { try { state.db = initializeFirestore(state.fbApp, { localCache: persistentLocalCache(), experimentalForceLongPolling: true }); }
       catch { state.db = initializeFirestore(state.fbApp, { localCache: memoryLocalCache(), experimentalForceLongPolling: true }); } }
@@ -9341,6 +9345,15 @@ function initFirebase() {
         state.unsubAccess?.(); state.unsubAccess = null;
         if (isAccountWorkspace() && u?.uid !== workspace) { stopKeySync({forget:true}); leaveCloudWorkspace(); resolve(false); return; }
         state.user = u;
+        if (u?.email) { try { localStorage.setItem('tastelab:last-signed-in-email', u.email); } catch {} }
+        else if (booted) {
+          let lastEmail = '';
+          try { lastEmail = localStorage.getItem('tastelab:last-signed-in-email') || ''; } catch {}
+          if (lastEmail && !sessionStorage.getItem('tastelab:signout-noticed')) {
+            try { sessionStorage.setItem('tastelab:signout-noticed', '1'); } catch {}
+            showToast(langText(`ההתחברות של ${lastEmail} נותקה. לחצו "התחבר עם Google" כדי לחזור לסנכרון — הנתונים בענן לא נמחקו.`, `The sign-in for ${lastEmail} was disconnected. Tap "Sign in with Google" to resume sync — your cloud data was not deleted.`));
+          }
+        }
         authEligible = false;
         state.isAdmin = false;
         state.isApproved = false;
@@ -10448,7 +10461,7 @@ function bindAccessibleDialogs() {
 
 // Only a worker that finished installing a verified, complete shell can request a refresh.
 let newestSiteRelease = window.tasteLabActiveRelease || '', siteUpdateTimer = null, siteUpdateDismissed = false, siteReloadStarted = false;
-const APP_RELEASE = 'r95';
+const APP_RELEASE = 'r97';
 // באנר עדכון מוצג רק כשהגרסה המוכנה באמת חדשה מהגרסה שרצה עכשיו.
 // אם ה-Service Worker מדווח על אותה גרסה (או ישנה יותר) — אין עדכון,
 // הבאנר מוסתר ולא חוזר, גם אחרי רענון או לחיצה על "עדכן עכשיו".
@@ -10539,10 +10552,26 @@ function bindEvents() {
     if (!navigator.onLine) return showToast(langText("אין חיבור לרשת. אפשר לבדוק עדכון אחרי החיבור.", "Offline. Reconnect to check for an update."));
     if (!window.tasteLabCheckUpdate) return showToast(langText("הדפדפן אינו מאפשר עדכוני אפליקציה. רעננו את הדף הרגיל.", "App updates are unavailable here. Refresh the regular site."));
     showToast(langText("בודק אם יש עדכון זמין…", "Checking for an update…"));
-    if (!await window.tasteLabCheckUpdate(true)) { showToast(langText("בדיקת העדכון לא הושלמה. האתר יבדוק שוב כשתחזרו אליו.", "The update check did not finish. The app will check again when you return.")); return; }
-    setTimeout(() => {
-      if (!siteUpdateAvailable()) { hideSiteUpdateNotice(); showToast(langText(`אתה כבר בגרסה האחרונה (${APP_RELEASE}).`, `You are already on the latest version (${APP_RELEASE}).`)); }
-    }, 1900);
+    // בדיקה אמיתית מול השרת: קוראים את גרסת sw.js טרייה, בלי מטמון.
+    // לא מכריזים "גרסה אחרונה" בלי תשובה מהשרת.
+    let serverRelease = '';
+    try {
+      const res = await fetch(`./sw.js?check=${Date.now()}`, { cache: 'no-store' });
+      if (res.ok) serverRelease = (await res.text()).match(/RELEASE\s*=\s*['"](r\d+)['"]/)?.[1] || '';
+    } catch {}
+    if (!serverRelease) {
+      showToast(langText("בדיקת העדכון לא הושלמה — לא התקבלה תשובה מהשרת. נסו שוב בעוד רגע.", "The update check did not finish — no answer from the server. Try again in a moment."));
+      return;
+    }
+    if (releaseNumber(serverRelease) > releaseNumber(APP_RELEASE)) {
+      newestSiteRelease = serverRelease; siteUpdateDismissed = false;
+      showToast(langText(`נמצאה גרסה חדשה בשרת (${serverRelease}). מכין את העדכון…`, `A new version is on the server (${serverRelease}). Preparing the update…`));
+      if (window.tasteLabCheckUpdate) void window.tasteLabCheckUpdate(true);
+      queueSiteUpdate();
+      return;
+    }
+    hideSiteUpdateNotice();
+    showToast(langText(`בשרת אין גרסה חדשה יותר מהמותקנת (${APP_RELEASE}). אם העלית גרסה חדשה ל־GitHub, חכה דקה ונסה שוב.`, `The server has no version newer than the installed one (${APP_RELEASE}). If you just uploaded to GitHub, wait a minute and retry.`));
   };
   const syncChip = document.getElementById("syncBadge"), statusPopover = document.getElementById("cloudStatusPopover");
   const accountDetails = document.getElementById("btnAccountConnectionDetails");
@@ -10938,7 +10967,7 @@ function bindEvents() {
   const doLogout = async () => {
     loginAttempt++; autoSwitchSuppressed = true; clearTimeout(autoSwitchTimer);
     cancelSwipeContinuation(); swipeSearchRun=null; state.deckAbortCtrl?.abort(); state.deckReqSeq++; state.isLoadingDeck=false;
-    try { sessionStorage.removeItem(OFFLINE_OWNER); sessionStorage.removeItem(OFFLINE_DIET); } catch {}
+    try { sessionStorage.removeItem(OFFLINE_OWNER); sessionStorage.removeItem(OFFLINE_DIET); localStorage.removeItem('tastelab:last-signed-in-email'); } catch {}
     setCloudTab(""); enterAccountViewOnReload();
     try { if (state.auth) await signOut(state.auth); location.reload(); }
     catch { showToast(langText("לא הצלחנו להתנתק. נסו שוב.", "Could not sign out. Try again.")); }
@@ -13123,6 +13152,10 @@ function initFullCmsEngine() {
   if (damagedLocalKeys.size) document.getElementById("localRecoveryNotice").hidden = false;
   const startBackground = () => {
     if (navigator.onLine && !state.auth) void initFirebase();
+    const retryFirebase = () => { if (navigator.onLine && !state.auth) void initFirebase(); };
+    window.addEventListener('online', retryFirebase);
+    window.addEventListener('focus', retryFirebase);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) retryFirebase(); });
     maybeAutoOpenAccount();
     const fonts = document.createElement("link");
     fonts.rel = "stylesheet";
