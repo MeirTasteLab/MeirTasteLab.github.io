@@ -5813,7 +5813,7 @@ function swipeIngredientIndexes(r, names) {
   return (r.ingredients || []).map((_,index)=>{
     const name = names[index] || "";
     return {index, rank:SWIPE_PANTRY.test(name) ? 0 : significant(name).some(w=>titleWords.has(w)) ? 2 : 1};
-  }).sort((a,b)=>b.rank-a.rank || a.index-b.index).slice(0,5).map(x=>x.index);
+  }).sort((a,b)=>b.rank-a.rank || a.index-b.index).slice(0,8).map(x=>x.index);
 }
 function recipeDetailChips(r){
   // Only real source/ingredient-derived data. Nothing invented; missing fields stay hidden.
@@ -5823,7 +5823,7 @@ function recipeDetailChips(r){
   const hasDairy=testAllergyPattern(text,"dairy");
   const kosher=hasMeat&&hasDairy?langText("בשר וחלב יחד","Meat + dairy"):hasMeat?langText("בשרי","Meat"):hasDairy?langText("חלבי","Dairy"):langText("פרווה לפי הרכיבים","Pareve by ingredients");
   chips.push("🕎 "+kosher);
-  const allergens=Object.keys(ALLERGY_DEFS).filter(k=>testAllergyPattern(text,k)).slice(0,5)
+  const allergens=Object.keys(ALLERGY_DEFS).filter(k=>testAllergyPattern(text,k)).slice(0,6)
     .map(k=>langText(ALLERGY_DEFS[k].he,ALLERGY_DEFS[k].en));
   if(allergens.length)chips.push(langText("מכיל: ","Contains: ")+allergens.join(", "));
   if(r.ingredients?.length)chips.push(r.ingredients.length+" "+langText("רכיבים","ingredients"));
@@ -5840,7 +5840,7 @@ function swipeMetadataHtml(r, meta) {
     `<span class="swipe-time-detail"><span>${esc(label)}</span> <strong><bdi dir="ltr">${esc(meta.times[key])}</bdi> ${t("mins")}</strong></span>`).join("");
   const indexes = swipeIngredientIndexes(r,meta.ingredientNames);
   const flags = SWIPE_SHOPPING_NOTES.filter(([pattern])=>meta.ingredientNames.some(name=>pattern.test(name)));
-  const specialty = flags.slice(0,3).map(([,he,en])=>esc(langText(he,en))).join(" · ");
+  const specialty = flags.slice(0,4).map(([,he,en])=>esc(langText(he,en))).join(" · ");
   const portions=srcServing(r.servings);
   const area=Object.hasOwn(AREA_LABELS,meta.cuisine) && meta.cuisine ? areaLabel(meta.cuisine) : "";
   const more=r.ingredients.length-indexes.length;
@@ -5854,7 +5854,7 @@ function swipeMetadataHtml(r, meta) {
       ${recipeDetailChips(r).map(c=>`<span class="swipe-data-extra">${esc(c)}</span>`).join("")}
     </div>
     ${indexes.length ? `<div class="swipe-ingredient-row"><strong>${langText("רכיבים נבחרים","Selected ingredients")}</strong><div class="card-ing-pills">${indexes.map(i=>`<span class="ing-mini-pill" data-ingredient-index="${i}" dir="auto">${esc(r.ingredients[i].name)}</span>`).join("")}${more ? `<span class="swipe-ingredient-more">${langText(`ועוד ${more}`,`+${more} more`)}</span>` : ""}</div></div>` : ""}
-    ${specialty ? `<div class="swipe-shopping-note"><strong>${langText("כדאי לבדוק שיש","Check you have")}</strong> ${specialty}${flags.length>3?` ${langText(`ועוד ${flags.length-3}`,`+${flags.length-3} more`)}`:""}</div>` : ""}`;
+    ${specialty ? `<div class="swipe-shopping-note"><strong>${langText("כדאי לבדוק שיש","Check you have")}</strong> ${specialty}${flags.length>4?` ${langText(`ועוד ${flags.length-4}`,`+${flags.length-4} more`)}`:""}</div>` : ""}`;
 }
 function buildSwipeCardHtml(r) {
   const proof = swipePhotoProof.get(r);
@@ -5886,7 +5886,7 @@ function buildSwipeCardHtml(r) {
       <div class="card-big-title" dir="auto">${esc(r.title)}</div>
       ${getEnglishSubtitle(r) ? `<div class="swipe-en-sub" dir="ltr">${esc(getEnglishSubtitle(r))}</div>` : ""}
       ${swipeMetadataHtml(r,meta)}
-      ${meta.description && r.description ? `<p class="card-overview" dir="auto">${esc(r.description)}</p>` : ""}
+      ${r.description ? `<p class="card-overview" dir="auto">${esc(r.description)}</p>` : ""}
       <div class="card-language-note" ${hasUntranslatedCardFields(r) ? "" : "hidden"}>${langText("⏳ מתרגם לעברית…", "⏳ Translating…")}</div>
       <div class="card-source-row">${recipeSourceChipHtml(r)}<span class="card-tap-hint">${langText("למתכון המלא ›", "Full recipe ›")}</span></div>
     </div>`;
@@ -10461,7 +10461,7 @@ function bindAccessibleDialogs() {
 
 // Only a worker that finished installing a verified, complete shell can request a refresh.
 let newestSiteRelease = window.tasteLabActiveRelease || '', siteUpdateTimer = null, siteUpdateDismissed = false, siteReloadStarted = false;
-const APP_RELEASE = 'r98';
+const APP_RELEASE = 'r99';
 // באנר עדכון מוצג רק כשהגרסה המוכנה באמת חדשה מהגרסה שרצה עכשיו.
 // אם ה-Service Worker מדווח על אותה גרסה (או ישנה יותר) — אין עדכון,
 // הבאנר מוסתר ולא חוזר, גם אחרי רענון או לחיצה על "עדכן עכשיו".
