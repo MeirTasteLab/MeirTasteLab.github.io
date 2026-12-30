@@ -10446,7 +10446,20 @@ function bindAccessibleDialogs() {
 
 // Only a worker that finished installing a verified, complete shell can request a refresh.
 let newestSiteRelease = window.tasteLabActiveRelease || '', siteUpdateTimer = null, siteUpdateDismissed = false, siteReloadStarted = false;
-const APP_RELEASE = 'r93';
+const APP_RELEASE = 'r94';
+// באנר עדכון מוצג רק כשהגרסה המוכנה באמת חדשה מהגרסה שרצה עכשיו.
+// אם ה-Service Worker מדווח על אותה גרסה (או ישנה יותר) — אין עדכון,
+// הבאנר מוסתר ולא חוזר, גם אחרי רענון או לחיצה על "עדכן עכשיו".
+const releaseNumber = release => Number(String(release || '').replace(/^r/, '')) || 0;
+function siteUpdateAvailable() {
+  return Boolean(newestSiteRelease) && releaseNumber(newestSiteRelease) > releaseNumber(APP_RELEASE);
+}
+function hideSiteUpdateNotice() {
+  clearTimeout(siteUpdateTimer); siteUpdateTimer = null;
+  const notice = document.getElementById('siteUpdateNotice');
+  if (notice) notice.hidden = true;
+}
+try { siteUpdateDismissed = localStorage.getItem('tastelab:site-update-dismissed') === newestSiteRelease && Boolean(newestSiteRelease); } catch {}
 const lastSiteUpdateJump = 'tastelab:last-update-jump';
 function hasUpdateSensitiveWork() {
   if (hasOpenBookWork() || signInBusy || keyEnrollBusy || keyQueueBusy || cloudSaveBusy || providerTestBusy || swipeStageBusy || state.timerEndAt > Date.now()) return true;
@@ -10454,7 +10467,7 @@ function hasUpdateSensitiveWork() {
   const flagged = id => document.getElementById(id)?.checked;
   if (document.querySelector('.tinder-card.dragging')) return true;
   if (document.querySelector('input[type=file][id^="cms"]')?.files?.length || document.querySelector('#inputImportBackup')?.files?.length) return true;
-  if (value('settingCustomExclusions')?.trim() !== (state.settings.customExclusions || '') ||
+  if ((value('settingCustomExclusions') || '').trim() !== (state.settings.customExclusions || '').trim() ||
       flagged('settingAiTranslate') !== (state.settings.aiTranslate !== false) ||
       flagged('settingAdFreeVideo') !== (state.settings.adFreeVideo !== false) ||
       value('settingKosherMode') !== (state.settings.kosherMode || 'none') ||
@@ -10463,7 +10476,8 @@ function hasUpdateSensitiveWork() {
   return false;
 }
 function applySiteUpdate({manual=false}={}) {
-  if (siteReloadStarted || !newestSiteRelease || document.documentElement.dataset.tastelabReady !== APP_RELEASE || !navigator.onLine || document.hidden) return;
+  if (!siteUpdateAvailable()) { hideSiteUpdateNotice(); return; }
+  if (siteReloadStarted || document.documentElement.dataset.tastelabReady !== APP_RELEASE || !navigator.onLine || document.hidden) return;
   const editing = document.activeElement?.matches('input:not([type=button]):not([type=submit]),textarea,select,[contenteditable="true"]');
   if (hasUpdateSensitiveWork() || (!manual && editing)) {
     if (manual) showToast(langText('סיימו לשמור את העבודה הפתוחה לפני העדכון.', 'Save your open work before updating.'));
@@ -10482,7 +10496,8 @@ function applySiteUpdate({manual=false}={}) {
   siteReloadStarted = true; flushSessionState(); location.reload();
 }
 function queueSiteUpdate() {
-  if (siteReloadStarted || !newestSiteRelease || siteUpdateDismissed) return;
+  if (!siteUpdateAvailable()) { hideSiteUpdateNotice(); return; }
+  if (siteReloadStarted || siteUpdateDismissed) return;
   clearTimeout(siteUpdateTimer);
   siteUpdateTimer = setTimeout(() => {
     const notice = document.getElementById('siteUpdateNotice');
@@ -10493,8 +10508,14 @@ function queueSiteUpdate() {
   },900);
 }
 window.addEventListener('tastelab:release-ready', ({detail}) => {
-  if (newestSiteRelease === detail) return;
-  newestSiteRelease = detail; siteUpdateDismissed = false; queueSiteUpdate();
+  if (releaseNumber(detail) <= releaseNumber(APP_RELEASE)) {
+    // הגרסה המוכנה היא הגרסה שרצה — אין מה לעדכן, הבאנר יורד ולא חוזר.
+    newestSiteRelease = ''; hideSiteUpdateNotice(); return;
+  }
+  if (newestSiteRelease === detail) { queueSiteUpdate(); return; }
+  newestSiteRelease = detail;
+  try { siteUpdateDismissed = localStorage.getItem('tastelab:site-update-dismissed') === detail; } catch { siteUpdateDismissed = false; }
+  queueSiteUpdate();
 });
 queueMicrotask(queueSiteUpdate);
 for (const event of ['focus','online','pageshow']) window.addEventListener(event,queueSiteUpdate);
@@ -10502,16 +10523,24 @@ document.addEventListener('visibilitychange',() => { if (!document.hidden) queue
 
 function bindEvents() {
   const updateNotice = document.getElementById("siteUpdateNotice");
-  document.getElementById("btnDismissSiteUpdate").onclick = () => { siteUpdateDismissed = true; clearTimeout(siteUpdateTimer); updateNotice.hidden = true; };
+  document.getElementById("btnDismissSiteUpdate").onclick = () => {
+    siteUpdateDismissed = true;
+    try { if (newestSiteRelease) localStorage.setItem('tastelab:site-update-dismissed', newestSiteRelease); } catch {}
+    hideSiteUpdateNotice();
+  };
   document.getElementById("btnSiteUpdate").onclick = () => applySiteUpdate({manual:true});
   const _rl=document.getElementById("appReleaseLabel"); if(_rl)_rl.textContent=`TasteLab ${APP_RELEASE}`;
   document.getElementById("btnCheckSiteUpdate").onclick = async () => {
     siteUpdateDismissed = false;
-    if (newestSiteRelease) { updateNotice.hidden = false; queueSiteUpdate(); return; }
+    try { localStorage.removeItem('tastelab:site-update-dismissed'); } catch {}
+    if (siteUpdateAvailable()) { updateNotice.hidden = false; queueSiteUpdate(); return; }
     if (!navigator.onLine) return showToast(langText("אין חיבור לרשת. אפשר לבדוק עדכון אחרי החיבור.", "Offline. Reconnect to check for an update."));
     if (!window.tasteLabCheckUpdate) return showToast(langText("הדפדפן אינו מאפשר עדכוני אפליקציה. רעננו את הדף הרגיל.", "App updates are unavailable here. Refresh the regular site."));
     showToast(langText("בודק אם יש עדכון זמין…", "Checking for an update…"));
-    if (!await window.tasteLabCheckUpdate(true)) showToast(langText("בדיקת העדכון לא הושלמה. האתר יבדוק שוב כשתחזרו אליו.", "The update check did not finish. The app will check again when you return."));
+    if (!await window.tasteLabCheckUpdate(true)) { showToast(langText("בדיקת העדכון לא הושלמה. האתר יבדוק שוב כשתחזרו אליו.", "The update check did not finish. The app will check again when you return.")); return; }
+    setTimeout(() => {
+      if (!siteUpdateAvailable()) { hideSiteUpdateNotice(); showToast(langText(`אתה כבר בגרסה האחרונה (${APP_RELEASE}).`, `You are already on the latest version (${APP_RELEASE}).`)); }
+    }, 1900);
   };
   const syncChip = document.getElementById("syncBadge"), statusPopover = document.getElementById("cloudStatusPopover");
   const accountDetails = document.getElementById("btnAccountConnectionDetails");

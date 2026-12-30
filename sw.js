@@ -5,8 +5,8 @@ const PREFIX = `tastelab-stable:${SCOPE.href}:`;
 const LEGACY = `tastelab-shell:${SCOPE.href}:`;
 const ENTRIES = {
   "app.js": {
-    "url": "app.js?v=3da9103915065b3a22f8",
-    "integrity": "sha256-PakQORUGWzoi+IzKMXgafRR2sodGDH6ucKgrp8UrGmc="
+    "url": "app.js?v=a4f751251cbbd3b02cff",
+    "integrity": "sha256-pPdRJRy707As/0TwY8+sv8S2lrWxvpU3tv3Lf/oaV9s="
   },
   "icon-192.png": {
     "url": "icon-192.png",
@@ -18,7 +18,7 @@ const ENTRIES = {
   },
   "index.html": {
     "url": "index.html",
-    "integrity": "sha256-t6g7F+l/O+P2nlSZ2T3hP/SFXXnWhlgmqIQCbEo7R48="
+    "integrity": "sha256-UV39cC0iV25Dfs3zrjo0c4xRZEVbbLyejq48iIHcSdM="
   },
   "manifest.json": {
     "url": "manifest.json",
@@ -61,7 +61,7 @@ const ENTRIES = {
     "integrity": "sha256-e8CJAuc0oGR0VdI80LsrjtTmoMIe4q7k1MCAy4ohrvo="
   }
 };
-const CACHE = PREFIX + RELEASE + ':' + "41ca488789ad1d4410adbedec3cffe33826a110244c8b0d1426290cdb903fe65";
+const CACHE = PREFIX + RELEASE + ':' + "13e4efcdea07b06e919483254893dfcfa5b16a82b755168b2126293213c5904a";
 const absolute = file => new URL(file, SCOPE).href;
 const SHELL = absolute('index.html');
 const COMPLETE = absolute('__tastelab_ready__');
