@@ -1035,6 +1035,10 @@ function applyLanguage() {
   if (favSortOpts[1]) favSortOpts[1].textContent = isHe ? "הדירוג שלי (גבוה קודם)" : "My Rating (Highest)";
   if (favSortOpts[2]) favSortOpts[2].textContent = isHe ? "זמן הכנה (מהיר קודם)" : "Prep Time (Fastest)";
   if (favSortOpts[3]) favSortOpts[3].textContent = isHe ? "לפי שם (א-ת)" : "Title (A–Z)";
+  const favLayoutOpts = document.querySelectorAll("#favLayoutSelect option");
+  if (favLayoutOpts[0]) favLayoutOpts[0].textContent = isHe ? "קטן · 3 בשורה" : "Small · 3 per row";
+  if (favLayoutOpts[1]) favLayoutOpts[1].textContent = isHe ? "קומפקטי" : "Compact";
+  if (favLayoutOpts[2]) favLayoutOpts[2].textContent = isHe ? "גדול" : "Large";
 
   const favTabs = {
     allChoices: isHe ? "📋 הכל" : "📋 All",
@@ -1227,9 +1231,24 @@ function reconcileCardGrid(grid, list, htmlOf) {
   }
   return changed;
 }
+// עבודה כבדה שלא דחופה למסך רצה רק כשהדפדפן פנוי, ולעולם לא באמצע גרירת כרטיס.
+function runWhenIdle(fn, timeoutMs = 1500) {
+  if (typeof window !== "undefined" && "requestIdleCallback" in window) {
+    window.requestIdleCallback(() => fn(), { timeout: timeoutMs });
+  } else setTimeout(fn, 60);
+}
+function isCardBeingDragged() {
+  return Boolean(document.querySelector(".tinder-card.dragging"));
+}
 function attachSwipeToDismiss(el, onDismiss) {
   if (!el) return;
-  let startX = 0, startY = 0, startTs = 0, dx = 0, active = false, captured = false;
+  let startX = 0, startY = 0, startTs = 0, dx = 0, active = false, captured = false, rafId = null;
+  const applyDismissFrame = () => {
+    rafId = null;
+    if (!active || !captured) return;
+    el.style.transform = `translate3d(${dx}px, 0, 0)`;
+    el.style.opacity = String(Math.max(0.12, 1 - Math.abs(dx) / 160));
+  };
 
   el.addEventListener("pointerdown", (e) => {
     if (e.button !== 0 && e.pointerType === "mouse") return;
@@ -1252,18 +1271,18 @@ function attachSwipeToDismiss(el, onDismiss) {
         return;
       } else return;
     }
-    el.style.transform = `translate3d(${dx}px, 0, 0)`;
-    el.style.opacity = String(Math.max(0.12, 1 - Math.abs(dx) / 160));
-  });
+    if (!rafId) rafId = requestAnimationFrame(applyDismissFrame);
+  }, { passive: true });
 
   const finish = (e) => {
     if (!active) return;
     active = false;
+    if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
     try { if (captured && e?.pointerId !== undefined) el.releasePointerCapture(e.pointerId); } catch {}
     if (!captured) { el.style.transition = ""; return; }
     captured = false;
     const velocity = Math.abs(dx) / Math.max(1, Date.now() - startTs);
-    if (Math.abs(dx) >= 36 || velocity >= 0.3) {
+    if (e?.type !== "pointercancel" && (Math.abs(dx) >= 36 || velocity >= 0.3)) {
       const dir = dx >= 0 ? 1 : -1;
       el.style.transition = "transform 0.16s ease-out, opacity 0.14s ease-out";
       el.style.transform = `translate3d(${dir * 135}%, 0, 0)`;
@@ -1275,8 +1294,8 @@ function attachSwipeToDismiss(el, onDismiss) {
     }
   };
 
-  el.addEventListener("pointerup", finish);
-  el.addEventListener("pointercancel", finish);
+  el.addEventListener("pointerup", finish, { passive: true });
+  el.addEventListener("pointercancel", finish, { passive: true });
 }
 
 function showToast(msg, undoFn = null) {
@@ -4801,6 +4820,7 @@ function updateSwipeStage() {
     setTextIf(document.getElementById("swipeEmptyTitle"),langText(copy[0],copy[2]));
     setTextIf(document.getElementById("swipeEmptyHint"),langText(copy[1],copy[3]));
   }
+  if (!empty) maybeShowSwipeTutorial();
   const retry=document.getElementById("btnRetrySwipeDeck");
   setHiddenIf(retry,!status||status==="blocked");
   setTextIf(retry,langText("נסה שוב","Retry unavailable sources"));
@@ -5793,7 +5813,7 @@ function swipeIngredientIndexes(r, names) {
   return (r.ingredients || []).map((_,index)=>{
     const name = names[index] || "";
     return {index, rank:SWIPE_PANTRY.test(name) ? 0 : significant(name).some(w=>titleWords.has(w)) ? 2 : 1};
-  }).sort((a,b)=>b.rank-a.rank || a.index-b.index).slice(0,3).map(x=>x.index);
+  }).sort((a,b)=>b.rank-a.rank || a.index-b.index).slice(0,5).map(x=>x.index);
 }
 function recipeDetailChips(r){
   // Only real source/ingredient-derived data. Nothing invented; missing fields stay hidden.
@@ -5803,7 +5823,7 @@ function recipeDetailChips(r){
   const hasDairy=testAllergyPattern(text,"dairy");
   const kosher=hasMeat&&hasDairy?langText("בשר וחלב יחד","Meat + dairy"):hasMeat?langText("בשרי","Meat"):hasDairy?langText("חלבי","Dairy"):langText("פרווה לפי הרכיבים","Pareve by ingredients");
   chips.push("🕎 "+kosher);
-  const allergens=Object.keys(ALLERGY_DEFS).filter(k=>testAllergyPattern(text,k)).slice(0,4)
+  const allergens=Object.keys(ALLERGY_DEFS).filter(k=>testAllergyPattern(text,k)).slice(0,5)
     .map(k=>langText(ALLERGY_DEFS[k].he,ALLERGY_DEFS[k].en));
   if(allergens.length)chips.push(langText("מכיל: ","Contains: ")+allergens.join(", "));
   if(r.ingredients?.length)chips.push(r.ingredients.length+" "+langText("רכיבים","ingredients"));
@@ -5820,7 +5840,7 @@ function swipeMetadataHtml(r, meta) {
     `<span class="swipe-time-detail"><span>${esc(label)}</span> <strong><bdi dir="ltr">${esc(meta.times[key])}</bdi> ${t("mins")}</strong></span>`).join("");
   const indexes = swipeIngredientIndexes(r,meta.ingredientNames);
   const flags = SWIPE_SHOPPING_NOTES.filter(([pattern])=>meta.ingredientNames.some(name=>pattern.test(name)));
-  const specialty = flags.slice(0,2).map(([,he,en])=>esc(langText(he,en))).join(" · ");
+  const specialty = flags.slice(0,3).map(([,he,en])=>esc(langText(he,en))).join(" · ");
   const portions=srcServing(r.servings);
   const area=Object.hasOwn(AREA_LABELS,meta.cuisine) && meta.cuisine ? areaLabel(meta.cuisine) : "";
   const more=r.ingredients.length-indexes.length;
@@ -5834,7 +5854,7 @@ function swipeMetadataHtml(r, meta) {
       ${recipeDetailChips(r).map(c=>`<span class="swipe-data-extra">${esc(c)}</span>`).join("")}
     </div>
     ${indexes.length ? `<div class="swipe-ingredient-row"><strong>${langText("רכיבים נבחרים","Selected ingredients")}</strong><div class="card-ing-pills">${indexes.map(i=>`<span class="ing-mini-pill" data-ingredient-index="${i}" dir="auto">${esc(r.ingredients[i].name)}</span>`).join("")}${more ? `<span class="swipe-ingredient-more">${langText(`ועוד ${more}`,`+${more} more`)}</span>` : ""}</div></div>` : ""}
-    ${specialty ? `<div class="swipe-shopping-note"><strong>${langText("כדאי לבדוק שיש","Check you have")}</strong> ${specialty}${flags.length>2?` ${langText(`ועוד ${flags.length-2}`,`+${flags.length-2} more`)}`:""}</div>` : ""}`;
+    ${specialty ? `<div class="swipe-shopping-note"><strong>${langText("כדאי לבדוק שיש","Check you have")}</strong> ${specialty}${flags.length>3?` ${langText(`ועוד ${flags.length-3}`,`+${flags.length-3} more`)}`:""}</div>` : ""}`;
 }
 function buildSwipeCardHtml(r) {
   const proof = swipePhotoProof.get(r);
@@ -6316,6 +6336,49 @@ function queueSwipeCardLanguage() {
     },12500);
   });
 }
+// אנימציית הסבר החלקה: מוצגת פעם ראשונה בלבד על הכרטיס הראשון,
+// ניתנת לכיבוי ולהצגה חוזרת מההגדרות. מקומית למכשיר, בלי לגעת בסנכרון.
+const SWIPE_TUTORIAL_SEEN_KEY = "tastelab:swipe-tutorial-seen-v1";
+const SWIPE_TUTORIAL_ENABLED_KEY = "tastelab:swipe-tutorial-enabled-v1";
+let swipeTutorialShownThisSession = false;
+function swipeTutorialEnabled() {
+  try { return localStorage.getItem(SWIPE_TUTORIAL_ENABLED_KEY) !== "0"; } catch { return true; }
+}
+function showSwipeTutorial(force = false) {
+  const overlay = document.getElementById("swipeTutorial");
+  if (!overlay || state.liveEditMode) return;
+  if (!force && (!swipeTutorialEnabled() || swipeTutorialShownThisSession)) return;
+  try { if (!force && localStorage.getItem(SWIPE_TUTORIAL_SEEN_KEY) === "1") return; } catch {}
+  swipeTutorialShownThisSession = true;
+  const isHe = state.settings.lang !== "en";
+  const labels = {
+    like: isHe ? "ימינה · אהבתי ♥" : "Right · Like ♥",
+    nope: isHe ? "שמאלה · לא בשבילי ✕" : "Left · Nope ✕",
+    cooked: isHe ? "למעלה · הכנתי 👨‍🍳" : "Up · Cooked 👨‍🍳",
+    hide: isHe ? "למטה · הסתר 🚫" : "Down · Hide 🚫",
+    tap: isHe ? "לחיצה · מתכון מלא" : "Tap · Full recipe",
+    done: isHe ? "הבנתי" : "Got it"
+  };
+  overlay.querySelectorAll("[data-tutorial-label]").forEach(el => { el.textContent = labels[el.dataset.tutorialLabel] || ""; });
+  const doneBtn = overlay.querySelector(".swipe-tutorial-done");
+  if (doneBtn) doneBtn.textContent = labels.done;
+  overlay.hidden = false;
+  overlay.classList.remove("tutorial-playing");
+  void overlay.offsetWidth; // restart the animation from the beginning
+  overlay.classList.add("tutorial-playing");
+  clearTimeout(showSwipeTutorial._timer);
+  showSwipeTutorial._timer = setTimeout(() => hideSwipeTutorial(), 8200);
+}
+function hideSwipeTutorial() {
+  const overlay = document.getElementById("swipeTutorial");
+  if (overlay) { overlay.hidden = true; overlay.classList.remove("tutorial-playing"); }
+  clearTimeout(showSwipeTutorial._timer);
+  try { localStorage.setItem(SWIPE_TUTORIAL_SEEN_KEY, "1"); } catch {}
+}
+function maybeShowSwipeTutorial() {
+  if (swipeTutorialShownThisSession || state.activeView !== "swipe") return;
+  showSwipeTutorial(false);
+}
 function renderSwipeDeck() {
   const stack = document.getElementById("cardStack");
   if (!stack) return;
@@ -6375,7 +6438,12 @@ function renderSwipeDeck() {
   if (top?.swipeRecipe!==current || top.swipeLang!==state.settings.lang || (sourceImageOf(current)&&top.querySelector('[data-wiki-image-for],[data-ai-image-for]'))) {
     top?.remove();
     if (back?.swipeRecipe===current && back.swipeLang===state.settings.lang) {
-      top=back;back=null;top.classList.remove('under-card');top.classList.add('top-card');makeSwipeCardActive(top,current);
+      top=back;back=null;
+      top.style.transition='transform 0.22s cubic-bezier(.22,.61,.36,1)';
+      top.classList.remove('under-card');top.classList.add('top-card');
+      top.style.transform='';top.style.removeProperty('--under-dim');
+      setTimeout(()=>{top.style.transition='';},240);
+      makeSwipeCardActive(top,current);
     } else {top=createSwipeCardEl(current,true);stack.appendChild(top);}
   }
   if (back && (!next || back.swipeRecipe!==next || back.swipeLang!==state.settings.lang)) {back.remove();back=null;}
@@ -6383,7 +6451,7 @@ function renderSwipeDeck() {
   pinnedTopId=current.id;
   // r68 preload queue images before they are shown: resolve Wikibooks
   // source images + warm photo bytes for the next cards in background.
-  queueMicrotask(()=>{const q=state.deck.slice(0,5);const pending=q.filter(x=>x._wikiImagePending&&!sourceImageOf(x));if(pending.length)void resolveWikiImages(pending);for(const x of q){const ph=recommendationPhoto(x)||sourceImageOf(x);if(ph&&isRealPhotoUrl(ph))void checkRecipePhoto(x);}});
+  runWhenIdle(()=>{if(isCardBeingDragged())return;const q=state.deck.slice(0,3);const pending=q.filter(x=>x._wikiImagePending&&!sourceImageOf(x));if(pending.length)void resolveWikiImages(pending);for(const x of q){const ph=recommendationPhoto(x)||sourceImageOf(x);if(ph&&isRealPhotoUrl(ph))void checkRecipePhoto(x);}},900);
   if (!state.liveEditMode) saveTopSwipeCard();
   updateSwipeStage();
   queueSwipeCardLanguage();
@@ -6400,93 +6468,182 @@ function makeSwipeCardActive(card, recipe) {
 }
 
 function attachRecipeSwipePhysics(card, recipe) {
-  let startX = 0, startY = 0, dx = 0, dy = 0, dragging = false, rafId = null, activeStamp = null, suppressClickUntil = 0;
+  if (card.dataset.swipeBound === "1") return;
+  card.dataset.swipeBound = "1";
+  let startX = 0, startY = 0, dx = 0, dy = 0, dragging = false, rafId = null;
+  let activeStamp = null, lastStampOpacity = -1, suppressClickUntil = 0;
+  let pointerActive = false, activePointerId = null, downAt = 0;
+  let cardWidth = 360, cardHeight = 560, samples = [], underCard = null;
   const sLike = card.querySelector(".stamp-like");
   const sNope = card.querySelector(".stamp-nope");
   const sCooked = card.querySelector(".stamp-cooked");
   const sHide = card.querySelector(".stamp-hide");
+  const DRAG_SLOP = 8;
 
-  const clearStamps = () => { if (activeStamp) { activeStamp.style.opacity = "0"; activeStamp = null; } };
+  const setStamp = (stamp, opacity) => {
+    if (activeStamp && activeStamp !== stamp) { activeStamp.style.opacity = "0"; lastStampOpacity = -1; }
+    activeStamp = stamp;
+    if (stamp && Math.abs(opacity - lastStampOpacity) >= 0.02) {
+      stamp.style.opacity = opacity.toFixed(2);
+      lastStampOpacity = opacity;
+    }
+  };
+  const clearStamps = (animate = false) => {
+    [sLike, sNope, sCooked, sHide].forEach(stamp => {
+      if (!stamp) return;
+      stamp.style.transition = animate ? "opacity 0.18s ease" : "";
+      stamp.style.opacity = "0";
+    });
+    activeStamp = null; lastStampOpacity = -1;
+  };
+  const thresholds = () => ({
+    x: Math.min(105, Math.max(64, cardWidth * 0.24)),
+    y: Math.min(110, Math.max(64, cardHeight * 0.18))
+  });
 
   const applyFrame = () => {
     rafId = null;
     if (!dragging) return;
-    card.style.transform = `translate3d(${dx}px, ${dy}px, 0) rotate(${dx * 0.055}deg)`;
+    const rot = Math.max(-14, Math.min(14, (dx / Math.max(1, cardWidth)) * 18));
+    card.style.transform = `translate3d(${dx}px, ${dy}px, 0) rotate(${rot}deg)`;
+    if (underCard) {
+      const th = thresholds();
+      const progress = Math.min(1, Math.max(Math.abs(dx) / th.x, Math.abs(dy) / th.y));
+      underCard.style.transform = `translate3d(0, ${(12 * (1 - progress)).toFixed(2)}px, 0) scale(${(0.95 + 0.05 * progress).toFixed(4)})`;
+      underCard.style.setProperty("--under-dim", (1 - progress).toFixed(2));
+    }
     let next = null, op = 0;
     if (Math.abs(dx) >= Math.abs(dy)) {
-      if (dx > 18) { next = sLike; op = Math.min(1, dx / 95); }
-      else if (dx < -18) { next = sNope; op = Math.min(1, -dx / 95); }
+      if (dx > 16) { next = sLike; op = Math.min(1, dx / 90); }
+      else if (dx < -16) { next = sNope; op = Math.min(1, -dx / 90); }
     } else {
-      if (dy < -18) { next = sCooked; op = Math.min(1, -dy / 95); }
-      else if (dy > 18) { next = sHide; op = Math.min(1, dy / 95); }
+      if (dy < -16) { next = sCooked; op = Math.min(1, -dy / 90); }
+      else if (dy > 16) { next = sHide; op = Math.min(1, dy / 90); }
     }
-    if (activeStamp && activeStamp !== next) activeStamp.style.opacity = "0";
-    if (next) { next.style.opacity = op.toFixed(2); activeStamp = next; } else activeStamp = null;
+    setStamp(next, op);
+  };
+
+  const releaseUnderCard = (animateBack) => {
+    const el = underCard;
+    underCard = null;
+    if (!el) return;
+    el.style.transition = animateBack ? "" : "none";
+    el.style.transform = "";
+    el.style.removeProperty("--under-dim");
+    if (!animateBack) requestAnimationFrame(() => { el.style.transition = ""; });
+  };
+  const snapBack = () => {
+    card.style.transition = "transform 0.26s cubic-bezier(.22,.61,.36,1)";
+    card.style.transform = "";
+    clearStamps(true);
+    releaseUnderCard(true);
+    setTimeout(() => { card.style.transition = ""; }, 280);
   };
 
   card.addEventListener("dragstart", e => e.preventDefault());
   card.addEventListener("pointerdown", (e) => {
+    if (pointerActive) return;
     if (e.button !== 0 && e.pointerType === "mouse") return;
     if (e.target.closest(".live-edit-pencil,a,button")) return;
-    dragging = true; startX = e.clientX; startY = e.clientY; dx = 0; dy = 0;
-    card.classList.add("dragging");
-    try { card.setPointerCapture(e.pointerId); } catch {}
-  });
+    pointerActive = true;
+    activePointerId = e.pointerId;
+    dragging = false;
+    startX = e.clientX; startY = e.clientY; dx = 0; dy = 0;
+    downAt = performance.now();
+    samples = [{ x: e.clientX, y: e.clientY, t: downAt }];
+    cardWidth = card.offsetWidth || cardWidth;
+    cardHeight = card.offsetHeight || cardHeight;
+    underCard = card.parentElement?.querySelector(".tinder-card.under-card") || null;
+  }, { passive: true });
+
   card.addEventListener("pointermove", (e) => {
-    if (!dragging) return;
-    e.preventDefault();
-    dx = e.clientX - startX; dy = e.clientY - startY;
+    if (!pointerActive || e.pointerId !== activePointerId) return;
+    const points = typeof e.getCoalescedEvents === "function" ? e.getCoalescedEvents() : null;
+    const last = points && points.length ? points[points.length - 1] : e;
+    dx = last.clientX - startX;
+    dy = last.clientY - startY;
+    const now = performance.now();
+    samples.push({ x: last.clientX, y: last.clientY, t: now });
+    while (samples.length > 2 && now - samples[0].t > 110) samples.shift();
+    if (!dragging) {
+      if (Math.hypot(dx, dy) < DRAG_SLOP) return;
+      dragging = true;
+      card.classList.add("dragging");
+      clearStamps(false);
+      if (underCard) underCard.style.transition = "none";
+      try { card.setPointerCapture(e.pointerId); } catch {}
+    }
     if (!rafId) rafId = requestAnimationFrame(applyFrame);
-  });
+  }, { passive: true });
 
   const finish = (e) => {
-    if (!dragging) return;
+    if (!pointerActive) return;
+    if (e && e.pointerId !== undefined && e.pointerId !== activePointerId) return;
+    const wasDragging = dragging;
+    pointerActive = false;
+    activePointerId = null;
     dragging = false;
     if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
-    try { if (e?.pointerId !== undefined) card.releasePointerCapture(e.pointerId); } catch {}
+    try { if (wasDragging && e?.pointerId !== undefined) card.releasePointerCapture(e.pointerId); } catch {}
     card.classList.remove("dragging");
 
-    if (Math.hypot(dx, dy) < 12) {
-      card.style.transform = ""; clearStamps();
-      suppressClickUntil = Date.now()+600;
-      openRecipeModal(recipe);
+    if (!wasDragging || Math.hypot(dx, dy) < DRAG_SLOP) {
+      card.style.transform = "";
+      clearStamps(false);
+      releaseUnderCard(false);
+      if (e?.type === "pointerup" && performance.now() - downAt < 600) {
+        suppressClickUntil = Date.now() + 600;
+        openRecipeModal(recipe);
+      }
       return;
     }
-    const threshold = 85;
-    if (Math.abs(dx) >= Math.abs(dy)) {
-      if (dx > threshold) return commitRecipeSwipe("like", card, recipe);
-      if (dx < -threshold) return commitRecipeSwipe("nope", card, recipe);
-    } else {
-      if (dy < -threshold) return commitRecipeSwipe("cooked", card, recipe);
-      if (dy > threshold) return commitRecipeSwipe("hide", card, recipe);
+    // ביטול של המערכת (שיחה נכנסת, מחווה של הדפדפן) לעולם לא מבצע פעולה.
+    if (e?.type === "pointercancel") { snapBack(); return; }
+    suppressClickUntil = Date.now() + 400;
+
+    let vx = 0, vy = 0;
+    if (samples.length >= 2) {
+      const first = samples[0], lastS = samples[samples.length - 1];
+      const dt = Math.max(1, lastS.t - first.t);
+      vx = (lastS.x - first.x) / dt;
+      vy = (lastS.y - first.y) / dt;
     }
-    card.style.transform = ""; clearStamps();
+    const th = thresholds();
+    const horizontal = Math.abs(dx) >= Math.abs(dy);
+    const flickX = Math.abs(vx) >= 0.5 && Math.abs(dx) >= 28 && Math.sign(vx) === Math.sign(dx) && Math.abs(vx) >= Math.abs(vy);
+    const flickY = Math.abs(vy) >= 0.5 && Math.abs(dy) >= 28 && Math.sign(vy) === Math.sign(dy) && Math.abs(vy) > Math.abs(vx);
+    let action = null;
+    if (horizontal || flickX) {
+      if (dx > th.x || (flickX && dx > 0)) action = "like";
+      else if (dx < -th.x || (flickX && dx < 0)) action = "nope";
+    }
+    if (!action && (!horizontal || flickY)) {
+      if (dy < -th.y || (flickY && dy < 0)) action = "cooked";
+      else if (dy > th.y || (flickY && dy > 0)) action = "hide";
+    }
+    if (action) {
+      underCard = null; // renderSwipeDeck settles the promoted card smoothly
+      return commitRecipeSwipe(action, card, recipe, { dx, dy, vx, vy, cardWidth, cardHeight });
+    }
+    snapBack();
   };
-  card.addEventListener("pointerup", finish);
-  card.addEventListener("pointercancel", finish);
+  card.addEventListener("pointerup", finish, { passive: true });
+  card.addEventListener("pointercancel", finish, { passive: true });
   card.addEventListener("click", (e) => {
-    if (Date.now()<suppressClickUntil) return;
+    if (Date.now() < suppressClickUntil) return;
     if (e.target.closest(".live-edit-pencil,button,a,select,input")) return;
-    if (Math.hypot(dx,dy)>=12) { suppressClickUntil=Date.now()+400; return; }
+    if (Math.hypot(dx, dy) >= DRAG_SLOP) { suppressClickUntil = Date.now() + 400; return; }
     openRecipeModal(recipe);
   });
 }
 
 let swipeStageBusy = false;
-async function commitRecipeSwipe(action, cardEl = null, recObj = null) {
+async function commitRecipeSwipe(action, cardEl = null, recObj = null, gesture = null) {
   const recipe = recObj || state.deck[0];
-  if (!recipe || state.deck[0] !== recipe || !visibleSwipeCard() || swipeStageBusy) return;
+  if (!recipe || state.deck[0] !== recipe || !visibleSwipeCard()) return;
   const cleanAction = action === "favorite" ? "like" : action;
   const previous = state.savedRecipes[recipe.id] ? {...state.savedRecipes[recipe.id]} : null;
-  swipeStageBusy = true;
-  let staged;
-  try { staged = await saveRecipeToLibrary({...recipe,favTag:cleanAction,isFavorite:Boolean(previous?.isFavorite)}); }
-  finally { swipeStageBusy = false; }
-  if (!staged || state.deck[0]?.id !== recipe.id) {
-    if (cardEl?.isConnected) { cardEl.style.transform=""; cardEl.querySelectorAll(".swipe-stamp").forEach(el=>{el.style.opacity="0";}); }
-    return;
-  }
-  if (navigator.vibrate) navigator.vibrate(14);
+  if (navigator.vibrate) navigator.vibrate(10);
 
   const stack = document.getElementById("cardStack");
   const card = cardEl || stack?.querySelector(".tinder-card.top-card");
@@ -6495,35 +6652,65 @@ async function commitRecipeSwipe(action, cardEl = null, recObj = null) {
     card.classList.add("exiting-card");
     const stampSel = { like: ".stamp-like", nope: ".stamp-nope", cooked: ".stamp-cooked", hide: ".stamp-hide" }[cleanAction];
     const st = card.querySelector(stampSel);
-    if (st) st.style.opacity = "1";
+    if (st) { st.style.transition = ""; st.style.opacity = "1"; }
+    // היציאה ממשיכה בדיוק מהמקום ומהמהירות שהיד שחררה — לא קופצת למסלול קבוע,
+    // ולא מחכה לשמירה: השמירה רצה מיד אחרי אנימציית היציאה, כמו ב-Director's Cut.
+    const gw = gesture?.cardWidth || card.offsetWidth || 360;
+    const gh = gesture?.cardHeight || card.offsetHeight || 560;
+    const startDx = gesture?.dx || 0, startDy = gesture?.dy || 0;
+    const speed = Math.hypot(gesture?.vx || 0, gesture?.vy || 0);
+    const duration = Math.round(Math.min(330, Math.max(190, 330 - speed * 90)));
+    const exitX = Math.max(window.innerWidth * 0.62, gw * 0.85);
+    const exitY = Math.max(window.innerHeight * 0.62, gh * 0.85);
     const vectors = {
-      like: "translate3d(520px, -40px, 0) rotate(24deg)",
-      nope: "translate3d(-520px, -40px, 0) rotate(-24deg)",
-      cooked: "translate3d(0, -620px, 0) scale(0.95)",
-      hide: "translate3d(0, 620px, 0) scale(0.92)"
+      like: `translate3d(${exitX}px, ${startDy + (gesture?.vy || 0) * duration - 24}px, 0) rotate(18deg)`,
+      nope: `translate3d(${-exitX}px, ${startDy + (gesture?.vy || 0) * duration - 24}px, 0) rotate(-18deg)`,
+      cooked: `translate3d(${startDx + (gesture?.vx || 0) * duration}px, ${-exitY}px, 0) scale(0.96)`,
+      hide: `translate3d(${startDx + (gesture?.vx || 0) * duration}px, ${exitY}px, 0) scale(0.94)`
     };
-    card.style.transition = "transform 0.3s cubic-bezier(.22,.61,.36,1), opacity 0.26s ease";
+    card.style.transition = `transform ${duration}ms cubic-bezier(.22,.61,.36,1), opacity ${Math.round(duration * 0.85)}ms ease`;
+    void card.offsetWidth;
     card.style.transform = vectors[cleanAction];
     card.style.opacity = "0";
-    setTimeout(() => card.remove(), 320);
+    setTimeout(() => card.remove(), duration + 40);
   }
 
   state.deck.shift(); pinnedTopId='';
   lastShownSwipeId=recipe.id;
   state.seenIds.add(recipe.id);
   currentShownSwipeTitles().add(sourceTitleKey(recipe));
-  state.swipeHistory.push({ recipe, prevSaved: previous });
+  const historyEntry = { recipe, prevSaved: previous };
+  state.swipeHistory.push(historyEntry);
   document.getElementById("btnUndoSwipe").disabled = state.swipeHistory.length === 0;
 
   const keepCardFocus = Boolean(document.activeElement?.matches(".tinder-card"));
   renderSwipeDeck(); // Always reconcile, even when this was the last card.
 
-  saveSwipeMemory();
-  queueSwipeCardLanguage();
-  refillSwipeDeck();
+  // שמירה + זיכרון החלקה + מילוי חפיסה אחרי האנימציה, בלי לחסום את ההחלקה הבאה.
+  // תזמון הסנכרון עצמו לא השתנה: הכתיבה לענן קורית בתוך saveRecipeToLibrary כרגיל.
+  setTimeout(async () => {
+    swipeStageBusy = true;
+    let staged = false;
+    try { staged = await saveRecipeToLibrary({...recipe,favTag:cleanAction,isFavorite:Boolean(previous?.isFavorite)}); }
+    catch (err) { console.warn("Swipe save failed:", err); }
+    finally { swipeStageBusy = false; }
+    if (!staged) {
+      // השמירה נכשלה (למשל אין מקום במכשיר): מחזירים את המתכון לראש החפיסה
+      // במקום לאבד את הבחירה בשקט.
+      const hi = state.swipeHistory.indexOf(historyEntry);
+      if (hi !== -1) state.swipeHistory.splice(hi, 1);
+      document.getElementById("btnUndoSwipe").disabled = state.swipeHistory.length === 0;
+      if (!state.deck.some(r => r.id === recipe.id)) state.deck.unshift(recipe);
+      renderSwipeDeck();
+      return;
+    }
+    saveSwipeMemory();
+  }, 380);
+  runWhenIdle(() => { queueSwipeCardLanguage(); if (!isCardBeingDragged()) refillSwipeDeck(); }, 1800);
 
   if (keepCardFocus) (stack.querySelector(".top-card") || document.getElementById("btnUndoSwipe")).focus({ preventScroll: true });
 }
+
 async function undoLastSwipe() {
   if(dietaryProfilePending()) return;
   const last = state.swipeHistory.pop();
@@ -7509,6 +7696,30 @@ function savedCardPhoto(r) {
 // the first runs immediately, later ones inside the window run once at its end.
 const FAV_RENDER_GAP = 160;
 let favRenderLast = 0, favRenderTimer = null, favRenderGen = 0;
+// גודל כרטיסי הספר: "קטן · 3 בשורה" הוא ברירת המחדל (כמו ב-Director's Cut),
+// עם מעבר חד-פעמי מהמצב הישן; בחירה ידנית אחר כך נשמרת ומכובדת.
+function applyFavLayout(layout, persist = false) {
+  const normalized = layout === "large" ? "large" : layout === "compact" ? "compact" : "mini";
+  const grid = document.getElementById("favoritesGrid");
+  if (grid) grid.dataset.layout = normalized;
+  const select = document.getElementById("favLayoutSelect");
+  if (select) select.value = normalized;
+  if (persist) { try { localStorage.setItem("tastelab:fav-layout-v1", normalized); } catch {} }
+}
+function initFavLayoutSelect() {
+  const select = document.getElementById("favLayoutSelect");
+  let stored = null;
+  try {
+    stored = localStorage.getItem("tastelab:fav-layout-v1");
+    if (!localStorage.getItem("tastelab:fav-layout-mini-default-v1")) {
+      localStorage.setItem("tastelab:fav-layout-mini-default-v1", "1");
+      stored = "mini";
+      localStorage.setItem("tastelab:fav-layout-v1", "mini");
+    }
+  } catch { stored = "mini"; }
+  applyFavLayout(stored);
+  select?.addEventListener("change", () => applyFavLayout(select.value, true));
+}
 function renderFavoritesGrid() {
   if (state.activeView !== "favorites") {
     if (favRenderTimer) clearTimeout(favRenderTimer);
@@ -10235,7 +10446,7 @@ function bindAccessibleDialogs() {
 
 // Only a worker that finished installing a verified, complete shell can request a refresh.
 let newestSiteRelease = window.tasteLabActiveRelease || '', siteUpdateTimer = null, siteUpdateDismissed = false, siteReloadStarted = false;
-const APP_RELEASE = 'r91';
+const APP_RELEASE = 'r93';
 const lastSiteUpdateJump = 'tastelab:last-update-jump';
 function hasUpdateSensitiveWork() {
   if (hasOpenBookWork() || signInBusy || keyEnrollBusy || keyQueueBusy || cloudSaveBusy || providerTestBusy || swipeStageBusy || state.timerEndAt > Date.now()) return true;
@@ -10589,6 +10800,7 @@ function bindEvents() {
   });
   document.getElementById("favSearchInput").oninput = renderFavoritesGrid;
   document.getElementById("favSortSelect")?.addEventListener("change", renderFavoritesGrid);
+  initFavLayoutSelect();
 
   // Shopping List
   document.getElementById("addShoppingForm").onsubmit = (e) => {
@@ -10734,6 +10946,19 @@ function bindEvents() {
   document.getElementById("settingLang")?.addEventListener("change", (e) => {
     switchSiteLanguage(e.target.value);
   });
+  const tutorialToggle = document.getElementById("settingSwipeTutorial");
+  if (tutorialToggle) {
+    tutorialToggle.checked = swipeTutorialEnabled();
+    tutorialToggle.addEventListener("change", (e) => {
+      try { localStorage.setItem(SWIPE_TUTORIAL_ENABLED_KEY, e.target.checked ? "1" : "0"); } catch {}
+      if (!e.target.checked) hideSwipeTutorial();
+    });
+  }
+  document.getElementById("btnReplaySwipeTutorial")?.addEventListener("click", () => {
+    switchView("swipe");
+    setTimeout(() => showSwipeTutorial(true), 80);
+  });
+  document.querySelector("#swipeTutorial .swipe-tutorial-done")?.addEventListener("click", hideSwipeTutorial);
   document.getElementById("settingAiTranslate")?.addEventListener("change", async (e) => {
     state.settings.aiTranslate = e.target.checked;
     state.settings.updatedAt = new Date().toISOString();

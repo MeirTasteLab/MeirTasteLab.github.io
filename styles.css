@@ -1798,3 +1798,113 @@ button.recipe-source-chip:hover,button.recipe-source-chip:focus-visible,button.r
 @media (hover:none){.recipe-card:hover{transform:none}}
 .card-clickable{touch-action:manipulation}
 .recipe-card img{-webkit-user-drag:none;user-select:none;-webkit-user-select:none}
+
+/* === r92: תיקוני Director's Cut שמתאימים ל-TasteLab ===
+   הכרטיס שמתחת מתקרב לגודל מלא עם התקדמות הגרירה; ההכהיה נשלטת ממשתנה
+   שה-JS מעדכן, בלי מעבר CSS שמפגר אחרי האצבע. */
+.tinder-card.under-card::after { opacity: var(--under-dim, 1); }
+.card-stack:has(.tinder-card.dragging) .tinder-card.under-card::after { transition: none; }
+/* שורת טוסט: גלילה אנכית נשארת של העמוד, החלקה אופקית נתפסת לסגירה. */
+.toast { touch-action: pan-y; }
+/* תג הסנכרון בגובה יציב וללא שבירת שורה — שינוי טקסט לא מזיז את הכותרת. */
+.header-brand-controls #syncBadge { min-height: 1em; white-space: nowrap; }
+@media (prefers-reduced-motion: reduce) {
+  .tinder-card { transition-duration: 0.12s; }
+  .tinder-card.under-card::after { transition: none; }
+  .recipe-card:hover { transform: none; }
+}
+/* גודל כרטיסי הספר: "קטן · 3 בשורה" ברירת מחדל, קומפקטי = המצב הקודם, גדול. */
+#favoritesGrid[data-layout="mini"] { grid-template-columns: repeat(auto-fill, minmax(min(100%, 150px), 1fr)); gap: 10px; }
+#favoritesGrid[data-layout="mini"] .recipe-card { border-radius: 14px; }
+#favoritesGrid[data-layout="mini"] .recipe-body { padding: 7px; gap: 4px; }
+#favoritesGrid[data-layout="mini"] .recipe-title { font-size: .82rem; line-height: 1.22; }
+#favoritesGrid[data-layout="mini"] .recipe-desc { font-size: .72rem; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; }
+#favoritesGrid[data-layout="mini"] .recipe-meta-row { font-size: .68rem; gap: 4px; }
+#favoritesGrid[data-layout="mini"] .recipe-card-actions { gap: 4px; padding-top: 5px; }
+#favoritesGrid[data-layout="mini"] .recipe-card-actions .btn { padding-inline: 4px; font-size: .72rem; }
+#favoritesGrid[data-layout="large"] { grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); }
+@media (max-width: 680px) {
+  #favoritesGrid[data-layout="mini"] { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  #favoritesGrid[data-layout="mini"] .recipe-title { font-size: .76rem; }
+  #favoritesGrid[data-layout="mini"] .recipe-desc { -webkit-line-clamp: 1; }
+  #favoritesGrid[data-layout="mini"] .recipe-card-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #favoritesGrid[data-layout="mini"] .recipe-card-actions > * { min-block-size: 36px; }
+  #favoritesGrid[data-layout="large"] { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* === r93: בלי כפתורי החלקה מתחת לכרטיס — הכרטיס ממלא את כל המקום שהתפנה === */
+#view-swipe.active { max-width: 480px; max-height: 840px; }
+.swipe-stage { max-height: none; }
+.swipe-actions, .swipe-hints { display: none !important; }
+
+/* כתב מינימלי מתאים על הכרטיס, כדי שייכנסו יותר פרטים */
+#cardStack .card-bottom-info { padding: 8px 12px 8px; gap: 4px; }
+#cardStack .card-big-title { font-size: clamp(.98rem, 3.6vw, 1.18rem); line-height: 1.18; }
+#cardStack .swipe-en-sub { font-size: .68rem; }
+#cardStack .card-overview { font-size: .72rem; line-height: 1.38; -webkit-line-clamp: 3; }
+#cardStack .swipe-data-row { font-size: .7rem; gap: 3px 7px; }
+#cardStack .swipe-ingredient-row > strong, #cardStack .swipe-shopping-note > strong { font-size: .7rem; }
+#cardStack .ing-mini-pill { font-size: .68rem; padding: 1px 6px; max-width: min(100%, 9.5rem); }
+#cardStack .swipe-shopping-note { font-size: .7rem; }
+#cardStack .card-top-bar .badge { font-size: .66rem; padding: 2px 7px; }
+#cardStack .card-source-row .recipe-source-chip { font-size: .68rem; }
+#cardStack .card-tap-hint { font-size: .68rem; }
+@media (max-height: 630px) {
+  #cardStack .card-overview { -webkit-line-clamp: 2; }
+}
+
+/* אנימציית הסבר החלקה — פעם ראשונה בלבד, ניתנת להצגה חוזרת מההגדרות */
+.swipe-tutorial {
+  position: absolute; inset: 0; z-index: 40; pointer-events: none;
+  background: rgba(5, 8, 16, 0.45); border-radius: 26px; overflow: hidden;
+}
+.swipe-tutorial[hidden] { display: none; }
+.swipe-tutorial-ghost {
+  position: absolute; left: 50%; top: 46%; width: 92px; height: 128px;
+  margin: -64px 0 0 -46px; border-radius: 16px;
+  border: 2px dashed rgba(255,255,255,0.85); background: rgba(255,255,255,0.10);
+  display: grid; place-items: center;
+}
+.swipe-tutorial-hand { font-size: 2rem; filter: drop-shadow(0 4px 10px rgba(0,0,0,.6)); }
+.swipe-tutorial-label {
+  position: absolute; padding: 6px 12px; border-radius: 999px; font-weight: 900;
+  font-size: .86rem; color: #fff; background: rgba(9,13,22,.92);
+  border: 2px solid currentColor; opacity: 0; white-space: nowrap;
+}
+.swipe-tutorial .label-like { right: 14px; top: 38%; color: #34d399; }
+.swipe-tutorial .label-nope { left: 14px; top: 38%; color: #fb7185; }
+.swipe-tutorial .label-cooked { left: 50%; top: 12px; transform: translateX(-50%); color: #22d3ee; }
+.swipe-tutorial .label-hide { left: 50%; bottom: 64px; transform: translateX(-50%); color: #c084fc; }
+.swipe-tutorial .label-tap { left: 50%; bottom: 104px; transform: translateX(-50%); color: #fbbf24; }
+.swipe-tutorial-done {
+  position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%);
+  pointer-events: auto; min-height: 40px; padding-inline: 22px;
+}
+.tutorial-playing .swipe-tutorial-ghost { animation: swipeTutorialGhost 7.6s ease-in-out 1 both; }
+.tutorial-playing .label-like { animation: swipeTutorialLabel 7.6s ease 1 both; animation-delay: 0s; }
+.tutorial-playing .label-nope { animation: swipeTutorialLabel 7.6s ease 1 both; animation-delay: 1.5s; }
+.tutorial-playing .label-cooked { animation: swipeTutorialLabel 7.6s ease 1 both; animation-delay: 3s; }
+.tutorial-playing .label-hide { animation: swipeTutorialLabel 7.6s ease 1 both; animation-delay: 4.5s; }
+.tutorial-playing .label-tap { animation: swipeTutorialLabel 7.6s ease 1 both; animation-delay: 6s; }
+@keyframes swipeTutorialGhost {
+  0%, 4% { transform: translate(0,0) rotate(0deg); }
+  14% { transform: translate(86px,-8px) rotate(9deg); }
+  22%, 27% { transform: translate(0,0) rotate(0deg); }
+  37% { transform: translate(-86px,-8px) rotate(-9deg); }
+  45%, 50% { transform: translate(0,0) rotate(0deg); }
+  60% { transform: translate(0,-92px) scale(.96); }
+  68%, 73% { transform: translate(0,0) scale(1); }
+  83% { transform: translate(0,92px) scale(.94); }
+  90% { transform: translate(0,0) scale(.92); }
+  95% { transform: translate(0,0) scale(1.04); }
+  100% { transform: translate(0,0) scale(1); }
+}
+@keyframes swipeTutorialLabel {
+  0%, 2% { opacity: 0; }
+  5%, 15% { opacity: 1; }
+  19%, 100% { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tutorial-playing .swipe-tutorial-ghost { animation: none; }
+  .swipe-tutorial-label { opacity: 1; animation: none !important; }
+}
