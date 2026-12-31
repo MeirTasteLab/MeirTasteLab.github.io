@@ -5,20 +5,20 @@ const PREFIX = `tastelab-stable:${SCOPE.href}:`;
 const LEGACY = `tastelab-shell:${SCOPE.href}:`;
 const ENTRIES = {
   "app.js": {
-    "url": "app.js?v=2d074e64b192ee922012",
-    "integrity": "sha256-LQdOZLGS7pIgEv4RaOw4NagpQa6feiws89+CInvp5iA="
+    "url": "app.js?v=abea93bb3778b64b7149",
+    "integrity": "sha256-q+qTuzd4tktxSZK5rPYQKt1r5dT114s9AazXRdzgaSA="
   },
   "icon-192.png": {
     "url": "icon-192.png",
-    "integrity": "sha256-eFp+Sytq3zZyUu3KWILbPgV8/cssLYyAAJUYgoSe9tE="
+    "integrity": "sha256-4voTsDY7mVw43SbQaEyiv6JvWBoYRAy1USou2UKGsDA="
   },
   "icon.png": {
     "url": "icon.png",
-    "integrity": "sha256-rGdpdNOdS6ODJj+EPlyu6HGRVEWUXUpRqAudAcMJ2dM="
+    "integrity": "sha256-cc4ay3eOMaTbT9Qzj6YeE5juhN/RCedDpyTde6hGWD0="
   },
   "index.html": {
     "url": "index.html",
-    "integrity": "sha256-Qv+Pb0xJ/0Gz0nN8Bp8ia8xwDyAmf8n8C7X4uMOKD6w="
+    "integrity": "sha256-0fkaBq2MI7DcMteKV4uFQ3xbc5ZNX7ofX3V4b3ZNVt8="
   },
   "manifest.json": {
     "url": "manifest.json",
@@ -61,7 +61,7 @@ const ENTRIES = {
     "integrity": "sha256-e8CJAuc0oGR0VdI80LsrjtTmoMIe4q7k1MCAy4ohrvo="
   }
 };
-const CACHE = PREFIX + RELEASE + ':' + "106c572d34620ca017f3eacca4697fbe8c204b8d2c8945b8cea8f1c29cbc4bda";
+const CACHE = PREFIX + RELEASE + ':' + "81a75f8e53c902b992b4d616c4e4fbb60ed1276402ead79b5921a3737a7798c6";
 const absolute = file => new URL(file, SCOPE).href;
 const SHELL = absolute('index.html');
 const COMPLETE = absolute('__tastelab_ready__');
